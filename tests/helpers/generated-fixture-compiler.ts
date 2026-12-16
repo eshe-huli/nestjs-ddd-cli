@@ -56,6 +56,8 @@ declare module "typeorm" {
   export function Entity(nameOrOptions?: string | { name: string }): ClassDecorator;
   export function Column(options?: Record<string, unknown>): PropertyDecorator;
   export function PrimaryColumn(options?: Record<string, unknown>): PropertyDecorator;
+  export function Index(name: string, columns: string[], options?: { unique?: boolean; where?: string }): ClassDecorator;
+  export function Check(name: string, expression: string): ClassDecorator;
 }
 declare module "@nestjs/typeorm" {
   import type { DynamicModule } from "@nestjs/common";
@@ -80,6 +82,7 @@ declare module "class-validator" {
 }
 declare module "class-transformer" {
   export function Type(type: () => unknown): PropertyDecorator;
+  export function Transform(transform: (params: { value: unknown }) => unknown): PropertyDecorator;
   export function plainToInstance<T>(cls: new () => T, plain: unknown, options?: Record<string, unknown>): T;
 }
 declare module "@nestjs/swagger" {
@@ -88,6 +91,16 @@ declare module "@nestjs/swagger" {
     ApiCreatedResponse: Doc, ApiNoContentResponse: Doc, ApiHeader: Doc, ApiUnprocessableEntityResponse: Doc;
   export function ApiTags(...tags: string[]): ClassDecorator & MethodDecorator;
   export function ApiExcludeController(): ClassDecorator;
+  export interface OpenAPIObject { openapi: string; paths: Record<string, unknown> }
+  export class DocumentBuilder {
+    setTitle(title: string): this;
+    setVersion(version: string): this;
+    build(): Omit<OpenAPIObject, "paths">;
+  }
+  export class SwaggerModule {
+    static createDocument(app: unknown, config: Omit<OpenAPIObject, "paths">): OpenAPIObject;
+    static setup(path: string, app: unknown, document: OpenAPIObject): void;
+  }
 }
 declare module "express" {
   export interface Request {

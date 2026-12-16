@@ -1,55 +1,72 @@
-import { Injectable, BadRequestException } from "@nestjs/common";
-import { StorageProvider, UploadResult, UploadOptions } from "./storage.interface";
-import { LocalStorageStrategy } from "./strategies/local.strategy";
-import { S3StorageStrategy } from "./strategies/s3.strategy";
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import {
+  type IncomingFile,
+  STORAGE_PROVIDER,
+  type StorageProvider,
+  type UploadOptions,
+  type UploadResult,
+  assertSafeKey,
+  safeFolder,
+} from './storage.interface';
+
+function badRequestOnError<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    throw new BadRequestException(error instanceof Error ? error.message : String(error));
+  }
+}
+
+// Formats whose first bytes identify them. A file declared as one of these must really be one,
+// so "page.html" sent as image/png is refused before it reaches storage.
+const SIGNATURES: Record<string, (bytes: Buffer) => boolean> = {
+  'image/png': (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/gif': (b) => b.subarray(0, 4).toString('latin1') === 'GIF8',
+  'image/webp': (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP',
+  'application/pdf': (b) => b.subarray(0, 5).toString('latin1') === '%PDF-',
+};
 
 @Injectable()
 export class UploadService {
-  private readonly storageProvider: StorageProvider;
+  constructor(@Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider) {}
 
-  constructor() {
-    const storageType = process.env.STORAGE_TYPE || "local";
-    this.storageProvider =
-      storageType === "s3" ? new S3StorageStrategy() : new LocalStorageStrategy();
-  }
-
-  async uploadFile(
-    file: Express.Multer.File,
-    options: UploadOptions = {}
-  ): Promise<UploadResult> {
+  async uploadFile(file: IncomingFile, options: UploadOptions = {}): Promise<UploadResult> {
     this.validateFile(file, options);
-    return this.storageProvider.upload(file, options.path);
+    return this.storage.upload(file, options.path);
   }
 
-  async uploadFiles(
-    files: Express.Multer.File[],
-    options: UploadOptions = {}
-  ): Promise<UploadResult[]> {
-    return Promise.all(files.map((file) => this.uploadFile(file, options)));
+  async uploadFiles(files: IncomingFile[], options: UploadOptions = {}): Promise<UploadResult[]> {
+    // Validate every file before storing any, so a bad file in the batch stores nothing.
+    for (const file of files) this.validateFile(file, options);
+    return Promise.all(files.map((file) => this.storage.upload(file, options.path)));
   }
 
-  async deleteFile(fileKey: string): Promise<void> {
-    return this.storageProvider.delete(fileKey);
+  async deleteFile(key: string): Promise<void> {
+    await this.storage.delete(this.checkedKey(key));
   }
 
-  async getSignedUrl(fileKey: string, expiresIn?: number): Promise<string> {
-    return this.storageProvider.getSignedUrl(fileKey, expiresIn);
+  async getSignedUrl(key: string, expiresInSeconds?: number): Promise<string> {
+    return this.storage.getSignedUrl(this.checkedKey(key), expiresInSeconds);
   }
 
-  private validateFile(file: Express.Multer.File, options: UploadOptions): void {
-    if (options.maxSize && file.size > options.maxSize) {
+  private checkedKey(key: string): string {
+    return badRequestOnError(() => assertSafeKey(key));
+  }
+
+  private validateFile(file: IncomingFile, options: UploadOptions): void {
+    badRequestOnError(() => safeFolder(options.path));
+    if (options.maxSize !== undefined && file.size > options.maxSize) {
+      throw new BadRequestException(`File size exceeds maximum allowed size of ${options.maxSize} bytes`);
+    }
+    if (options.allowedMimeTypes && !options.allowedMimeTypes.includes(file.mimetype)) {
       throw new BadRequestException(
-        `File size exceeds maximum allowed size of ${options.maxSize} bytes`
+        `File type ${file.mimetype} is not allowed. Allowed types: ${options.allowedMimeTypes.join(', ')}`,
       );
     }
-
-    if (
-      options.allowedMimeTypes &&
-      !options.allowedMimeTypes.includes(file.mimetype)
-    ) {
-      throw new BadRequestException(
-        `File type ${file.mimetype} is not allowed. Allowed types: ${options.allowedMimeTypes.join(", ")}`
-      );
+    const matches = SIGNATURES[file.mimetype];
+    if (matches && !matches(file.buffer)) {
+      throw new BadRequestException(`File content does not match its declared type ${file.mimetype}`);
     }
   }
 }

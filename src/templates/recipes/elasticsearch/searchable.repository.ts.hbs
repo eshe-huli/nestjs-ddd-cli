@@ -1,123 +1,80 @@
-import { ElasticsearchService } from "./elasticsearch.service";
-import { SearchQuery, SearchResult, IndexConfig } from "./search.types";
+import { BadRequestException } from '@nestjs/common';
+import type { estypes } from '@elastic/elasticsearch';
+import { ElasticsearchService } from './elasticsearch.service';
+import type { BulkResult, SearchQuery, SearchResult } from './search.types';
 
 /**
- * Base class for searchable repositories
+ * One searchable index. Callers may search, filter and sort only on the fields the repository
+ * lists, so request input cannot reach other fields of the documents.
  */
 export abstract class SearchableRepository<T> {
-  protected abstract readonly index: string;
-  protected abstract readonly mapping: IndexConfig["mappings"];
+  protected abstract readonly indexName: string;
+  protected abstract readonly mappings: estypes.MappingTypeMapping;
+  /** Text fields a query may search and highlight. */
+  protected abstract readonly searchableFields: readonly string[];
+  /** Keyword, number and date fields a query may filter and sort on. */
+  protected abstract readonly filterableFields: readonly string[];
 
-  constructor(protected readonly esService: ElasticsearchService) {}
+  constructor(protected readonly search: ElasticsearchService) {}
 
-  /**
-   * Initialize the index with mappings
-   */
-  async initializeIndex(settings?: IndexConfig["settings"]): Promise<void> {
-    await this.esService.createIndex({
-      index: this.index,
+  /** Creates the index with an edge n-gram analyzer for autocomplete; returns false when it exists. */
+  async initializeIndex(settings: estypes.IndicesIndexSettings = {}): Promise<boolean> {
+    return this.search.createIndex({
+      index: this.indexName,
       settings: {
-        numberOfShards: 1,
-        numberOfReplicas: 0,
+        number_of_shards: 1,
         analysis: {
           analyzer: {
-            autocomplete: {
-              type: "custom",
-              tokenizer: "autocomplete",
-              filter: ["lowercase"],
-            },
-            autocomplete_search: {
-              type: "custom",
-              tokenizer: "standard",
-              filter: ["lowercase"],
-            },
+            autocomplete: { type: 'custom', tokenizer: 'autocomplete', filter: ['lowercase'] },
+            autocomplete_search: { type: 'custom', tokenizer: 'standard', filter: ['lowercase'] },
           },
           tokenizer: {
-            autocomplete: {
-              type: "edge_ngram",
-              min_gram: 2,
-              max_gram: 20,
-              token_chars: ["letter", "digit"],
-            },
+            autocomplete: { type: 'edge_ngram', min_gram: 2, max_gram: 20, token_chars: ['letter', 'digit'] },
           },
         },
         ...settings,
       },
-      mappings: this.mapping,
+      mappings: this.mappings,
     });
   }
 
-  /**
-   * Index a single document
-   */
-  async index(id: string, document: T): Promise<void> {
-    await this.esService.indexDocument(this.index, id, document);
+  async save(id: string, document: T): Promise<void> {
+    await this.search.indexDocument(this.indexName, id, document);
   }
 
-  /**
-   * Bulk index multiple documents
-   */
-  async bulkIndex(
-    documents: Array<{ id: string; document: T }>
-  ): Promise<{ success: number; failed: number }> {
-    return this.esService.bulkIndex(this.index, documents);
+  async saveMany(documents: Array<{ id: string; document: T }>): Promise<BulkResult> {
+    return this.search.bulkIndex(this.indexName, documents);
   }
 
-  /**
-   * Remove document from index
-   */
   async remove(id: string): Promise<void> {
-    await this.esService.deleteDocument(this.index, id);
+    await this.search.deleteDocument(this.indexName, id);
   }
 
-  /**
-   * Update indexed document
-   */
-  async update(id: string, partialDoc: Partial<T>): Promise<void> {
-    await this.esService.updateDocument(this.index, id, partialDoc);
-  }
-
-  /**
-   * Search documents
-   */
-  async search(query: SearchQuery): Promise<SearchResult<T>> {
-    return this.esService.search<T>(this.index, query);
-  }
-
-  /**
-   * Get document by ID
-   */
   async findById(id: string): Promise<T | null> {
-    return this.esService.getById<T>(this.index, id);
+    return this.search.getById<T>(this.indexName, id);
   }
 
-  /**
-   * Autocomplete query
-   */
-  async autocomplete(
-    text: string,
-    field: string,
-    size?: number
-  ): Promise<string[]> {
-    const result = await this.esService.autocomplete(this.index, {
-      query: text,
-      field,
-      size,
-    });
-    return result.suggestions;
+  async query(query: SearchQuery): Promise<SearchResult<T>> {
+    this.assertAllowed(query);
+    try {
+      return await this.search.search<T>(this.indexName, query);
+    } catch (error) {
+      if (error instanceof RangeError) throw new BadRequestException(error.message);
+      throw error;
+    }
   }
 
-  /**
-   * Sync entity with search index
-   */
-  async syncFromDatabase(
-    entities: T[],
-    idExtractor: (entity: T) => string
-  ): Promise<{ success: number; failed: number }> {
-    const documents = entities.map((entity) => ({
-      id: idExtractor(entity),
-      document: entity,
-    }));
-    return this.bulkIndex(documents);
+  async autocomplete(text: string, field: string, size?: number, scope?: SearchQuery['scope']): Promise<string[]> {
+    if (!this.searchableFields.includes(field)) throw new BadRequestException(`Field ${field} cannot be searched`);
+    return this.search.autocomplete(this.indexName, text, field, size, scope);
+  }
+
+  private assertAllowed(query: SearchQuery): void {
+    for (const field of query.fields ?? []) {
+      if (!this.searchableFields.includes(field)) throw new BadRequestException(`Field ${field} cannot be searched`);
+    }
+    for (const field of [...(query.filters ?? []).map((item) => item.field), ...(query.sort ?? []).map((item) => item.field)]) {
+      if (!this.filterableFields.includes(field)) throw new BadRequestException(`Field ${field} cannot be filtered or sorted`);
+    }
   }
 }

@@ -29,7 +29,8 @@ export class SubscriptionGuard implements CanActivate {
     const { context } = connection;
 
     // Check if authentication is required
-    if (process.env.REQUIRE_SUBSCRIPTION_AUTH === 'true') {
+    // Closed unless REQUIRE_SUBSCRIPTION_AUTH=false (INTENT).
+    if (process.env['REQUIRE_SUBSCRIPTION_AUTH'] !== 'false') {
       if (!context?.user) {
         this.logger.warn('Subscription connection rejected: no authenticated user');
         return false;

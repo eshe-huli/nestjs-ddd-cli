@@ -1,0 +1,22 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { NestFactory } from "@nestjs/core";
+import { openApiDocument } from "@platform/http/openapi.document";
+import { AppModule } from "./app.module";
+
+/**
+ * Writes the OpenAPI description without starting the service: preview mode registers the
+ * modules but creates no providers, so it needs no database, broker or secrets.
+ * `{{run}} openapi` writes openapi.json; pass another path after the script name.
+ */
+async function main(): Promise<void> {
+  const output = process.argv[2] ?? "openapi.json";
+  const app = await NestFactory.create(AppModule, { preview: true, abortOnError: false, logger: ["error"] });
+  const document = openApiDocument(app, "{{projectName}}", process.env["npm_package_version"]);
+  await app.close();
+  mkdirSync(dirname(output), { recursive: true });
+  writeFileSync(output, `${JSON.stringify(document, null, 2)}\n`);
+  console.log(`Wrote ${output}: ${Object.keys(document.paths).length} paths`);
+}
+
+void main();

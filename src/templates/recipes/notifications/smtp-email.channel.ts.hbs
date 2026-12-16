@@ -1,0 +1,49 @@
+import { Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { createTransport, type Transporter } from 'nodemailer';
+import { PermanentDeliveryError, type ChannelReceipt, type NotificationChannel, type OutgoingNotification } from './notification-channel.port';
+
+/**
+ * E-mail over SMTP: NOTIFICATION_SMTP_URL (smtps://user:pass@host:465 or smtp://host:587, which
+ * upgrades with STARTTLS) and NOTIFICATION_EMAIL_FROM ("Name <noreply@example.com>").
+ */
+@Injectable()
+export class SmtpEmailChannel implements NotificationChannel, OnModuleDestroy {
+  readonly name = 'email' as const;
+  private readonly transport: Transporter;
+  private readonly from: string;
+  private readonly domain: string;
+
+  constructor() {
+    const url = process.env['NOTIFICATION_SMTP_URL'];
+    const from = process.env['NOTIFICATION_EMAIL_FROM'];
+    if (!url || !from) throw new Error('NOTIFICATION_SMTP_URL and NOTIFICATION_EMAIL_FROM are required for e-mail');
+    // Bounded well inside the claim lease, so a stuck server never lets a second sender in.
+    this.transport = createTransport({ url, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 30_000 });
+    this.from = from;
+    this.domain = /@([^>\s]+)/.exec(from)?.[1] ?? 'localhost';
+  }
+
+  async send(notification: OutgoingNotification): Promise<ChannelReceipt> {
+    try {
+      const info = await this.transport.sendMail({
+        from: this.from,
+        to: notification.recipient,
+        subject: notification.subject,
+        text: notification.text,
+        ...(notification.html ? { html: notification.html } : {}),
+        // The same Message-ID on every retry lets receiving servers drop a duplicate.
+        messageId: `<${notification.id}@${this.domain}>`,
+      });
+      return { providerMessageId: info.messageId };
+    } catch (error) {
+      const code = (error as { responseCode?: number }).responseCode;
+      // 5xx is a permanent SMTP refusal (no such mailbox, rejected); 4xx and network errors retry.
+      if (code !== undefined && code >= 500) throw new PermanentDeliveryError((error as Error).message);
+      throw error;
+    }
+  }
+
+  onModuleDestroy(): void {
+    this.transport.close();
+  }
+}

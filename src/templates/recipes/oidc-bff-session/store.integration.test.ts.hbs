@@ -1,4 +1,3 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createClient } from '@redis/client';
 import { createValkeySessionCommands } from './valkey-session-store';
 import { createHash, randomUUID } from 'node:crypto';
@@ -77,7 +76,7 @@ integration('pending state has one concurrent consumer and one completion', asyn
   const claimed = replies.filter((value): value is PendingLogin => value !== null);
   expect(claimed).toHaveLength(1);
   const completions = await Promise.all(
-    Array.from({ length: 8 }, () => store.completeLogin(claimed[0], pair())),
+    Array.from({ length: 8 }, () => store.completeLogin(claimed[0]!, pair())),
   );
   expect(completions.filter(Boolean)).toHaveLength(1);
   expect(await store.completeLogin(start.pending, pair())).toBeNull();

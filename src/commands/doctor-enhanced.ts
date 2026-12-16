@@ -83,9 +83,9 @@ async function resolveDoctorPaths(basePath: string, app?: string): Promise<Docto
 async function checkProjectStructure(paths: DoctorPaths, report: DoctorReport): Promise<void> {
   const requiredDirs = [paths.modulesPath, paths.sharedPath];
 
+  // The kernel keeps domain and application; adapters live in the platform, not in the kernel.
   const recommendedDirs = [
     path.join(paths.sharedPath, 'domain'),
-    path.join(paths.sharedPath, 'infrastructure'),
     path.join(paths.sharedPath, 'application'),
   ];
 
@@ -289,16 +289,21 @@ async function checkTypeScriptStrictness(basePath: string, report: DoctorReport)
     const tsconfig = JSON.parse(fs.readFileSync(tsconfigPath, 'utf-8'));
     const compilerOptions = tsconfig.compilerOptions || {};
 
+    // What `ddd init` sets. Under "strict", noImplicitAny and strictNullChecks are on unless
+    // turned off explicitly; unused names are the linter's job, not the compiler's.
     const strictOptions = [
       { option: 'strict', recommended: true },
-      { option: 'noImplicitAny', recommended: true },
-      { option: 'strictNullChecks', recommended: true },
-      { option: 'noUnusedLocals', recommended: true },
-      { option: 'noUnusedParameters', recommended: true },
+      { option: 'noImplicitAny', recommended: true, impliedByStrict: true },
+      { option: 'strictNullChecks', recommended: true, impliedByStrict: true },
+      { option: 'noUncheckedIndexedAccess', recommended: true },
+      { option: 'noImplicitOverride', recommended: true },
     ];
 
-    for (const { option, recommended } of strictOptions) {
-      if (compilerOptions[option] !== recommended) {
+    for (const { option, recommended, impliedByStrict } of strictOptions) {
+      const value =
+        compilerOptions[option] ??
+        (impliedByStrict && compilerOptions['strict'] === true ? true : undefined);
+      if (value !== recommended) {
         report.warnings++;
         report.results.push({
           category: 'TypeScript',

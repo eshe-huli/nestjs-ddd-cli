@@ -7,16 +7,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { platformDir } from '../layout/layout';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface ApiContractsOptions {
   path?: string;
-  format?: 'openapi' | 'asyncapi';
 }
 
 export async function setupApiContracts(
   basePath: string,
-  options: ApiContractsOptions = {},
+  _options: ApiContractsOptions = {},
 ): Promise<void> {
   console.log(chalk.bold.blue('\n📜 Setting up API Contract Testing Framework\n'));
 
@@ -31,33 +30,27 @@ export async function setupApiContracts(
 
   // Generate contract validator
   const validatorContent = generateContractValidator();
-  fs.writeFileSync(path.join(sharedPath, 'contract.validator.ts'), validatorContent);
-  console.log(chalk.green(`  ✓ Created contract validator`));
+  writeOnceSync(path.join(sharedPath, 'contract.validator.ts'), validatorContent);
 
   // Generate schema validator
   const schemaContent = generateSchemaValidator();
-  fs.writeFileSync(path.join(sharedPath, 'schema.validator.ts'), schemaContent);
-  console.log(chalk.green(`  ✓ Created schema validator`));
+  writeOnceSync(path.join(sharedPath, 'schema.validator.ts'), schemaContent);
 
   // Generate consumer test helpers
   const consumerContent = generateConsumerTestHelpers();
-  fs.writeFileSync(path.join(sharedPath, 'consumer-test.helpers.ts'), consumerContent);
-  console.log(chalk.green(`  ✓ Created consumer test helpers`));
+  writeOnceSync(path.join(sharedPath, 'consumer-test.helpers.ts'), consumerContent);
 
   // Generate provider test helpers
   const providerContent = generateProviderTestHelpers();
-  fs.writeFileSync(path.join(sharedPath, 'provider-test.helpers.ts'), providerContent);
-  console.log(chalk.green(`  ✓ Created provider test helpers`));
+  writeOnceSync(path.join(sharedPath, 'provider-test.helpers.ts'), providerContent);
 
   // Generate contract store
   const storeContent = generateContractStore();
-  fs.writeFileSync(path.join(sharedPath, 'contract.store.ts'), storeContent);
-  console.log(chalk.green(`  ✓ Created contract store`));
+  writeOnceSync(path.join(sharedPath, 'contract.store.ts'), storeContent);
 
   // Generate sample contract test
   const sampleTestContent = generateSampleContractTest();
-  fs.writeFileSync(path.join(testsPath, 'sample.contract.spec.ts'), sampleTestContent);
-  console.log(chalk.green(`  ✓ Created sample contract test`));
+  writeOnceSync(path.join(testsPath, 'sample.contract.spec.ts'), sampleTestContent);
 
   console.log(chalk.bold.green('\n✅ API contract testing framework ready!\n'));
 }

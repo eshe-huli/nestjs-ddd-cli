@@ -7,11 +7,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { platformDir } from '../layout/layout';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface AuditLoggingOptions {
   path?: string;
-  storage?: 'database' | 'file' | 'elasticsearch';
 }
 
 export async function setupAuditLogging(
@@ -28,33 +27,27 @@ export async function setupAuditLogging(
 
   // Generate audit module
   const moduleContent = generateAuditModule();
-  fs.writeFileSync(path.join(sharedPath, 'audit.module.ts'), moduleContent);
-  console.log(chalk.green(`  ✓ Created audit module`));
+  writeOnceSync(path.join(sharedPath, 'audit.module.ts'), moduleContent);
 
   // Generate audit service
   const serviceContent = generateAuditService(options);
-  fs.writeFileSync(path.join(sharedPath, 'audit.service.ts'), serviceContent);
-  console.log(chalk.green(`  ✓ Created audit service`));
+  writeOnceSync(path.join(sharedPath, 'audit.service.ts'), serviceContent);
 
   // Generate audit interceptor
   const interceptorContent = generateAuditInterceptor();
-  fs.writeFileSync(path.join(sharedPath, 'audit.interceptor.ts'), interceptorContent);
-  console.log(chalk.green(`  ✓ Created audit interceptor`));
+  writeOnceSync(path.join(sharedPath, 'audit.interceptor.ts'), interceptorContent);
 
   // Generate audit entity
   const entityContent = generateAuditEntity();
-  fs.writeFileSync(path.join(sharedPath, 'audit-log.entity.ts'), entityContent);
-  console.log(chalk.green(`  ✓ Created audit log entity`));
+  writeOnceSync(path.join(sharedPath, 'audit-log.entity.ts'), entityContent);
 
   // Generate audit decorators
   const decoratorContent = generateAuditDecorators();
-  fs.writeFileSync(path.join(sharedPath, 'audit.decorators.ts'), decoratorContent);
-  console.log(chalk.green(`  ✓ Created audit decorators`));
+  writeOnceSync(path.join(sharedPath, 'audit.decorators.ts'), decoratorContent);
 
   // Generate compliance reporter
   const reporterContent = generateComplianceReporter();
-  fs.writeFileSync(path.join(sharedPath, 'compliance.reporter.ts'), reporterContent);
-  console.log(chalk.green(`  ✓ Created compliance reporter`));
+  writeOnceSync(path.join(sharedPath, 'compliance.reporter.ts'), reporterContent);
 
   console.log(chalk.bold.green('\n✅ Audit logging framework ready!\n'));
 }
@@ -63,7 +56,7 @@ function generateAuditModule(): string {
   return renderTemplateSync('platform/audit/audit.module.ts.hbs');
 }
 
-function generateAuditService(options: AuditLoggingOptions): string {
+function generateAuditService(_options: AuditLoggingOptions): string {
   return renderTemplateSync('platform/audit/audit.service.ts.hbs');
 }
 

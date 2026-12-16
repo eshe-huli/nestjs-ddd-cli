@@ -1,4 +1,3 @@
-import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { ensureDir, writeFile } from '../utils/file.utils';
@@ -9,13 +8,6 @@ export interface MonorepoOptions {
   packageManager?: 'npm' | 'yarn' | 'pnpm';
   apps?: string[];
   libs?: string[];
-}
-
-interface WorkspaceConfig {
-  name: string;
-  type: 'app' | 'lib';
-  path: string;
-  dependencies: string[];
 }
 
 export async function initMonorepo(

@@ -1,0 +1,10 @@
+import { SetMetadata } from '@nestjs/common';
+import type { SubscribeOptions } from './message.types';
+
+export const SUBSCRIBE_METADATA = Symbol('messaging:subscribe');
+
+/**
+ * Consumes a queue with this method. The method receives a Message and must be idempotent:
+ * a message can arrive more than once, always with the same id.
+ */
+export const Subscribe = (options: SubscribeOptions): MethodDecorator => SetMetadata(SUBSCRIBE_METADATA, options);

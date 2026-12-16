@@ -1,6 +1,6 @@
 import * as path from 'path';
 import chalk from 'chalk';
-import { ensureDir, fileExists, writeFile } from '../../utils/file.utils';
+import { ensureDir, fileExists, writeFileOnce } from '../../utils/file.utils';
 import { applyPlatformContextRecipe } from './platform-context.recipe';
 import { layoutPath } from '../../layout/layout';
 import { renderTemplateSync } from '../../generation/render';
@@ -14,14 +14,17 @@ export async function applyOidcDashboardRecipe(basePath: string): Promise<void> 
   await ensureDir(authPath);
   await ensureDir(docsPath);
 
-  await writeFile(path.join(authPath, 'oidc-dashboard.config.ts'), configContent);
-  await writeFile(path.join(authPath, 'oidc-principal.ts'), principalContent);
-  await writeFile(path.join(authPath, 'oidc-access-mapping.ts'), mappingContent);
-  await writeFile(path.join(authPath, 'oidc-token-verifier.service.ts'), verifierContent);
-  await writeFile(path.join(authPath, 'canonical-platform-principal.resolver.ts'), resolverContent);
-  await writeFile(path.join(authPath, 'oidc-dashboard.guard.ts'), guardContent);
-  await writeFile(path.join(authPath, 'index.ts'), indexContent);
-  await writeFile(path.join(docsPath, 'oidc-dashboard.md'), docsContent);
+  await writeFileOnce(path.join(authPath, 'oidc-dashboard.config.ts'), configContent);
+  await writeFileOnce(path.join(authPath, 'oidc-principal.ts'), principalContent);
+  await writeFileOnce(path.join(authPath, 'oidc-access-mapping.ts'), mappingContent);
+  await writeFileOnce(path.join(authPath, 'oidc-token-verifier.service.ts'), verifierContent);
+  await writeFileOnce(
+    path.join(authPath, 'canonical-platform-principal.resolver.ts'),
+    resolverContent,
+  );
+  await writeFileOnce(path.join(authPath, 'oidc-dashboard.guard.ts'), guardContent);
+  await writeFileOnce(path.join(authPath, 'index.ts'), indexContent);
+  await writeFileOnce(path.join(docsPath, 'oidc-dashboard.md'), docsContent);
 
   const envExamplePath = path.join(basePath, '.env.example');
   const fallbackExamplePath = path.join(basePath, '.env.oidc-dashboard.example');
@@ -29,7 +32,7 @@ export async function applyOidcDashboardRecipe(basePath: string): Promise<void> 
     ? fallbackExamplePath
     : envExamplePath;
 
-  await writeFile(targetExamplePath, envExampleContent);
+  await writeFileOnce(targetExamplePath, envExampleContent);
 
   console.log(chalk.green('  ✓ Platform request context contract'));
   console.log(chalk.green('  ✓ OIDC dashboard config contract'));

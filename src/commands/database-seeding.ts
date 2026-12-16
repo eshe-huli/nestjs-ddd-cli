@@ -3,7 +3,7 @@ import * as path from 'path';
 import chalk from 'chalk';
 import { platformDir, projectRoots } from '../layout/layout';
 import { toPascalCase, toCamelCase, toKebabCase } from '../utils/naming.utils';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface DatabaseSeedingOptions {
   module?: string;
@@ -52,7 +52,7 @@ export async function setupDatabaseSeeding(
     choiceText7: orm === 'typeorm' ? 'entityManager: this.dataSource.manager,' : '',
     choiceText8: orm === 'prisma' ? 'prisma: this.prisma,' : '',
   });
-  fs.writeFileSync(path.join(baseDir, 'seed-runner.ts'), seedRunnerContent);
+  writeOnceSync(path.join(baseDir, 'seed-runner.ts'), seedRunnerContent);
 
   // Fixture factory
   const fixtureFactoryContent = renderTemplateSync('platform/seeding/fixture-factory.ts.hbs', {
@@ -91,7 +91,7 @@ FixtureFactory.define<{
       })
       .join('\n'),
   });
-  fs.writeFileSync(path.join(baseDir, 'fixture-factory.ts'), fixtureFactoryContent);
+  writeOnceSync(path.join(baseDir, 'fixture-factory.ts'), fixtureFactoryContent);
 
   // Example seeder
   const exampleSeederContent = renderTemplateSync('platform/seeding/seeder.ts.hbs', {
@@ -100,11 +100,7 @@ FixtureFactory.define<{
     pascalName,
     camelName,
   });
-  fs.writeFileSync(path.join(seederDir, `${kebabName}.seeder.ts`), exampleSeederContent);
-
-  console.log(chalk.green(`  ✓ Created seed runner`));
-  console.log(chalk.green(`  ✓ Created fixture factory`));
-  console.log(chalk.green(`  ✓ Created ${kebabName}.seeder.ts`));
+  writeOnceSync(path.join(seederDir, `${kebabName}.seeder.ts`), exampleSeederContent);
 
   console.log(chalk.bold.green(`\n✅ Database seeding setup complete for ${pascalName}`));
   console.log(chalk.cyan(`Generated files in: ${baseDir}`));

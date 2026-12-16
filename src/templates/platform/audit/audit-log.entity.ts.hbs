@@ -38,26 +38,26 @@ export enum AuditCategory {
 @Index(['category', 'timestamp'])
 export class AuditLog {
   @PrimaryGeneratedColumn('uuid')
-  id: string;
+  id!: string;
 
   @Column({ type: 'enum', enum: AuditAction })
-  action: AuditAction;
+  action!: AuditAction;
 
   @Column({ type: 'enum', enum: AuditCategory })
-  category: AuditCategory;
+  category!: AuditCategory;
 
   @Column({ nullable: true })
   @Index()
-  userId: string;
+  userId!: string;
 
   @Column()
-  resourceType: string;
+  resourceType!: string;
 
   @Column({ nullable: true })
-  resourceId: string;
+  resourceId!: string;
 
   @Column('text')
-  description: string;
+  description!: string;
 
   @Column({ type: 'jsonb', nullable: true })
   oldValue: any;
@@ -66,18 +66,18 @@ export class AuditLog {
   newValue: any;
 
   @Column({ type: 'jsonb', nullable: true })
-  metadata: Record<string, any>;
+  metadata!: Record<string, any>;
 
   @Column({ nullable: true })
-  ipAddress: string;
+  ipAddress!: string;
 
   @Column({ nullable: true })
-  userAgent: string;
+  userAgent!: string;
 
   @CreateDateColumn()
   @Index()
-  timestamp: Date;
+  timestamp!: Date;
 
   @Column({ default: false })
-  archived: boolean;
+  archived!: boolean;
 }

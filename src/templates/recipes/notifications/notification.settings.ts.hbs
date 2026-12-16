@@ -1,0 +1,30 @@
+export const NOTIFICATION_SETTINGS = Symbol('NOTIFICATION_SETTINGS');
+
+export interface NotificationSettings {
+  pollIntervalMs: number;
+  batchSize: number;
+  /** How long a claimed message stays reserved for one sender; channel adapters must time out sooner. */
+  leaseMs: number;
+  /** Off in processes that only enqueue (e.g. a separate worker deployment sends). */
+  workerEnabled: boolean;
+}
+
+function integer(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be an integer from ${min} to ${max}, got ${raw}`);
+  }
+  return value;
+}
+
+/** Read and checked once at boot. */
+export function notificationSettingsFromEnvironment(env: NodeJS.ProcessEnv = process.env): NotificationSettings {
+  return {
+    pollIntervalMs: integer(env, 'NOTIFICATIONS_POLL_INTERVAL_MS', 2_000, 100, 60_000),
+    batchSize: integer(env, 'NOTIFICATIONS_BATCH_SIZE', 25, 1, 500),
+    leaseMs: integer(env, 'NOTIFICATIONS_LEASE_MS', 120_000, 60_000, 600_000),
+    workerEnabled: env['NOTIFICATIONS_WORKER'] !== 'off',
+  };
+}

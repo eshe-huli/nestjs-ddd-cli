@@ -31,9 +31,23 @@ export interface JwtValidationOptions {
   maxAge?: number;
 }
 
-// Secure algorithm whitelist - block 'none' and weak algorithms
-const ALLOWED_ALGORITHMS = ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512'];
-const WEAK_ALGORITHMS = ['none', 'HS1', 'RS1'];
+/** A shared secret for HS* tokens, or a public KeyObject (crypto.createPublicKey) for RS*, PS* and ES* tokens. */
+export type JwtVerificationKey = string | crypto.KeyObject;
+
+const HMAC_DIGESTS: Readonly<Record<string, string>> = { HS256: 'sha256', HS384: 'sha384', HS512: 'sha512' };
+const ASYMMETRIC_SIGNATURES: Readonly<Record<string, { digest: string; padding?: number; dsaEncoding?: 'ieee-p1363' }>> = {
+  RS256: { digest: 'sha256' },
+  RS384: { digest: 'sha384' },
+  RS512: { digest: 'sha512' },
+  PS256: { digest: 'sha256', padding: crypto.constants.RSA_PKCS1_PSS_PADDING },
+  PS384: { digest: 'sha384', padding: crypto.constants.RSA_PKCS1_PSS_PADDING },
+  PS512: { digest: 'sha512', padding: crypto.constants.RSA_PKCS1_PSS_PADDING },
+  ES256: { digest: 'sha256', dsaEncoding: 'ieee-p1363' },
+  ES384: { digest: 'sha384', dsaEncoding: 'ieee-p1363' },
+  ES512: { digest: 'sha512', dsaEncoding: 'ieee-p1363' },
+};
+// 'none' and anything unknown are refused: only these can verify.
+const ALLOWED_ALGORITHMS = [...Object.keys(HMAC_DIGESTS), ...Object.keys(ASYMMETRIC_SIGNATURES)];
 
 @Injectable()
 export class JwtSecurityService {
@@ -42,20 +56,26 @@ export class JwtSecurityService {
   private readonly usedJtis = new Map<string, number>(); // jti -> expiry timestamp
 
   /**
-   * Validate JWT structure and claims
+   * Verify the JWT signature, then its claims
    * Checks for common JWT attacks:
-   * - Algorithm confusion (none attack, weak algorithms)
+   * - Forged tokens (signature checked with the given key)
+   * - Algorithm confusion ('none', unknown algorithms, an HS token checked against a public key)
    * - Token replay (jti tracking)
    * - Expired/not-yet-valid tokens
    * - Issuer/audience mismatch
    */
-  validateToken(token: string, options: JwtValidationOptions = {}): { header: JwtHeader; payload: JwtPayload } {
+  validateToken(
+    token: string,
+    key: JwtVerificationKey,
+    options: JwtValidationOptions = {},
+  ): { header: JwtHeader; payload: JwtPayload } {
     if (!token || typeof token !== 'string') {
       throw new UnauthorizedException('Token is required');
     }
 
     // Split and decode
     const parts = token.split('.');
+    const [encodedHeader = '', encodedPayload = '', encodedSignature = ''] = parts;
     if (parts.length !== 3) {
       throw new UnauthorizedException('Invalid token format');
     }
@@ -64,14 +84,21 @@ export class JwtSecurityService {
     let payload: JwtPayload;
 
     try {
-      header = JSON.parse(this.base64UrlDecode(parts[0]));
-      payload = JSON.parse(this.base64UrlDecode(parts[1]));
+      header = JSON.parse(this.base64UrlDecode(encodedHeader));
+      payload = JSON.parse(this.base64UrlDecode(encodedPayload));
     } catch {
       throw new UnauthorizedException('Invalid token encoding');
     }
+    if (typeof header?.alg !== 'string' || typeof payload !== 'object' || payload === null) {
+      throw new UnauthorizedException('Invalid token encoding');
+    }
 
-    // Validate algorithm
+    // Validate algorithm, then the signature
     this.validateAlgorithm(header.alg, options.algorithms);
+    const signature = Buffer.from(encodedSignature, 'base64url');
+    if (!this.verifySignature(header.alg, `${encodedHeader}.${encodedPayload}`, signature, key)) {
+      throw new UnauthorizedException('Invalid token signature');
+    }
 
     // Validate claims
     this.validateClaims(payload, options);
@@ -103,16 +130,32 @@ export class JwtSecurityService {
    * Prevents algorithm confusion attacks
    */
   private validateAlgorithm(alg: string, allowedAlgorithms?: string[]): void {
-    // Check against weak algorithms
-    if (WEAK_ALGORITHMS.includes(alg.toLowerCase())) {
-      this.logger.error(`JWT with weak/dangerous algorithm detected: ${alg}`);
-      throw new UnauthorizedException('Invalid token algorithm');
+    const allowed = allowedAlgorithms?.length ? allowedAlgorithms : ALLOWED_ALGORITHMS;
+    if (!allowed.includes(alg) || !ALLOWED_ALGORITHMS.includes(alg)) {
+      throw new UnauthorizedException('Token algorithm not allowed');
+    }
+  }
+
+  private verifySignature(alg: string, signingInput: string, signature: Buffer, key: JwtVerificationKey): boolean {
+    const hmacDigest = HMAC_DIGESTS[alg];
+    if (hmacDigest) {
+      // An HS token is checked with a shared secret only, never with a public key.
+      if (typeof key !== 'string' || key.length === 0) return false;
+      const expected = crypto.createHmac(hmacDigest, key).update(signingInput).digest();
+      return expected.length === signature.length && crypto.timingSafeEqual(expected, signature);
     }
 
-    // Check against allowed list
-    const allowed = allowedAlgorithms?.length ? allowedAlgorithms : ALLOWED_ALGORITHMS;
-    if (!allowed.includes(alg)) {
-      throw new UnauthorizedException('Token algorithm not allowed');
+    const asymmetric = ASYMMETRIC_SIGNATURES[alg];
+    if (!asymmetric || typeof key === 'string' || key.type !== 'public') return false;
+    try {
+      return crypto.verify(
+        asymmetric.digest,
+        Buffer.from(signingInput),
+        { key, padding: asymmetric.padding, dsaEncoding: asymmetric.dsaEncoding },
+        signature,
+      );
+    } catch {
+      return false;
     }
   }
 
@@ -121,19 +164,14 @@ export class JwtSecurityService {
    */
   private validateClaims(payload: JwtPayload, options: JwtValidationOptions): void {
     const now = Math.floor(Date.now() / 1000);
-    const clockTolerance = options.clockTolerance || 30; // 30 seconds tolerance
+    const clockTolerance = options.clockTolerance ?? 30; // 30 seconds tolerance
 
-    // Check expiration
-    if (payload.exp !== undefined) {
-      if (now > payload.exp + clockTolerance) {
-        throw new UnauthorizedException('Token has expired');
-      }
-    } else {
-      // Tokens without expiration are risky
-      this.logger.warn('JWT without expiration claim');
-      if (options.maxAge) {
-        throw new UnauthorizedException('Token missing required exp claim');
-      }
+    // Check expiration: a token without one never stops working, so it is refused
+    if (typeof payload.exp !== 'number') {
+      throw new UnauthorizedException('Token missing required exp claim');
+    }
+    if (now > payload.exp + clockTolerance) {
+      throw new UnauthorizedException('Token has expired');
     }
 
     // Check not before
@@ -144,8 +182,8 @@ export class JwtSecurityService {
     }
 
     // Check issued at (with max age)
-    if (options.maxAge && payload.iat !== undefined) {
-      if (now - payload.iat > options.maxAge) {
+    if (options.maxAge) {
+      if (typeof payload.iat !== 'number' || now - payload.iat > options.maxAge) {
         throw new UnauthorizedException('Token exceeds maximum age');
       }
     }

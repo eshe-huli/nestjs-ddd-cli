@@ -4,7 +4,7 @@
  */
 
 import { INestApplication } from '@nestjs/common';
-import * as request from 'supertest';
+import request from 'supertest';
 import { Pact, Interaction } from './consumer-test.helpers';
 import { ContractValidator } from './contract.validator';
 
@@ -114,25 +114,12 @@ export class ProviderVerifier {
 
   private async makeRequest(interaction: Interaction): Promise<any> {
     const req = interaction.request;
-    let testRequest = request(this.app.getHttpServer());
-
-    switch (req.method.toUpperCase()) {
-      case 'GET':
-        testRequest = testRequest.get(req.path);
-        break;
-      case 'POST':
-        testRequest = testRequest.post(req.path);
-        break;
-      case 'PUT':
-        testRequest = testRequest.put(req.path);
-        break;
-      case 'PATCH':
-        testRequest = testRequest.patch(req.path);
-        break;
-      case 'DELETE':
-        testRequest = testRequest.delete(req.path);
-        break;
+    const agent = request(this.app.getHttpServer());
+    const method = req.method.toLowerCase();
+    if (method !== 'get' && method !== 'post' && method !== 'put' && method !== 'patch' && method !== 'delete') {
+      throw new Error(`Unsupported method in contract: ${req.method}`);
     }
+    let testRequest: request.Test = agent[method](req.path);
 
     if (req.headers) {
       for (const [key, value] of Object.entries(req.headers)) {

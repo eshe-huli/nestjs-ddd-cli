@@ -1,0 +1,149 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { In } from 'typeorm';
+import { CLOCK, type ClockPort } from '@shared/application/ports/clock.port';
+import { TypeOrmTransactionContext } from '@platform/database/typeorm-transaction.context';
+import { WebhookDeliveryOrmEntity } from './webhook-delivery.orm-entity';
+import { WebhookEndpointOrmEntity } from './webhook-endpoint.orm-entity';
+import { postWebhook } from './webhook-http.client';
+import { signWebhook } from './webhook-signature';
+import { publicOnlyLookup } from './webhook-url.policy';
+import { WEBHOOK_SETTINGS, type WebhookSettings } from './webhook.settings';
+
+// Seconds to wait after each failed attempt: 8 attempts over about 25 hours.
+const RETRY_DELAYS_SECONDS = [5, 300, 1_800, 7_200, 18_000, 36_000, 36_000];
+
+interface Outcome {
+  status: number | null;
+  error: string | null;
+}
+
+/** Sends due deliveries: claims them, posts them signed, and records each answer. */
+@Injectable()
+export class WebhookDispatcher {
+  private readonly logger = new Logger(WebhookDispatcher.name);
+
+  constructor(
+    private readonly transaction: TypeOrmTransactionContext,
+    @Inject(CLOCK) private readonly clock: ClockPort,
+    @Inject(WEBHOOK_SETTINGS) private readonly settings: WebhookSettings,
+  ) {}
+
+  /** Sends up to one batch; returns how many deliveries it claimed. */
+  async dispatchDue(): Promise<number> {
+    const claimed = await this.claimDue();
+    await Promise.all(claimed.map(({ delivery, endpoint }) => this.send(delivery, endpoint)));
+    return claimed.length;
+  }
+
+  /**
+   * Locks due rows with SKIP LOCKED and moves their next attempt past the send deadline, so
+   * several replicas share the work and a crashed sender's rows come back on their own.
+   */
+  private async claimDue(): Promise<Array<{ delivery: WebhookDeliveryOrmEntity; endpoint: WebhookEndpointOrmEntity }>> {
+    return this.transaction.run(async () => {
+      const manager = this.transaction.manager();
+      const now = this.clock.now();
+      const due = await manager
+        .createQueryBuilder(WebhookDeliveryOrmEntity, 'delivery')
+        .setLock('pessimistic_write')
+        .setOnLocked('skip_locked')
+        .where('delivery.status = :status', { status: 'pending' })
+        .andWhere('delivery.nextAttemptAt <= :now', { now })
+        .orderBy('delivery.nextAttemptAt', 'ASC')
+        .limit(this.settings.batchSize)
+        .getMany();
+      if (due.length === 0) return [];
+      await manager.update(
+        WebhookDeliveryOrmEntity,
+        { id: In(due.map((delivery) => delivery.id)) },
+        { nextAttemptAt: new Date(now.getTime() + this.settings.timeoutMs + 30_000) },
+      );
+      const endpoints = await manager.findBy(WebhookEndpointOrmEntity, {
+        id: In([...new Set(due.map((delivery) => delivery.endpointId))]),
+      });
+      const byId = new Map(endpoints.map((endpoint) => [endpoint.id, endpoint]));
+      return due.flatMap((delivery) => {
+        const endpoint = byId.get(delivery.endpointId);
+        return endpoint ? [{ delivery, endpoint }] : [];
+      });
+    });
+  }
+
+  private async send(delivery: WebhookDeliveryOrmEntity, endpoint: WebhookEndpointOrmEntity): Promise<void> {
+    let outcome: Outcome;
+    if (!endpoint.active) {
+      outcome = { status: null, error: `Endpoint disabled: ${endpoint.disabledReason ?? 'by an operator'}` };
+      await this.record(delivery, endpoint, outcome, true);
+      return;
+    }
+    try {
+      const timestamp = Math.floor(this.clock.now().getTime() / 1000);
+      const secret = this.settings.secrets.open(endpoint.signingSecret);
+      const headers = { ...signWebhook(secret, delivery.id, timestamp, delivery.body) };
+      const response = await postWebhook(new URL(endpoint.url), delivery.body, headers, {
+        timeoutMs: this.settings.timeoutMs,
+        lookup: this.settings.allowPrivateUrls ? undefined : publicOnlyLookup,
+      });
+      const ok = response.status >= 200 && response.status < 300;
+      outcome = { status: response.status, error: ok ? null : response.body.slice(0, 1000) || `HTTP ${response.status}` };
+    } catch (error) {
+      outcome = { status: null, error: error instanceof Error ? error.message : String(error) };
+    }
+    await this.record(delivery, endpoint, outcome, outcome.status === 410);
+  }
+
+  /** 2xx delivers; 410 Gone or a disabled endpoint fails at once; anything else retries on schedule. */
+  private async record(
+    delivery: WebhookDeliveryOrmEntity,
+    endpoint: WebhookEndpointOrmEntity,
+    outcome: Outcome,
+    final: boolean,
+  ): Promise<void> {
+    const manager = this.transaction.manager();
+    const now = this.clock.now();
+    const attempts = delivery.attempts + 1;
+    const common = { attempts, lastResponseStatus: outcome.status, lastError: outcome.error };
+
+    if (outcome.error === null) {
+      await manager.update(WebhookDeliveryOrmEntity, { id: delivery.id }, { ...common, status: 'delivered', deliveredAt: now });
+      await manager.query(
+        `UPDATE "webhook_endpoints" SET "consecutive_failures" = 0, "updated_at" = $2
+         WHERE "id" = $1 AND "consecutive_failures" > 0`,
+        [endpoint.id, now],
+      );
+      return;
+    }
+
+    const delay = RETRY_DELAYS_SECONDS[attempts - 1];
+    if (!final && delay !== undefined) {
+      const jittered = delay * (0.9 + Math.random() * 0.2);
+      await manager.update(
+        WebhookDeliveryOrmEntity,
+        { id: delivery.id },
+        { ...common, nextAttemptAt: new Date(now.getTime() + jittered * 1000) },
+      );
+      return;
+    }
+
+    await manager.update(WebhookDeliveryOrmEntity, { id: delivery.id }, { ...common, status: 'failed' });
+    const gone = outcome.status === 410;
+    await manager.query(
+      `UPDATE "webhook_endpoints"
+       SET "consecutive_failures" = "consecutive_failures" + 1,
+           "active" = "active" AND NOT ($2 OR "consecutive_failures" + 1 >= $3),
+           "disabled_reason" = CASE
+             WHEN "active" AND ($2 OR "consecutive_failures" + 1 >= $3) THEN $4
+             ELSE "disabled_reason" END,
+           "updated_at" = $5
+       WHERE "id" = $1`,
+      [
+        endpoint.id,
+        gone,
+        this.settings.disableAfterFailures,
+        gone ? 'The endpoint answered 410 Gone' : `${this.settings.disableAfterFailures} deliveries failed in a row`,
+        now,
+      ],
+    );
+    this.logger.warn(`Webhook delivery ${delivery.id} to endpoint ${endpoint.id} failed after ${attempts} attempts`);
+  }
+}

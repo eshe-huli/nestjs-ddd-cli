@@ -7,16 +7,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { kernelDir } from '../layout/layout';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface AggregateValidatorOptions {
   path?: string;
-  module?: string;
 }
 
 export async function setupAggregateValidator(
   basePath: string,
-  options: AggregateValidatorOptions = {},
+  _options: AggregateValidatorOptions = {},
 ): Promise<void> {
   console.log(chalk.bold.blue('\n✅ Setting up Aggregate Validator Framework\n'));
 
@@ -30,18 +29,15 @@ export async function setupAggregateValidator(
 
   // Generate invariant validator
   const invariantContent = generateInvariantValidator();
-  fs.writeFileSync(path.join(sharedPath, 'invariant.validator.ts'), invariantContent);
-  console.log(chalk.green(`  ✓ Created invariant validator`));
+  writeOnceSync(path.join(sharedPath, 'invariant.validator.ts'), invariantContent);
 
   // Generate state machine
   const stateMachineContent = generateStateMachine();
-  fs.writeFileSync(path.join(sharedPath, 'state-machine.ts'), stateMachineContent);
-  console.log(chalk.green(`  ✓ Created state machine`));
+  writeOnceSync(path.join(sharedPath, 'state-machine.ts'), stateMachineContent);
 
   // Generate business rules engine
   const rulesContent = generateBusinessRulesEngine();
-  fs.writeFileSync(path.join(sharedPath, 'business-rules.ts'), rulesContent);
-  console.log(chalk.green(`  ✓ Created business rules engine`));
+  writeOnceSync(path.join(sharedPath, 'business-rules.ts'), rulesContent);
 
   console.log(chalk.gray('  Aggregates extend AggregateRoot from src/shared/domain/aggregates.'));
   console.log(chalk.bold.green('\n✅ Aggregate validator framework ready!\n'));

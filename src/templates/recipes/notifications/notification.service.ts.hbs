@@ -1,71 +1,126 @@
-import { Injectable, Logger } from "@nestjs/common";
-import { InjectQueue } from "@nestjs/bull";
-import { Queue } from "bull";
-import { Notification, NotificationOptions, NotificationType } from "./notification.interface";
-import { EmailChannel } from "./channels/email.channel";
-import { InAppChannel } from "./channels/in-app.channel";
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { CLOCK, type ClockPort } from '@shared/application/ports/clock.port';
+import { ID_GENERATOR, type IdGeneratorPort } from '@shared/application/ports/id-generator.port';
+import { TypeOrmTransactionContext } from '@platform/database/typeorm-transaction.context';
+import type { NotificationChannelName } from './notification-channel.port';
+import { NotificationOrmEntity, type NotificationStatus } from './notification.orm-entity';
+import {
+  NOTIFICATION_TEMPLATES,
+  type NotificationTemplateData,
+  type NotificationTemplateName,
+  type RenderedMessage,
+} from './notification.templates';
+import { NotificationWorker } from './notification.worker';
 
+export interface NotificationView {
+  id: string;
+  channel: NotificationChannelName;
+  recipient: string;
+  template: string;
+  status: NotificationStatus;
+  attempts: number;
+  lastError: string | null;
+  providerMessageId: string | null;
+  sentAt: Date | null;
+  createdAt: Date;
+}
+
+/** Queues messages in the caller's transaction and answers what happened to them. */
 @Injectable()
 export class NotificationService {
-  private readonly logger = new Logger(NotificationService.name);
-
   constructor(
-    @InjectQueue("notifications") private notificationQueue: Queue,
-    private readonly emailChannel: EmailChannel,
-    private readonly inAppChannel: InAppChannel
+    private readonly transaction: TypeOrmTransactionContext,
+    private readonly worker: NotificationWorker,
+    @Inject(CLOCK) private readonly clock: ClockPort,
+    @Inject(ID_GENERATOR) private readonly ids: IdGeneratorPort,
   ) {}
 
-  async send(notification: Notification, options: NotificationOptions): Promise<void> {
-    if (options.scheduledAt) {
-      const delay = options.scheduledAt.getTime() - Date.now();
-      await this.notificationQueue.add(
-        "send",
-        { notification, options },
-        { delay, priority: this.getPriority(options.priority) }
-      );
-      return;
-    }
-
-    await this.processNotification(notification, options);
+  /**
+   * Queues one message, inside the use case's transaction: it is sent only if the business
+   * change commits. The operation key names the business operation (e.g. `invoice-paid:<id>`);
+   * the same key for the same recipient and channel queues nothing more. Returns whether it was
+   * queued now.
+   */
+  async notify<Name extends NotificationTemplateName>(
+    channel: NotificationChannelName,
+    recipient: string,
+    template: Name,
+    data: NotificationTemplateData<Name>,
+    operationKey: string,
+  ): Promise<boolean> {
+    const address = recipient.trim();
+    if (address === '' || address.length > 320) throw new Error('A recipient is required, at most 320 characters');
+    if (operationKey === '' || operationKey.length > 200) throw new Error('Notification operation key must be 1 to 200 characters');
+    const render = NOTIFICATION_TEMPLATES[template] as (input: typeof data) => RenderedMessage;
+    const message = render(data);
+    const now = this.clock.now();
+    const result = await this.transaction
+      .manager()
+      .createQueryBuilder()
+      .insert()
+      .into(NotificationOrmEntity)
+      .values({
+        id: this.ids.newOutboxId(),
+        channel,
+        recipient: address,
+        template,
+        operationKey,
+        subject: message.subject.slice(0, 300),
+        bodyText: message.text,
+        bodyHtml: message.html ?? null,
+        status: 'pending',
+        attempts: 0,
+        nextAttemptAt: now,
+        lastError: null,
+        providerMessageId: null,
+        sentAt: null,
+        createdAt: now,
+      })
+      .orIgnore()
+      .returning(['id'])
+      .execute();
+    const queued = Array.isArray(result.raw) && result.raw.length > 0;
+    if (queued) await this.transaction.afterCommit(async () => this.worker.wake());
+    return queued;
   }
 
-  async processNotification(notification: Notification, options: NotificationOptions): Promise<void> {
-    for (const channel of options.channels) {
-      try {
-        await this.sendToChannel(channel, notification);
-      } catch (error) {
-        this.logger.error(`Failed to send notification via ${channel}`, error);
-      }
-    }
+  async get(id: string): Promise<NotificationView> {
+    const row = await this.transaction.manager().findOneBy(NotificationOrmEntity, { id });
+    if (!row) throw new NotFoundException('Notification not found');
+    return this.view(row);
   }
 
-  private async sendToChannel(channel: NotificationType, notification: Notification): Promise<void> {
-    switch (channel) {
-      case "email":
-        await this.emailChannel.send(notification);
-        break;
-      case "in-app":
-        await this.inAppChannel.send(notification);
-        break;
-      case "push":
-        // Implement push notification
-        this.logger.warn("Push notifications not yet implemented");
-        break;
-      case "sms":
-        // Implement SMS notification
-        this.logger.warn("SMS notifications not yet implemented");
-        break;
-    }
+  /** The messages one business operation caused, e.g. to show what a customer was told. */
+  async listForOperation(operationKey: string): Promise<NotificationView[]> {
+    const rows = await this.transaction.manager().find(NotificationOrmEntity, {
+      where: { operationKey },
+      order: { createdAt: 'ASC' },
+      take: 100,
+    });
+    return rows.map((row) => this.view(row));
   }
 
-  private getPriority(priority?: "low" | "normal" | "high"): number {
-    switch (priority) {
-      case "high":
-        return 1;
-      case "low":
-        return 3;
-      default:
-        return 2;
-    }
+  /** Sends a failed notification again, e.g. after the address was corrected upstream. */
+  async retry(id: string): Promise<void> {
+    const result = await this.transaction
+      .manager()
+      .update(NotificationOrmEntity, { id, status: 'failed' }, { status: 'pending', nextAttemptAt: this.clock.now(), lastError: null });
+    if (!result.affected) throw new NotFoundException('No failed notification with that id');
+    await this.transaction.afterCommit(async () => this.worker.wake());
+  }
+
+  private view(row: NotificationOrmEntity): NotificationView {
+    return {
+      id: row.id,
+      channel: row.channel,
+      recipient: row.recipient,
+      template: row.template,
+      status: row.status,
+      attempts: row.attempts,
+      lastError: row.lastError,
+      providerMessageId: row.providerMessageId,
+      sentAt: row.sentAt,
+      createdAt: row.createdAt,
+    };
   }
 }

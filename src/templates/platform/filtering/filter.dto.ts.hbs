@@ -158,15 +158,3 @@ export class StringFilterDto {
   @IsString({ each: true })
   in?: string[];
 }
-
-/**
- * Factory to create entity-specific filter DTOs
- */
-export function createFilterDto<T>(
-  entityName: string,
-  filterableFields: (keyof T)[]
-): any {
-  // This is a placeholder - actual implementation would use
-  // class-transformer and class-validator dynamically
-  return BaseFilterQueryDto;
-}

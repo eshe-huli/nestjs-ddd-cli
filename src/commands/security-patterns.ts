@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { platformDir } from '../layout/layout';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface SecurityPatternsOptions {
   path?: string;
@@ -28,85 +28,45 @@ export async function setupSecurityPatterns(
     fs.mkdirSync(sharedPath, { recursive: true });
   }
 
-  fs.writeFileSync(path.join(sharedPath, 'encryption.service.ts'), generateEncryptionService());
-  console.log(chalk.green(`  ✓ Created encryption service`));
+  const include = {
+    rbac: options.includeRbac !== false,
+    encryption: options.includeEncryption !== false,
+    owasp: options.includeOwasp !== false,
+  };
+  const write = (file: string, template: string, data: Record<string, unknown> = {}) =>
+    writeOnceSync(
+      path.join(sharedPath, file),
+      renderTemplateSync(`platform/security/${template}`, data),
+    );
 
-  fs.writeFileSync(path.join(sharedPath, 'rbac.service.ts'), generateRbacService());
-  console.log(chalk.green(`  ✓ Created RBAC service`));
-
-  fs.writeFileSync(path.join(sharedPath, 'rbac.decorator.ts'), generateRbacDecorator());
-  console.log(chalk.green(`  ✓ Created RBAC decorator`));
-
-  fs.writeFileSync(path.join(sharedPath, 'owasp.middleware.ts'), generateOwaspMiddleware());
-  console.log(chalk.green(`  ✓ Created OWASP middleware`));
-
-  fs.writeFileSync(path.join(sharedPath, 'secret-vault.service.ts'), generateSecretVault());
-  console.log(chalk.green(`  ✓ Created secret vault`));
-
-  fs.writeFileSync(path.join(sharedPath, 'input-sanitizer.ts'), generateInputSanitizer());
-  console.log(chalk.green(`  ✓ Created input sanitizer`));
-
-  fs.writeFileSync(path.join(sharedPath, 'security.module.ts'), generateSecurityModule());
-  console.log(chalk.green(`  ✓ Created security module`));
-
-  fs.writeFileSync(path.join(sharedPath, 'cors.config.ts'), generateCorsConfig());
-  console.log(chalk.green(`  ✓ Created CORS configuration`));
-
-  fs.writeFileSync(path.join(sharedPath, 'cookie.config.ts'), generateCookieConfig());
-  console.log(chalk.green(`  ✓ Created cookie security configuration`));
-
-  fs.writeFileSync(path.join(sharedPath, 'jwt.security.ts'), generateJwtSecurity());
-  console.log(chalk.green(`  ✓ Created JWT security service`));
-
-  fs.writeFileSync(
-    path.join(sharedPath, 'security-headers.config.ts'),
-    generateSecurityHeadersConfig(),
-  );
-  console.log(chalk.green(`  ✓ Created security headers configuration`));
+  if (include.encryption) {
+    write('encryption.service.ts', 'encryption.service.ts.hbs');
+  }
+  if (include.rbac) {
+    write('rbac.service.ts', 'rbac.service.ts.hbs');
+    write('rbac-permission-checker.adapter.ts', 'rbac-permission-checker.adapter.ts.hbs');
+  }
+  if (include.owasp) {
+    write('owasp.middleware.ts', 'owasp.middleware.ts.hbs');
+    write('input-sanitizer.ts', 'input-sanitizer.ts.hbs');
+  }
+  write('jwt.security.ts', 'jwt.security.ts.hbs');
+  write('cors.config.ts', 'cors.config.ts.hbs');
+  write('cookie.config.ts', 'cookie.config.ts.hbs');
+  write('security-headers.config.ts', 'security-headers.config.ts.hbs');
+  // Handlebars sees strings: an empty one is false.
+  write('security.module.ts', 'security.module.ts.hbs', {
+    rbac: include.rbac ? 'yes' : '',
+    encryption: include.encryption ? 'yes' : '',
+    owasp: include.owasp ? 'yes' : '',
+  });
+  if (include.rbac) {
+    console.log(
+      chalk.gray(
+        '  Local roles: provide RbacPermissionCheckerAdapter as PERMISSION_CHECKER in src/platform/auth/auth.module.ts and bind ROLE_SOURCE.',
+      ),
+    );
+  }
 
   console.log(chalk.bold.green('\n✅ Security patterns ready!\n'));
-}
-
-function generateEncryptionService(): string {
-  return renderTemplateSync('platform/security/encryption.service.ts.hbs');
-}
-
-function generateRbacService(): string {
-  return renderTemplateSync('platform/security/rbac.service.ts.hbs');
-}
-
-function generateRbacDecorator(): string {
-  return renderTemplateSync('platform/security/rbac.decorator.ts.hbs');
-}
-
-function generateOwaspMiddleware(): string {
-  return renderTemplateSync('platform/security/owasp.middleware.ts.hbs');
-}
-
-function generateSecretVault(): string {
-  return renderTemplateSync('platform/security/secret-vault.service.ts.hbs');
-}
-
-function generateInputSanitizer(): string {
-  return renderTemplateSync('platform/security/input-sanitizer.ts.hbs');
-}
-
-function generateCorsConfig(): string {
-  return renderTemplateSync('platform/security/cors.config.ts.hbs');
-}
-
-function generateCookieConfig(): string {
-  return renderTemplateSync('platform/security/cookie.config.ts.hbs');
-}
-
-function generateJwtSecurity(): string {
-  return renderTemplateSync('platform/security/jwt.security.ts.hbs');
-}
-
-function generateSecurityHeadersConfig(): string {
-  return renderTemplateSync('platform/security/security-headers.config.ts.hbs');
-}
-
-function generateSecurityModule(): string {
-  return renderTemplateSync('platform/security/security.module.ts.hbs');
 }

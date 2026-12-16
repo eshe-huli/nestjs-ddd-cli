@@ -118,16 +118,15 @@ both write `GetPaymentQuery` and `GetPaymentHandler`.
 
 | Command | Description |
 |---------|-------------|
-| `ddd security` | RBAC, encryption, OWASP middleware, JWT security |
+| `ddd security` | Local roles for the permission guard, field encryption, OWASP middleware, JWT verification |
 | `ddd resilience` | Resilience patterns (circuit breaker, retry, timeout, fallback, bulkhead) |
 | `ddd tracing` | OpenTelemetry distributed tracing |
 | `ddd feature-flags` | Feature flags with A/B testing support |
 | `ddd caching` | Multi-layer caching strategies |
 | `ddd db-optimize` | DataLoader, query analyzer, connection pooling |
 | `ddd seeding` | Seed runner with fixture factories |
-| `ddd health-probes` | Dependency checks for the Kubernetes probes |
 | `ddd metrics` | Prometheus metrics with Grafana dashboard |
-| `ddd graphql-subscriptions` | Real-time GraphQL with PubSub |
+| `ddd graphql-subscriptions -m <module>` | GraphQL subscriptions for a module's events, each gated by a permission; Redis pub/sub across replicas |
 
 ### Utility Commands
 
@@ -212,14 +211,13 @@ ddd security
 
 Creates:
 - **Encryption Service** - AES-256-GCM with PBKDF2 (600,000 iterations)
-- **RBAC/ABAC Service** - Role and attribute-based access control
+- **RBAC/ABAC Service** - Local roles plugged into the platform's permission guard (`RbacPermissionCheckerAdapter`)
 - **OWASP Middleware** - XSS, SQL injection, path traversal prevention
-- **JWT Security** - Algorithm confusion prevention, claim validation
+- **JWT Security** - Signature verification (HS, RS, PS, ES), algorithm confusion prevention, claim validation
 - **CORS Configuration** - Strict origin validation
 - **Cookie Security** - HttpOnly, Secure, SameSite flags
 - **Security Headers** - CSP, HSTS, X-Frame-Options, Permissions-Policy
 - **Input Sanitizer** - HTML, shell, filename, URL sanitization
-- **Secret Vault** - Encrypted secret storage with rotation
 
 ### Built-in Protections
 
@@ -237,7 +235,7 @@ Creates:
 ddd recipe
 
 # Apply with dependency installation
-ddd recipe auth-jwt --install-deps
+ddd recipe oidc-resource-server --install-deps
 ddd recipe event-backbone --install-deps
 ddd recipe oidc-dashboard --install-deps
 ddd recipe platform-service-access-request-context
@@ -247,12 +245,14 @@ ddd recipe jest-cjs-compat --path /path/to/service --dry-run
 
 | Recipe | Description |
 |--------|-------------|
-| `auth-jwt` | JWT authentication with guards and decorators |
 | `oidc-resource-server` | Verify OIDC access tokens and bind the caller into the platform's `AuthModule` |
 | `platform-parc-authorization` | Decide each route's permission with PARC through `src/connectors/parc` |
-| `audit-log` | Entity change tracking with sensitive data masking |
-| `caching` | Redis caching with decorators |
 | `event-backbone` | Postgres event store/outbox source of truth with Pulsar transport |
+| `webhooks` | Outgoing webhooks: an outbox in the use case's transaction, Standard Webhooks signatures, timed retries, private-address guard |
+| `message-queue` | RabbitMQ: confirmed publishes, `@Subscribe` consumers, timed retries and dead-letter queues, reconnects on its own |
+| `elasticsearch` | Elasticsearch 9: per-index field allowlists, tenant scope, bulk indexing, autocomplete; runs on Node and Bun |
+| `file-upload` | Uploads behind a storage port: local disk or S3-compatible (MinIO, Garage, R2), safe keys, content checks |
+| `notifications` | Notification outbox: typed templates, sent once per operation key, retries, SMTP e-mail; SMS and push as channel adapters |
 | `business-reference-identifiers` | Human-readable sidecar references beside canonical IDs |
 | `platform-service-runtime` | Service manifest, capabilities, actions, events, dependencies, and health contract |
 | `platform-service-access-request-context` | Fail-closed Service Access lease introspection before route-specific PARC authorization |
@@ -262,8 +262,13 @@ ddd recipe jest-cjs-compat --path /path/to/service --dry-run
 | `jest-cjs-compat` | Node/Jest-only CommonJS transformation of ESM Nest configuration; production TypeScript and dependency versions stay intact |
 | `bounded-json-http` | Fixed-origin GET/form/JSON transport without framework dependencies or domain admission policy |
 
-`pagination`, `soft-delete` and `joi-env` are part of the 4.0 kernel and
-platform; `ddd recipe <name>` says where each one lives.
+`pagination`, `soft-delete`, `joi-env`, `health` and `service-foundation` are
+part of the kernel and platform; `audit-log`, `caching`, `filtering`,
+`rate-limiting`, `api-versioning`, `test-factories` and `event-sourcing` are
+the `ddd` commands of the same name (one implementation per concept);
+`auth-jwt` and `oauth2` give way to the identity provider (`oidc-resource-server`,
+`oidc-bff-session`), and `multi-tenancy` to the verified tenant in the execution
+context. `ddd recipe <name>` says where each one lives.
 
 ## Generated Structure
 
@@ -369,7 +374,7 @@ cd ecommerce-api
 
 # Core security
 ddd security
-ddd recipe auth-jwt --install-deps
+ddd recipe oidc-resource-server --install-deps
 
 # Domain modules
 ddd scaffold Product -m inventory --fields "name:string price:money sku:string:unique stock:int"
@@ -392,7 +397,6 @@ cd payment-service
 ddd security
 ddd tracing
 ddd metrics
-ddd health-probes
 
 # Domain
 ddd scaffold Transaction -m payments --fields "amount:money status:enum:pending,completed,failed"
@@ -406,7 +410,7 @@ ddd init realtime-api
 cd realtime-api
 
 ddd scaffold Message -m chat --fields "content:text senderId:uuid roomId:uuid"
-ddd graphql-subscriptions
+ddd graphql-subscriptions -m chat
 ddd caching
 ```
 

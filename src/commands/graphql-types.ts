@@ -142,7 +142,7 @@ function parseEntity(filePath: string): EntityDefinition | null {
   const classMatch = content.match(/export\s+class\s+(\w+)/);
   if (!classMatch) return null;
 
-  const name = classMatch[1].replace(/Entity$/, '');
+  const name = (classMatch[1] ?? '').replace(/Entity$/, '');
   const fields: EntityField[] = [];
   const relations: EntityDefinition['relations'] = [];
 
@@ -151,9 +151,7 @@ function parseEntity(filePath: string): EntityDefinition | null {
   let match;
 
   while ((match = columnRegex.exec(content)) !== null) {
-    const options = match[1];
-    const fieldName = match[2];
-    const fieldType = match[3];
+    const [, options = '', fieldName = '', fieldType = ''] = match;
 
     // Skip internal fields
     if (['createdAt', 'updatedAt', 'deletedAt', 'version'].includes(fieldName)) continue;
@@ -181,17 +179,17 @@ function parseEntity(filePath: string): EntityDefinition | null {
   }
 
   // Parse relations
-  const relationTypes = ['ManyToOne', 'OneToMany', 'OneToOne', 'ManyToMany'];
+  const relationTypes = ['ManyToOne', 'OneToMany', 'OneToOne', 'ManyToMany'] as const;
   for (const relType of relationTypes) {
     const relRegex = new RegExp(`@${relType}\\s*\\([^)]*\\)[\\s\\S]*?(\\w+):\\s*(\\w+)`, 'g');
     while ((match = relRegex.exec(content)) !== null) {
-      const relName = match[1];
-      const relTargetType = match[2].replace(/\[\]$/, '');
+      const [, relName = '', relTarget = ''] = match;
+      const relTargetType = relTarget.replace(/\[\]$/, '');
 
       relations.push({
         name: relName,
         type: relTargetType,
-        relationType: relType as any,
+        relationType: relType,
       });
 
       fields.push({
@@ -253,23 +251,7 @@ function generateCreateInput(entity: EntityDefinition): string {
 }
 
 function generateUpdateInput(entity: EntityDefinition): string {
-  const fields = entity.fields
-    .filter((f) => !['id', 'createdAt', 'updatedAt'].includes(f.name) && !f.isRelation)
-    .map((f) => {
-      const validators = generateValidators(f, true);
-      return `${validators}  @Field(() => ${mapToGraphQLScalar(f.type)}, { nullable: true })
-  ${f.name}?: ${mapGraphQLToTs(f.type)}${f.isArray ? '[]' : ''};`;
-    })
-    .join('\n\n');
-
-  // Add relation IDs
-  const relationFields = entity.relations
-    .filter((r) => r.relationType === 'ManyToOne')
-    .map((r) => {
-      return renderTemplateSync('graphql-types/relation-id-field.fragment.hbs', { name: r.name });
-    })
-    .join('\n\n');
-
+  // PartialType(Create…Input) carries every field and validator.
   return renderTemplateSync('graphql-types/update-input.ts.hbs', {
     name: entity.name,
     kebabName: toKebabCase(entity.name),

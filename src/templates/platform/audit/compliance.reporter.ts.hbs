@@ -168,7 +168,7 @@ export class ComplianceReporter {
     for (const log of logs) {
       if (!log.userId) continue;
 
-      const existing = userMap.get(log.userId) || { actions: [], breakdown: {} as any };
+      const existing = userMap.get(log.userId) ?? { actions: [] as AuditLog[], breakdown: {} as Record<AuditAction, number> };
       existing.actions.push(log);
       existing.breakdown[log.action] = (existing.breakdown[log.action] || 0) + 1;
       userMap.set(log.userId, existing);

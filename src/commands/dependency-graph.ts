@@ -42,7 +42,10 @@ interface DependencyReport {
   };
 }
 
-export async function analyzeDependencies(basePath: string, options: DependencyGraphOptions = {}): Promise<void> {
+export async function analyzeDependencies(
+  basePath: string,
+  options: DependencyGraphOptions = {},
+): Promise<void> {
   console.log(chalk.bold.blue('\n🔍 Analyzing Module Dependencies...\n'));
 
   const modulesPath = path.join(basePath, 'src/modules');
@@ -71,14 +74,17 @@ export async function analyzeDependencies(basePath: string, options: DependencyG
   }
 }
 
-async function buildDependencyReport(modulesPath: string, sharedPath: string): Promise<DependencyReport> {
+async function buildDependencyReport(
+  modulesPath: string,
+  sharedPath: string,
+): Promise<DependencyReport> {
   const modules: ModuleNode[] = [];
   const edges: DependencyEdge[] = [];
 
   // Scan module directories
-  const moduleDirs = fs.readdirSync(modulesPath).filter(f =>
-    fs.statSync(path.join(modulesPath, f)).isDirectory()
-  );
+  const moduleDirs = fs
+    .readdirSync(modulesPath)
+    .filter((f) => fs.statSync(path.join(modulesPath, f)).isDirectory());
 
   for (const moduleName of moduleDirs) {
     const modulePath = path.join(modulesPath, moduleName);
@@ -91,9 +97,9 @@ async function buildDependencyReport(modulesPath: string, sharedPath: string): P
 
   // Add shared modules
   if (fs.existsSync(sharedPath)) {
-    const sharedDirs = fs.readdirSync(sharedPath).filter(f =>
-      fs.statSync(path.join(sharedPath, f)).isDirectory()
-    );
+    const sharedDirs = fs
+      .readdirSync(sharedPath)
+      .filter((f) => fs.statSync(path.join(sharedPath, f)).isDirectory());
 
     for (const sharedName of sharedDirs) {
       const sharedModulePath = path.join(sharedPath, sharedName);
@@ -128,6 +134,26 @@ async function buildDependencyReport(modulesPath: string, sharedPath: string): P
   return { modules, edges, circularDependencies, metrics };
 }
 
+function typeScriptFiles(directory: string): string[] {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(directory, entry.name);
+    if (entry.isDirectory()) return typeScriptFiles(full);
+    return entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts') ? [full] : [];
+  });
+}
+
+function moduleDependencies(modulePath: string, moduleName: string): string[] {
+  const found = new Set<string>();
+  for (const file of typeScriptFiles(modulePath)) {
+    for (const match of fs
+      .readFileSync(file, 'utf-8')
+      .matchAll(/from\s+["']@modules\/([\w-]+)\//g)) {
+      if (match[1] && match[1] !== moduleName) found.add(match[1]);
+    }
+  }
+  return [...found].sort();
+}
+
 async function analyzeModule(modulePath: string, moduleName: string): Promise<ModuleNode | null> {
   const moduleFile = findModuleFile(modulePath);
 
@@ -146,42 +172,28 @@ async function analyzeModule(modulePath: string, moduleName: string): Promise<Mo
     controllers: [],
   };
 
-  // Extract imports array
-  const importsMatch = content.match(/imports:\s*\[([\s\S]*?)\]/);
-  if (importsMatch) {
-    const importsContent = importsMatch[1];
-    // Extract module names (both direct and forRoot/forFeature)
-    const moduleRefs = importsContent.match(/(\w+)(?:Module)?(?:\.forRoot|\.forFeature|\.register)?\s*\(/g) || [];
-    const directModules = importsContent.match(/(\w+Module)/g) || [];
-
-    const allImports = [...new Set([
-      ...moduleRefs.map(m => m.replace(/[(.]/g, '')),
-      ...directModules,
-    ])].filter(m => m !== 'Module' && !m.startsWith('forRoot'));
-
-    node.imports = allImports;
-  }
+  // A module depends on another when its code imports from it: `@modules/<name>/...`.
+  node.imports = moduleDependencies(modulePath, moduleName);
 
   // Extract exports array
   const exportsMatch = content.match(/exports:\s*\[([\s\S]*?)\]/);
   if (exportsMatch) {
-    const exportsContent = exportsMatch[1];
-    const exported = exportsContent.match(/\w+/g) || [];
+    const exported = (exportsMatch[1] ?? '').match(/\w+/g) || [];
     node.exports = exported;
   }
 
   // Extract providers array
   const providersMatch = content.match(/providers:\s*\[([\s\S]*?)\]/);
   if (providersMatch) {
-    const providersContent = providersMatch[1];
-    const providers = providersContent.match(/\w+(?:Service|Repository|Factory|Handler|Guard|Interceptor)/g) || [];
-    node.providers = [...new Set(providers)];
+    const providersContent = providersMatch[1] ?? '';
+    // Class names and the registries spread into the array (`...UseCases`).
+    node.providers = [...new Set(providersContent.match(/\b[A-Z]\w+/g) ?? [])];
   }
 
   // Extract controllers array
   const controllersMatch = content.match(/controllers:\s*\[([\s\S]*?)\]/);
   if (controllersMatch) {
-    const controllersContent = controllersMatch[1];
+    const controllersContent = controllersMatch[1] ?? '';
     const controllers = controllersContent.match(/\w+(?:Controller|Resolver)/g) || [];
     node.controllers = controllers;
   }
@@ -191,11 +203,14 @@ async function analyzeModule(modulePath: string, moduleName: string): Promise<Mo
 
 function findModuleFile(dir: string): string | null {
   const files = fs.readdirSync(dir);
-  const moduleFile = files.find(f => f.endsWith('.module.ts'));
+  const moduleFile = files.find((f) => f.endsWith('.module.ts'));
   return moduleFile ? path.join(dir, moduleFile) : null;
 }
 
-function detectCircularDependencies(modules: ModuleNode[], edges: DependencyEdge[]): CircularDependency[] {
+function detectCircularDependencies(
+  modules: ModuleNode[],
+  edges: DependencyEdge[],
+): CircularDependency[] {
   const circular: CircularDependency[] = [];
   const adjacency = new Map<string, string[]>();
 
@@ -235,13 +250,16 @@ function detectCircularDependencies(modules: ModuleNode[], edges: DependencyEdge
   // Deduplicate cycles
   const uniqueCycles = circular.filter((c, i, arr) => {
     const normalized = [...c.cycle].sort().join(',');
-    return arr.findIndex(x => [...x.cycle].sort().join(',') === normalized) === i;
+    return arr.findIndex((x) => [...x.cycle].sort().join(',') === normalized) === i;
   });
 
   return uniqueCycles;
 }
 
-function calculateMetrics(modules: ModuleNode[], edges: DependencyEdge[]): DependencyReport['metrics'] {
+function calculateMetrics(
+  modules: ModuleNode[],
+  edges: DependencyEdge[],
+): DependencyReport['metrics'] {
   const dependencyCount = new Map<string, number>();
 
   for (const module of modules) {
@@ -249,9 +267,7 @@ function calculateMetrics(modules: ModuleNode[], edges: DependencyEdge[]): Depen
   }
 
   const counts = Array.from(dependencyCount.values());
-  const avgDependencies = counts.length > 0
-    ? counts.reduce((a, b) => a + b, 0) / counts.length
-    : 0;
+  const avgDependencies = counts.length > 0 ? counts.reduce((a, b) => a + b, 0) / counts.length : 0;
 
   let maxDependencies = { module: '', count: 0 };
   for (const [module, count] of dependencyCount) {
@@ -261,11 +277,10 @@ function calculateMetrics(modules: ModuleNode[], edges: DependencyEdge[]): Depen
   }
 
   // Find orphan modules (no imports and not imported by anyone)
-  const importedModules = new Set(edges.map(e => e.to));
-  const importingModules = new Set(edges.map(e => e.from));
+  const importedModules = new Set(edges.map((e) => e.to));
   const orphanModules = modules
-    .filter(m => !importedModules.has(m.name) && m.imports.length === 0)
-    .map(m => m.name);
+    .filter((m) => !importedModules.has(m.name) && m.imports.length === 0)
+    .map((m) => m.name);
 
   return {
     totalModules: modules.length,
@@ -278,13 +293,19 @@ function calculateMetrics(modules: ModuleNode[], edges: DependencyEdge[]): Depen
 
 function printTextReport(report: DependencyReport, showCircular?: boolean): void {
   console.log(chalk.bold('📊 Dependency Analysis Report\n'));
+  if (showCircular) {
+    printCircular(report);
+    return;
+  }
 
   // Metrics
   console.log(chalk.cyan('Metrics:'));
   console.log(`  Total Modules: ${report.metrics.totalModules}`);
   console.log(`  Total Dependencies: ${report.metrics.totalEdges}`);
   console.log(`  Avg Dependencies/Module: ${report.metrics.avgDependencies}`);
-  console.log(`  Most Dependencies: ${report.metrics.maxDependencies.module} (${report.metrics.maxDependencies.count})`);
+  console.log(
+    `  Most Dependencies: ${report.metrics.maxDependencies.module} (${report.metrics.maxDependencies.count})`,
+  );
 
   if (report.metrics.orphanModules.length > 0) {
     console.log(chalk.yellow(`  Orphan Modules: ${report.metrics.orphanModules.join(', ')}`));
@@ -299,11 +320,19 @@ function printTextReport(report: DependencyReport, showCircular?: boolean): void
       console.log(chalk.gray(`    → imports: ${module.imports.join(', ')}`));
     }
     if (module.providers.length > 0) {
-      console.log(chalk.gray(`    → providers: ${module.providers.slice(0, 5).join(', ')}${module.providers.length > 5 ? '...' : ''}`));
+      console.log(
+        chalk.gray(
+          `    → providers: ${module.providers.slice(0, 5).join(', ')}${module.providers.length > 5 ? '...' : ''}`,
+        ),
+      );
     }
   }
 
   // Circular dependencies
+  printCircular(report);
+}
+
+function printCircular(report: DependencyReport): void {
   if (report.circularDependencies.length > 0) {
     console.log(chalk.bold.red('\n⚠️  Circular Dependencies Detected:\n'));
 
@@ -321,13 +350,21 @@ function printTextReport(report: DependencyReport, showCircular?: boolean): void
   }
 }
 
-async function exportJsonReport(basePath: string, report: DependencyReport, output?: string): Promise<void> {
+async function exportJsonReport(
+  basePath: string,
+  report: DependencyReport,
+  output?: string,
+): Promise<void> {
   const outputPath = path.join(basePath, output || 'dependency-report.json');
   await writeFile(outputPath, JSON.stringify(report, null, 2));
   console.log(chalk.green(`✓ JSON report exported to ${outputPath}`));
 }
 
-async function exportMermaidDiagram(basePath: string, report: DependencyReport, output?: string): Promise<void> {
+async function exportMermaidDiagram(
+  basePath: string,
+  report: DependencyReport,
+  output?: string,
+): Promise<void> {
   let mermaid = 'graph TD\n';
 
   // Add nodes
@@ -362,7 +399,11 @@ async function exportMermaidDiagram(basePath: string, report: DependencyReport, 
   console.log(chalk.gray('  View at: https://mermaid.live'));
 }
 
-async function exportDotGraph(basePath: string, report: DependencyReport, output?: string): Promise<void> {
+async function exportDotGraph(
+  basePath: string,
+  report: DependencyReport,
+  output?: string,
+): Promise<void> {
   let dot = 'digraph Dependencies {\n';
   dot += '  rankdir=TB;\n';
   dot += '  node [shape=box, style=rounded];\n\n';
@@ -370,7 +411,7 @@ async function exportDotGraph(basePath: string, report: DependencyReport, output
   // Add nodes
   for (const module of report.modules) {
     const sanitizedName = module.name.replace(/[^a-zA-Z0-9]/g, '_');
-    const isCircular = report.circularDependencies.some(c => c.cycle.includes(module.name));
+    const isCircular = report.circularDependencies.some((c) => c.cycle.includes(module.name));
     const color = isCircular ? ', color=red' : '';
     dot += `  ${sanitizedName} [label="${module.name}"${color}];\n`;
   }
@@ -389,5 +430,7 @@ async function exportDotGraph(basePath: string, report: DependencyReport, output
   const outputPath = path.join(basePath, output || 'dependency-graph.dot');
   await writeFile(outputPath, dot);
   console.log(chalk.green(`✓ DOT graph exported to ${outputPath}`));
-  console.log(chalk.gray('  Generate image: dot -Tpng dependency-graph.dot -o dependency-graph.png'));
+  console.log(
+    chalk.gray('  Generate image: dot -Tpng dependency-graph.dot -o dependency-graph.png'),
+  );
 }

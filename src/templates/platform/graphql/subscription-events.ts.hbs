@@ -1,52 +1,8 @@
-/**
- * Subscription event triggers for {{pascalName}}
- */
+/** GraphQL subscription triggers for {{pascalName}}. */
 export const {{pascalName}}SubscriptionEvents = {
-{{eventsLines}}
+{{#each events}}
+  {{this.key}}: "{{this.trigger}}",
+{{/each}}
 } as const;
 
-export type {{pascalName}}SubscriptionEvent = typeof {{pascalName}}SubscriptionEvents[keyof typeof {{pascalName}}SubscriptionEvents];
-
-/**
- * Subscription payload types
- */
-export interface {{pascalName}}CreatedPayload {
-  {{camelName}}Created: {
-    data: {
-      id: string;
-      // Add your entity fields here
-    };
-    metadata: {
-      timestamp: Date;
-      correlationId?: string;
-      userId?: string;
-    };
-  };
-}
-
-export interface {{pascalName}}UpdatedPayload {
-  {{camelName}}Updated: {
-    data: {
-      id: string;
-      changes: Record<string, { old: any; new: any }>;
-    };
-    metadata: {
-      timestamp: Date;
-      correlationId?: string;
-      userId?: string;
-    };
-  };
-}
-
-export interface {{pascalName}}DeletedPayload {
-  {{camelName}}Deleted: {
-    data: {
-      id: string;
-    };
-    metadata: {
-      timestamp: Date;
-      correlationId?: string;
-      userId?: string;
-    };
-  };
-}
+export type {{pascalName}}SubscriptionEvent = keyof typeof {{pascalName}}SubscriptionEvents;

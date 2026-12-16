@@ -7,11 +7,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { platformDir } from '../layout/layout';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface ObservabilityOptions {
   path?: string;
-  provider?: 'jaeger' | 'zipkin' | 'datadog' | 'otlp';
   serviceName?: string;
 }
 
@@ -28,34 +27,27 @@ export async function setupObservability(
   }
 
   // Generate tracing setup
-  fs.writeFileSync(path.join(sharedPath, 'tracing.setup.ts'), generateTracingSetup(options));
-  console.log(chalk.green(`  ✓ Created tracing setup`));
+  writeOnceSync(path.join(sharedPath, 'tracing.setup.ts'), generateTracingSetup(options));
 
   // Generate span decorator
-  fs.writeFileSync(path.join(sharedPath, 'span.decorator.ts'), generateSpanDecorator());
-  console.log(chalk.green(`  ✓ Created span decorator`));
+  writeOnceSync(path.join(sharedPath, 'span.decorator.ts'), generateSpanDecorator());
 
   // Generate trace interceptor
-  fs.writeFileSync(path.join(sharedPath, 'trace.interceptor.ts'), generateTraceInterceptor());
-  console.log(chalk.green(`  ✓ Created trace interceptor`));
+  writeOnceSync(path.join(sharedPath, 'trace.interceptor.ts'), generateTraceInterceptor());
 
   // Generate context propagation
-  fs.writeFileSync(path.join(sharedPath, 'trace-context.ts'), generateTraceContext());
-  console.log(chalk.green(`  ✓ Created trace context`));
+  writeOnceSync(path.join(sharedPath, 'trace-context.ts'), generateTraceContext());
 
   // Generate metrics collector
-  fs.writeFileSync(path.join(sharedPath, 'metrics.ts'), generateMetrics());
-  console.log(chalk.green(`  ✓ Created metrics`));
+  writeOnceSync(path.join(sharedPath, 'metrics.ts'), generateMetrics());
 
   // Generate observability module
-  fs.writeFileSync(path.join(sharedPath, 'observability.module.ts'), generateObservabilityModule());
-  console.log(chalk.green(`  ✓ Created observability module`));
+  writeOnceSync(path.join(sharedPath, 'observability.module.ts'), generateObservabilityModule());
 
   console.log(chalk.bold.green('\n✅ Observability & tracing ready!\n'));
 }
 
 function generateTracingSetup(options: ObservabilityOptions): string {
-  const provider = options.provider || 'otlp';
   const serviceName = options.serviceName || 'my-service';
 
   return renderTemplateSync('platform/observability/tracing.setup.ts.hbs', { serviceName });

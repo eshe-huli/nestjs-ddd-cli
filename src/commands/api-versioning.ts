@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { platformDir } from '../layout/layout';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface ApiVersioningOptions {
   path?: string;
@@ -30,33 +30,27 @@ export async function setupApiVersioning(
 
   // Generate versioning module
   const moduleContent = generateVersioningModule(options);
-  fs.writeFileSync(path.join(sharedPath, 'versioning.module.ts'), moduleContent);
-  console.log(chalk.green(`  ✓ Created versioning module`));
+  writeOnceSync(path.join(sharedPath, 'versioning.module.ts'), moduleContent);
 
   // Generate version interceptor
   const interceptorContent = generateVersionInterceptor();
-  fs.writeFileSync(path.join(sharedPath, 'version.interceptor.ts'), interceptorContent);
-  console.log(chalk.green(`  ✓ Created version interceptor`));
+  writeOnceSync(path.join(sharedPath, 'version.interceptor.ts'), interceptorContent);
 
   // Generate deprecation handler
   const deprecationContent = generateDeprecationHandler();
-  fs.writeFileSync(path.join(sharedPath, 'deprecation.handler.ts'), deprecationContent);
-  console.log(chalk.green(`  ✓ Created deprecation handler`));
+  writeOnceSync(path.join(sharedPath, 'deprecation.handler.ts'), deprecationContent);
 
   // Generate versioned controller decorator
   const decoratorContent = generateVersionedDecorator();
-  fs.writeFileSync(path.join(sharedPath, 'versioned.decorator.ts'), decoratorContent);
-  console.log(chalk.green(`  ✓ Created versioned decorator`));
+  writeOnceSync(path.join(sharedPath, 'versioned.decorator.ts'), decoratorContent);
 
   // Generate DTO migrator
   const migratorContent = generateDtoMigrator();
-  fs.writeFileSync(path.join(sharedPath, 'dto-migrator.ts'), migratorContent);
-  console.log(chalk.green(`  ✓ Created DTO migrator`));
+  writeOnceSync(path.join(sharedPath, 'dto-migrator.ts'), migratorContent);
 
   // Generate version registry
   const registryContent = generateVersionRegistry();
-  fs.writeFileSync(path.join(sharedPath, 'version.registry.ts'), registryContent);
-  console.log(chalk.green(`  ✓ Created version registry`));
+  writeOnceSync(path.join(sharedPath, 'version.registry.ts'), registryContent);
 
   console.log(chalk.bold.green('\n✅ API versioning setup complete!\n'));
 }
@@ -89,9 +83,3 @@ function generateVersionRegistry(): string {
 }
 
 // Helper functions
-function toKebabCase(str: string): string {
-  return str
-    .replace(/([a-z])([A-Z])/g, '$1-$2')
-    .replace(/[\s_]+/g, '-')
-    .toLowerCase();
-}

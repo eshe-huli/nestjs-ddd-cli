@@ -1,0 +1,32 @@
+import { Global, Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { NOTIFICATION_CHANNELS, type NotificationChannel } from './notification-channel.port';
+import { NotificationDispatcher } from './notification.dispatcher';
+import { NotificationOrmEntity } from './notification.orm-entity';
+import { NotificationService } from './notification.service';
+import { NOTIFICATION_SETTINGS, notificationSettingsFromEnvironment } from './notification.settings';
+import { NotificationWorker } from './notification.worker';
+import { SmtpEmailChannel } from './smtp-email.channel';
+
+/**
+ * Notifications: an outbox of messages sent through channel adapters with retries. Add an SMS or
+ * push adapter (a NotificationChannel) to the providers and to the NOTIFICATION_CHANNELS list.
+ */
+@Global()
+@Module({
+  imports: [TypeOrmModule.forFeature([NotificationOrmEntity])],
+  providers: [
+    { provide: NOTIFICATION_SETTINGS, useFactory: () => notificationSettingsFromEnvironment() },
+    SmtpEmailChannel,
+    {
+      provide: NOTIFICATION_CHANNELS,
+      useFactory: (...channels: NotificationChannel[]) => channels,
+      inject: [SmtpEmailChannel],
+    },
+    NotificationDispatcher,
+    NotificationWorker,
+    NotificationService,
+  ],
+  exports: [NotificationService],
+})
+export class NotificationsModule {}

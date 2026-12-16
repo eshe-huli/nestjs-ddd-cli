@@ -31,10 +31,10 @@ export class PermissionGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean | undefined>(IS_PUBLIC, targets) === true) {
       return true;
     }
-    if (context.getType() !== "http") {
+    const request = httpRequestOf(context);
+    if (request === null) {
       return false;
     }
-    const request = context.switchToHttp().getRequest<Request>();
     const execution = executionContextOf(request);
     if (execution === null) {
       throw new UnauthorizedException();
@@ -50,4 +50,18 @@ export class PermissionGuard implements CanActivate {
     requestScopeOf(request).authorizationReference = decision.reference;
     return true;
   }
+}
+
+/**
+ * The HTTP request behind a REST route or a GraphQL query or mutation (the
+ * GraphQL context's req); null for anything else, which is refused.
+ */
+function httpRequestOf(context: NestExecutionContext): Request | null {
+  if (context.getType() === "http") {
+    return context.switchToHttp().getRequest<Request>();
+  }
+  if (context.getType<string>() === "graphql") {
+    return context.getArgByIndex<{ req?: Request } | undefined>(2)?.req ?? null;
+  }
+  return null;
 }

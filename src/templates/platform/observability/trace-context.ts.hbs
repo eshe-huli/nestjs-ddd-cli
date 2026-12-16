@@ -23,7 +23,7 @@ export function extractTraceContext(headers: Record<string, string | string[] | 
   for (const [key, value] of Object.entries(headers)) {
     if (typeof value === 'string') {
       carrier[key.toLowerCase()] = value;
-    } else if (Array.isArray(value) && value.length > 0) {
+    } else if (Array.isArray(value) && value[0] !== undefined) {
       carrier[key.toLowerCase()] = value[0];
     }
   }

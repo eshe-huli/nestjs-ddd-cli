@@ -3,6 +3,25 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, Like } from 'typeorm';
 import { AuditLog, AuditAction, AuditCategory } from './audit-log.entity';
 
+// Matched against the words of a field name (camelCase, snake_case, kebab-case):
+// "pin" redacts userPin but not shippingMethod, "auth" never redacts authorId.
+const SENSITIVE_WORDS = new Set([
+  'password', 'passwd', 'passphrase', 'secret', 'token', 'pin', 'otp', 'cvv', 'cvc', 'ssn',
+  'passport', 'license', 'credential', 'credentials', 'cookie', 'session', 'auth', 'authorization', 'bearer',
+]);
+const SENSITIVE_PHRASES = ['apikey', 'privatekey', 'creditcard', 'cardnumber', 'socialsecurity', 'taxid'];
+
+/** Whether a field's value is kept out of audit records. */
+export function isSensitiveFieldName(key: string): boolean {
+  const words = key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  const joined = words.join('');
+  return words.some((word) => SENSITIVE_WORDS.has(word)) || SENSITIVE_PHRASES.some((phrase) => joined.includes(phrase));
+}
+
 export interface AuditEntry {
   action: AuditAction;
   category: AuditCategory;
@@ -141,7 +160,7 @@ export class AuditService {
     userAgent?: string;
     metadata?: Record<string, any>;
   }): Promise<AuditLog> {
-    const actionMap: Record<string, AuditAction> = {
+    const actionMap: Record<typeof params.action, AuditAction> = {
       login: AuditAction.LOGIN,
       logout: AuditAction.LOGOUT,
       failed_login: AuditAction.LOGIN,
@@ -248,40 +267,10 @@ export class AuditService {
     if (typeof data === 'object' && data !== null) {
       const sanitized: Record<string, any> = {};
 
-      // Default sensitive field names (case-insensitive matching)
-      const sensitiveFieldPatterns = this.options.sensitiveFields || [
-        /password/i,
-        /token/i,
-        /secret/i,
-        /api[_-]?key/i,
-        /auth/i,
-        /credential/i,
-        /credit[_-]?card/i,
-        /card[_-]?number/i,
-        /cvv/i,
-        /cvc/i,
-        /ssn/i,
-        /social[_-]?security/i,
-        /tax[_-]?id/i,
-        /passport/i,
-        /license/i,
-        /pin/i,
-        /private[_-]?key/i,
-        /access[_-]?token/i,
-        /refresh[_-]?token/i,
-        /bearer/i,
-        /authorization/i,
-        /cookie/i,
-        /session/i,
-      ];
-
       for (const [key, value] of Object.entries(data)) {
-        // Check if field name matches sensitive patterns
-        const isSensitive = sensitiveFieldPatterns.some(pattern =>
-          typeof pattern === 'string'
-            ? key.toLowerCase().includes(pattern.toLowerCase())
-            : pattern.test(key)
-        );
+        const isSensitive = this.options.sensitiveFields
+          ? this.options.sensitiveFields.some((field: string) => key.toLowerCase().includes(field.toLowerCase()))
+          : isSensitiveFieldName(key);
 
         if (isSensitive && value) {
           sanitized[key] = '[REDACTED]';

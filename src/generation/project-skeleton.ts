@@ -59,6 +59,37 @@ function devDependencies(options: SkeletonOptions): Record<string, string> {
 }
 
 /**
+ * The scripts the DDD tooling runs: TypeORM's migrations against the data source, and the
+ * OpenAPI description written without starting the service. Names after `--` are appended,
+ * e.g. `npm run migration:generate -- src/migrations/add-invoice-notes`.
+ */
+export function dddScripts(packageManager: PackageManager): Record<string, string> {
+  const migrations = 'src/migrations';
+  if (packageManager === 'bun') {
+    const typeorm = (command: string) =>
+      `bun ./node_modules/typeorm/cli.js ${command} -d src/${DATA_SOURCE}.ts`;
+    return {
+      'migration:run': typeorm('migration:run'),
+      'migration:revert': typeorm('migration:revert'),
+      'migration:show': typeorm('migration:show'),
+      'migration:generate': typeorm('migration:generate'),
+      'migration:check': typeorm(`migration:generate ${migrations}/pending --check`),
+      openapi: 'bun src/openapi.ts',
+    };
+  }
+  const typeorm = (command: string) =>
+    `nest build && node --env-file-if-exists=.env ./node_modules/typeorm/cli.js ${command} -d dist/${DATA_SOURCE}.js`;
+  return {
+    'migration:run': typeorm('migration:run'),
+    'migration:revert': typeorm('migration:revert'),
+    'migration:show': typeorm('migration:show'),
+    'migration:generate': typeorm('migration:generate'),
+    'migration:check': typeorm(`migration:generate ${migrations}/pending --check`),
+    openapi: 'nest build && node dist/openapi.js',
+  };
+}
+
+/**
  * npm runs the compiled service with Node; Bun runs the TypeScript sources
  * directly and loads .env itself.
  */
@@ -68,26 +99,17 @@ function scripts(options: SkeletonOptions): Record<string, string> {
     lint: 'oxlint src',
     format: 'prettier --write "src/**/*.ts"',
   };
+  const ddd = options.ddd ? dddScripts(options.packageManager) : {};
   if (options.packageManager === 'bun') {
-    const typeorm = (command: string) =>
-      `bun ./node_modules/typeorm/cli.js ${command} -d src/${DATA_SOURCE}.ts`;
     return {
       start: 'bun src/main.ts',
       'start:dev': 'bun --watch src/main.ts',
       'start:prod': 'bun src/main.ts',
       ...common,
       test: 'bun test',
-      ...(options.ddd
-        ? {
-            'migration:run': typeorm('migration:run'),
-            'migration:revert': typeorm('migration:revert'),
-            'migration:show': typeorm('migration:show'),
-          }
-        : {}),
+      ...ddd,
     };
   }
-  const typeorm = (command: string) =>
-    `nest build && node --env-file-if-exists=.env ./node_modules/typeorm/cli.js ${command} -d dist/${DATA_SOURCE}.js`;
   return {
     build: 'nest build',
     start: 'nest start --env-file .env',
@@ -96,13 +118,7 @@ function scripts(options: SkeletonOptions): Record<string, string> {
     'start:prod': 'node dist/main',
     ...common,
     test: 'node --experimental-vm-modules ./node_modules/jest/bin/jest.js',
-    ...(options.ddd
-      ? {
-          'migration:run': typeorm('migration:run'),
-          'migration:revert': typeorm('migration:revert'),
-          'migration:show': typeorm('migration:show'),
-        }
-      : {}),
+    ...ddd,
   };
 }
 
@@ -192,6 +208,9 @@ export async function projectSkeleton(options: SkeletonOptions): Promise<Skeleto
         data,
       ),
     },
+    ...(options.ddd
+      ? [{ file: 'src/openapi.ts', content: await render('project/openapi.ts.hbs', data) }]
+      : []),
   ];
   if (!bun) {
     files.push(

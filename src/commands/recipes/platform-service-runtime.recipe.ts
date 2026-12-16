@@ -1,6 +1,6 @@
 import * as path from 'path';
 import chalk from 'chalk';
-import { ensureDir, fileExists, writeFile } from '../../utils/file.utils';
+import { ensureDir, fileExists, writeFileOnce } from '../../utils/file.utils';
 import { applyPlatformContextRecipe } from './platform-context.recipe';
 import { layoutPath } from '../../layout/layout';
 import { renderTemplateSync } from '../../generation/render';
@@ -13,27 +13,27 @@ export async function applyPlatformServiceRuntimeRecipe(basePath: string): Promi
   await ensureDir(runtimePath);
   await ensureDir(docsPath);
 
-  await writeFile(path.join(runtimePath, 'platform-service.types.ts'), typesContent);
-  await writeFile(path.join(runtimePath, 'platform-service.manifest.ts'), manifestContent);
-  await writeFile(path.join(runtimePath, 'platform-manifest.guard.ts'), manifestGuardContent);
-  await writeFile(
+  await writeFileOnce(path.join(runtimePath, 'platform-service.types.ts'), typesContent);
+  await writeFileOnce(path.join(runtimePath, 'platform-service.manifest.ts'), manifestContent);
+  await writeFileOnce(path.join(runtimePath, 'platform-manifest.guard.ts'), manifestGuardContent);
+  await writeFileOnce(
     path.join(runtimePath, 'platform-service-manifest.controller.ts'),
     manifestControllerContent,
   );
-  await writeFile(
+  await writeFileOnce(
     path.join(runtimePath, 'platform-service-registration.client.ts'),
     registrationClientContent,
   );
-  await writeFile(path.join(runtimePath, 'platform-service.module.ts'), moduleContent);
-  await writeFile(path.join(runtimePath, 'index.ts'), indexContent);
-  await writeFile(path.join(docsPath, 'platform-service-runtime.md'), docsContent);
+  await writeFileOnce(path.join(runtimePath, 'platform-service.module.ts'), moduleContent);
+  await writeFileOnce(path.join(runtimePath, 'index.ts'), indexContent);
+  await writeFileOnce(path.join(docsPath, 'platform-service-runtime.md'), docsContent);
 
   const envExamplePath = path.join(basePath, '.env.example');
   const fallbackExamplePath = path.join(basePath, '.env.platform-service-runtime.example');
   const targetExamplePath = (await fileExists(envExamplePath))
     ? fallbackExamplePath
     : envExamplePath;
-  await writeFile(targetExamplePath, envExampleContent);
+  await writeFileOnce(targetExamplePath, envExampleContent);
 
   console.log(chalk.green('  ✓ Platform service manifest and capability contract'));
   console.log(chalk.green('  ✓ Authenticated Service Access catalog registration'));

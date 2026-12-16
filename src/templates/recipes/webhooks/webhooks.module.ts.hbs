@@ -1,0 +1,21 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { WebhookDeliveryOrmEntity } from './webhook-delivery.orm-entity';
+import { WebhookDeliveryWorker } from './webhook-delivery.worker';
+import { WebhookEndpointOrmEntity } from './webhook-endpoint.orm-entity';
+import { WebhookDispatcher } from './webhook.dispatcher';
+import { WebhookService } from './webhook.service';
+import { WEBHOOK_SETTINGS, webhookSettingsFromEnvironment } from './webhook.settings';
+
+/** Outgoing webhooks: endpoints, an outbox of deliveries, signed sends with retries. */
+@Module({
+  imports: [TypeOrmModule.forFeature([WebhookEndpointOrmEntity, WebhookDeliveryOrmEntity])],
+  providers: [
+    { provide: WEBHOOK_SETTINGS, useFactory: () => webhookSettingsFromEnvironment() },
+    WebhookDispatcher,
+    WebhookDeliveryWorker,
+    WebhookService,
+  ],
+  exports: [WebhookService],
+})
+export class WebhooksModule {}

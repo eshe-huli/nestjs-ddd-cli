@@ -69,9 +69,9 @@ export class LocaleInterceptor implements NestInterceptor {
     if (!header) return null;
 
     const locales = header.split(',').map(lang => {
-      const [locale, priority = 'q=1.0'] = lang.trim().split(';');
+      const [locale = '', priority = 'q=1.0'] = lang.trim().split(';');
       const q = parseFloat(priority.replace('q=', ''));
-      return { locale: locale.split('-')[0], priority: q };
+      return { locale: locale.split('-')[0] ?? '', priority: q };
     });
 
     locales.sort((a, b) => b.priority - a.priority);

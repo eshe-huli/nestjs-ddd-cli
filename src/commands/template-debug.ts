@@ -28,7 +28,10 @@ interface ValidationResult {
   partials: string[];
 }
 
-export async function debugTemplate(basePath: string, options: TemplateDebugOptions): Promise<void> {
+export async function debugTemplate(
+  basePath: string,
+  options: TemplateDebugOptions,
+): Promise<void> {
   console.log(chalk.bold.blue('\n🔧 Template Debugger\n'));
 
   if (options.listHelpers) {
@@ -53,7 +56,7 @@ export async function debugTemplate(basePath: string, options: TemplateDebugOpti
 function listRegisteredHelpers(): void {
   console.log(chalk.cyan('Built-in Handlebars Helpers:'));
   const builtIn = ['if', 'unless', 'each', 'with', 'lookup', 'log'];
-  builtIn.forEach(h => console.log(chalk.gray(`  • ${h}`)));
+  builtIn.forEach((h) => console.log(chalk.gray(`  • ${h}`)));
 
   console.log(chalk.cyan('\nCustom DDD CLI Helpers:'));
   const customHelpers = [
@@ -75,7 +78,7 @@ function listRegisteredHelpers(): void {
     { name: 'default', desc: 'Default value if falsy' },
   ];
 
-  customHelpers.forEach(h => {
+  customHelpers.forEach((h) => {
     console.log(`  ${chalk.green(h.name.padEnd(15))} ${chalk.gray(h.desc)}`);
   });
 }
@@ -108,23 +111,23 @@ async function validateTemplate(templatePath: string): Promise<ValidationResult>
 
   // Try to compile the template
   try {
-    const compiled = Handlebars.precompile(content);
+    Handlebars.precompile(content);
     console.log(chalk.green('✓ Template syntax is valid'));
-  } catch (error: any) {
+  } catch (error) {
     result.valid = false;
 
-    const match = error.message.match(/Parse error on line (\d+)/);
-    const line = match ? parseInt(match[1], 10) : 1;
+    const message = (error as Error).message;
+    const line = Number(/Parse error on line (\d+)/.exec(message)?.[1] ?? 1);
 
     result.errors.push({
       line,
       column: 0,
-      message: error.message,
+      message,
       context: lines[line - 1],
     });
 
     console.log(chalk.red('✗ Template has syntax errors:\n'));
-    console.log(chalk.red(`  Line ${line}: ${error.message}`));
+    console.log(chalk.red(`  Line ${line}: ${message}`));
     if (lines[line - 1]) {
       console.log(chalk.gray(`  > ${lines[line - 1]}`));
     }
@@ -134,8 +137,8 @@ async function validateTemplate(templatePath: string): Promise<ValidationResult>
   const variablePattern = /\{\{(?!#|\/|!|>)([^}]+)\}\}/g;
   let match;
   while ((match = variablePattern.exec(content)) !== null) {
-    const variable = match[1].trim().split(' ')[0];
-    if (!result.variables.includes(variable)) {
+    const variable = (match[1] ?? '').trim().split(' ')[0] ?? '';
+    if (variable && !result.variables.includes(variable)) {
       result.variables.push(variable);
     }
   }
@@ -143,7 +146,7 @@ async function validateTemplate(templatePath: string): Promise<ValidationResult>
   // Extract helpers
   const helperPattern = /\{\{#?(\w+)\s/g;
   while ((match = helperPattern.exec(content)) !== null) {
-    const helper = match[1];
+    const helper = match[1] ?? '';
     if (!['if', 'unless', 'each', 'with'].includes(helper)) {
       if (!result.helpers.includes(helper)) {
         result.helpers.push(helper);
@@ -154,7 +157,7 @@ async function validateTemplate(templatePath: string): Promise<ValidationResult>
   // Extract partials
   const partialPattern = /\{\{>\s*(\w+)/g;
   while ((match = partialPattern.exec(content)) !== null) {
-    const partial = match[1];
+    const partial = match[1] ?? '';
     if (!result.partials.includes(partial)) {
       result.partials.push(partial);
     }
@@ -166,22 +169,22 @@ async function validateTemplate(templatePath: string): Promise<ValidationResult>
   // Print analysis
   if (result.variables.length > 0) {
     console.log(chalk.cyan('\nVariables used:'));
-    result.variables.forEach(v => console.log(chalk.gray(`  • ${v}`)));
+    result.variables.forEach((v) => console.log(chalk.gray(`  • ${v}`)));
   }
 
   if (result.helpers.length > 0) {
     console.log(chalk.cyan('\nCustom helpers used:'));
-    result.helpers.forEach(h => console.log(chalk.gray(`  • ${h}`)));
+    result.helpers.forEach((h) => console.log(chalk.gray(`  • ${h}`)));
   }
 
   if (result.partials.length > 0) {
     console.log(chalk.cyan('\nPartials referenced:'));
-    result.partials.forEach(p => console.log(chalk.gray(`  • ${p}`)));
+    result.partials.forEach((p) => console.log(chalk.gray(`  • ${p}`)));
   }
 
   if (result.warnings.length > 0) {
     console.log(chalk.yellow('\n⚠️  Warnings:'));
-    result.warnings.forEach(w => {
+    result.warnings.forEach((w) => {
       console.log(chalk.yellow(`  Line ${w.line}: ${w.message}`));
     });
   }
@@ -257,7 +260,11 @@ function checkCommonIssues(content: string, lines: string[], result: ValidationR
   }
 }
 
-async function previewTemplate(templatePath: string, dataPath: string, outputPath?: string): Promise<void> {
+async function previewTemplate(
+  templatePath: string,
+  dataPath: string,
+  outputPath?: string,
+): Promise<void> {
   if (!fs.existsSync(templatePath)) {
     console.log(chalk.red(`❌ Template not found: ${templatePath}`));
     return;
@@ -377,7 +384,7 @@ function registerHelpers(): void {
     if (!str) return '';
     return str
       .split(/[-_\s]+/)
-      .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
       .join('');
   });
 
@@ -385,7 +392,7 @@ function registerHelpers(): void {
     if (!str) return '';
     const pascal = str
       .split(/[-_\s]+/)
-      .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
       .join('');
     return pascal.charAt(0).toLowerCase() + pascal.slice(1);
   });

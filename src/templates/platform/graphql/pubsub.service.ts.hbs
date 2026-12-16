@@ -1,70 +1,55 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
-import { PubSub } from 'graphql-subscriptions';
-{{useRedisText}}
+import { PubSub, PubSubEngine } from 'graphql-subscriptions';
+{{#if redis}}
+import { RedisPubSub } from 'graphql-redis-subscriptions';
+{{/if}}
 
 export type SubscriptionPayload<T> = {
   data: T;
   metadata: {
     timestamp: Date;
     correlationId?: string;
-    userId?: string;
+    principalId?: string;
   };
 };
 
 /**
- * PubSub service for GraphQL subscriptions
- * {{useRedisText2}}
+ * The one PubSub behind every module's GraphQL subscriptions.
+{{#if redis}}
+ * With REDIS_URL set, Redis carries events between instances; without it,
+ * events reach only subscribers connected to this instance.
+{{else}}
+ * In memory: events reach only subscribers connected to this instance.
+{{/if}}
  */
 @Injectable()
 export class PubSubService implements OnModuleDestroy {
-  private readonly pubSub: PubSub{{useRedisText3}};
-{{useRedisText4}}
+  private readonly pubSub: PubSubEngine;
+{{#if redis}}
+  private readonly redis: RedisPubSub | null;
+{{/if}}
 
   constructor() {
-{{useRedisText5}}
+{{#if redis}}
+    const url = process.env['REDIS_URL'];
+    this.redis = url ? new RedisPubSub({ connection: url }) : null;
+    this.pubSub = this.redis ?? new PubSub();
+{{else}}
+    this.pubSub = new PubSub();
+{{/if}}
   }
 
   async onModuleDestroy(): Promise<void> {
-{{useRedisText6}}
+{{#if redis}}
+    await this.redis?.close();
+{{/if}}
   }
 
-  /**
-   * Publish an event
-   */
   async publish<T>(trigger: string, payload: SubscriptionPayload<T>): Promise<void> {
-    await this.pubSub.publish(trigger, {
-      [trigger]: payload,
-    });
+    await this.pubSub.publish(trigger, { [trigger]: payload });
   }
 
-  /**
-   * Subscribe to an event
-   */
-  asyncIterator<T>(triggers: string | string[]): AsyncIterator<T> {
-    return this.pubSub.asyncIterator(triggers);
-  }
-
-  /**
-   * Create a filtered subscription
-   */
-  asyncIteratorWithFilter<T>(
-    triggers: string | string[],
-    filterFn: (payload: T, variables: any, context: any) => boolean | Promise<boolean>,
-  ): AsyncIterator<T> {
-    const asyncIterator = this.pubSub.asyncIterator<T>(triggers);
-
-    return {
-      ...asyncIterator,
-      next: async () => {
-        while (true) {
-          const result = await asyncIterator.next();
-          if (result.done) {
-            return result;
-          }
-          // Filter logic would be applied by resolver
-          return result;
-        }
-      },
-    };
+  asyncIterator<T>(triggers: string | readonly string[]): AsyncIterableIterator<T> {
+    return this.pubSub.asyncIterableIterator<T>(triggers);
   }
 }

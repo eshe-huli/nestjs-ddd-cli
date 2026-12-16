@@ -7,11 +7,11 @@ import { FixtureFactory, SeedDataGenerators } from '{{choiceText2}}';
  */
 @Injectable()
 export class {{pascalName}}Seeder {
-  static readonly config = {
+  readonly config = {
     name: '{{camelName}}Seeder',
     priority: 10,
     environments: ['development', 'test', 'staging'],
-    dependencies: [], // Add dependencies here
+    dependencies: [] as string[], // Add dependencies here
   };
 
   constructor(private readonly seedRunner: SeedRunner) {
@@ -35,7 +35,7 @@ export class {{pascalName}}Seeder {
     context.logger.log('Seeding {{pascalName}} data...');
 
     // Generate seed data
-    const items = FixtureFactory.createMany('{{camelName}}', 50);
+    const items = FixtureFactory.createMany<{ id: string }>('{{camelName}}', 50);
 
     // Insert data
     // await context.entityManager.save({{pascalName}}Entity, items);
@@ -64,7 +64,7 @@ export class {{pascalName}}Seeder {
  */
 @Injectable()
 export class ReferenceDataSeeder {
-  static readonly config = {
+  readonly config = {
     name: 'referenceDataSeeder',
     priority: 1, // Run first
     environments: ['*'], // All environments

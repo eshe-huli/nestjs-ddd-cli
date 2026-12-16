@@ -1,4 +1,4 @@
-import { DataSource, Repository, EntityTarget, ObjectLiteral } from 'typeorm';
+import { DataSource, DeepPartial, Repository, EntityTarget, ObjectLiteral } from 'typeorm';
 import { ConnectionManager } from '../connections/connection-manager';
 
 /**
@@ -66,7 +66,7 @@ export abstract class MultiDatabaseRepository<T extends ObjectLiteral> {
 
   async create(data: Partial<T>): Promise<T> {
     const repo = await this.getRepository();
-    const entity = repo.create(data as any);
+    const entity = repo.create(data as DeepPartial<T>);
     return repo.save(entity);
   }
 

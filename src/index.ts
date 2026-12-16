@@ -14,7 +14,7 @@ import { generateAll } from './commands/generate-all';
 import { initProject } from './commands/init-project';
 import { updateCli } from './commands/update-cli';
 import { updateDeps } from './commands/update-deps';
-import { applyRecipe, listRecipes } from './commands/recipe';
+import { applyRecipe, listRecipes, HEALTH_IS_PLATFORM } from './commands/recipe';
 import { generateShared } from './commands/generate-shared';
 import { runDoctor } from './commands/doctor';
 import { interactiveScaffold } from './commands/interactive-scaffold';
@@ -23,10 +23,10 @@ import { generateDeployment } from './commands/generate-deployment';
 import { generateMigrationDeployment } from './commands/generate-migration-deployment';
 import { getCurrentPackageVersion } from './utils/dependency.utils';
 import { notifyOfUpdate } from './utils/update-notifier';
-import { initConfig, listPresets } from './commands/init-config';
+import { initConfig } from './commands/init-config';
 import { runEnhancedDoctor } from './commands/doctor-enhanced';
 import { exportOpenApi } from './commands/openapi-export';
-import { createMigration, generateMigrationFromEntity } from './commands/migration';
+import { createMigration, diffMigration, generateMigration } from './commands/migration';
 import { generateGraphQLTypes } from './commands/graphql-types';
 import { analyzeDependencies } from './commands/dependency-graph';
 import {
@@ -40,14 +40,10 @@ import { debugTemplate } from './commands/template-debug';
 import { perf } from './utils/performance.utils';
 import { analyzeCode } from './commands/code-analyzer';
 import { batchGenerate, createBatchSchema } from './commands/batch-generate';
-import { generateTestScaffold } from './commands/test-scaffold';
 import { setupMultiDatabase } from './commands/multi-database';
-import { generateApiDocs } from './commands/api-docs';
 import { initEnvManager, validateEnvCommand } from './commands/env-manager';
 import { analyzePerformance } from './commands/perf-analyzer';
 import { initMonorepo, addWorkspace } from './commands/monorepo';
-import { aiAssist, configureAiAssist } from './commands/ai-assist';
-import { diffMigration } from './commands/migration-engine';
 import { generateFilterDSL } from './commands/filter-dsl';
 import { setupEventSourcingFramework } from './commands/event-sourcing-full';
 import { setupTestInfrastructure } from './commands/test-factory-full';
@@ -72,7 +68,6 @@ import { setupCachingStrategies } from './commands/caching-strategies';
 import { setupSecurityPatterns } from './commands/security-patterns';
 import { setupDbOptimization } from './commands/db-optimization';
 import { setupDatabaseSeeding } from './commands/database-seeding';
-import { setupHealthProbesAdvanced } from './commands/health-probes-advanced';
 import { setupMetricsPrometheus } from './commands/metrics-prometheus';
 import { setupGraphQLSubscriptions } from './commands/graphql-subscriptions';
 import { getDryRunFiles, resetDryRunFiles } from './utils/file.utils';
@@ -90,6 +85,19 @@ function run<TArgs extends unknown[]>(action: (...args: TArgs) => Promise<void>)
       process.exit(1);
     }
   };
+}
+
+/** A command that no longer exists: hidden from help, it names what replaced it. */
+function retire(name: string, message: string): void {
+  program
+    .command(name, { hidden: true })
+    .allowUnknownOption()
+    .allowExcessArguments()
+    .action(
+      run(async () => {
+        throw new Error(message);
+      }),
+    );
 }
 
 // Every command renders templates from the project at --path, overrides first.
@@ -415,75 +423,57 @@ program
     }),
   );
 
-// Interactive config wizard
+// Configuration
 program
-  .command('config [action]')
-  .description('Initialize or manage .dddrc.json configuration')
-  .option('-p, --preset <preset>', 'Use a preset (minimal, standard, enterprise, prisma, graphql)')
-  .option('-f, --force', 'Overwrite existing config', false)
+  .command('config')
+  .description('Write .dddrc.json with the settings the generators read, at their defaults')
+  .option('-p, --path <path>', 'Path to the project', process.cwd())
+  .option('-f, --force', 'Overwrite an existing .dddrc.json', false)
   .action(
-    run(async (action, options) => {
-      if (action === 'list' || action === 'presets') {
-        listPresets();
-      } else {
-        await initConfig({ preset: options.preset, force: options.force });
-      }
+    run(async (options) => {
+      await initConfig({ path: options.path, force: options.force });
     }),
   );
 
 // OpenAPI export
 program
   .command('openapi')
-  .description('Export OpenAPI specification and Postman collection')
+  .description(
+    'Write the OpenAPI description the service builds from its decorators, without a database',
+  )
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('-o, --output <file>', 'Output file name', 'openapi.json')
-  .option('-f, --format <format>', 'Output format (json, yaml)', 'json')
-  .option('--postman', 'Also generate Postman collection', false)
-  .option('--title <title>', 'API title')
-  .option('--version <version>', 'API version', '1.0.0')
+  .option('-o, --output <file>', 'Output file, relative to the project', 'openapi.json')
   .action(
     run(async (options) => {
-      await exportOpenApi(options.path || process.cwd(), options);
+      await exportOpenApi(options.path || process.cwd(), { output: options.output });
     }),
   );
 
-// Migration generator
+// Migrations
 program
   .command('migration <action> [name]')
-  .description('Generate database migrations (actions: create, generate)')
+  .description(
+    'Migrations: `create <name>` writes an empty one; `generate <name>` asks TypeORM for the SQL that brings the database in line with the entities',
+  )
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('-m, --module <module>', 'Module name (for generate action)')
-  .option('-o, --orm <orm>', 'ORM to use (typeorm, prisma)', 'typeorm')
-  .option('--migration-path <path>', 'Custom migration output directory')
-  .option('--dry-run', 'Preview files without writing', false)
+  .option('--migration-path <path>', 'Directory for `create`, relative to the project')
+  .option('--dry-run', 'Preview `create` without writing', false)
   .action(
     run(async (action, name, options) => {
       const basePath = options.path || process.cwd();
+      if (action !== 'create' && action !== 'generate') {
+        throw new Error(`Unknown action ${action}: use create or generate`);
+      }
+      if (!name)
+        throw new Error(`A migration name is required: ddd migration ${action} add-invoice-notes`);
       if (action === 'create') {
-        if (!name) {
-          console.error(chalk.red('Migration name is required'));
-          process.exit(1);
-        }
         await createMigration(basePath, {
           name,
-          orm: options.orm,
-          path: options.migrationPath,
-          dryRun: options.dryRun,
-        });
-      } else if (action === 'generate') {
-        if (!options.module) {
-          console.error(chalk.red('Module name is required (--module)'));
-          process.exit(1);
-        }
-        await generateMigrationFromEntity(basePath, {
-          module: options.module,
-          orm: options.orm,
           path: options.migrationPath,
           dryRun: options.dryRun,
         });
       } else {
-        console.error(chalk.red(`Unknown action: ${action}`));
-        console.log(chalk.yellow('Available actions: create, generate'));
+        await generateMigration(basePath, name);
       }
     }),
   );
@@ -630,56 +620,26 @@ program
     }),
   );
 
-// Test scaffold generator
-program
-  .command('test-scaffold <entityName>')
-  .description('Generate test scaffolding with factories and fixtures')
-  .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('-m, --module <module>', 'Module name')
-  .option('-t, --type <type>', 'Test type (unit, integration, e2e, all)', 'all')
-  .action(
-    run(async (entityName, options) => {
-      await generateTestScaffold(entityName, {
-        path: options.path || process.cwd(),
-        module: options.module,
-        type: options.type,
-      });
-    }),
-  );
+retire(
+  'test-scaffold',
+  'test-scaffold wrote tests for the 3.x layout and is retired. `ddd test-infra` adds factories, fixtures and a test module builder; aggregates and use cases are plain classes to test directly.',
+);
 
 // Multi-database setup
 program
   .command('multi-db')
   .description('Set up multi-database support with connection manager')
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('-d, --databases <databases>', 'Database names (comma-separated)', 'primary,replica')
   .action(
     run(async (options) => {
-      await setupMultiDatabase(options.path || process.cwd(), {
-        databases: options.databases.split(','),
-      });
+      await setupMultiDatabase(options.path || process.cwd(), {});
     }),
   );
 
-// API documentation generator
-program
-  .command('api-docs')
-  .description('Generate API documentation from source code')
-  .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('-o, --output <file>', 'Output directory', 'docs/api')
-  .option('-f, --format <format>', 'Output format (markdown, html, json)', 'markdown')
-  .option('--examples', 'Include example requests', false)
-  .option('--no-group-by-module', 'List endpoints without grouping them by module')
-  .action(
-    run(async (options) => {
-      await generateApiDocs(options.path || process.cwd(), {
-        output: options.output,
-        format: options.format,
-        includeExamples: options.examples,
-        groupByModule: options.groupByModule,
-      });
-    }),
-  );
+retire(
+  'api-docs',
+  'api-docs read controllers with regular expressions and is retired. The service serves its API description at /docs, and `ddd openapi` writes it to openapi.json.',
+);
 
 // Environment manager
 program
@@ -745,44 +705,22 @@ program
     }),
   );
 
-// AI-assisted code generation
-program
-  .command('ai <action>')
-  .description(
-    'AI-assisted code generation (actions: usecase, service, test, refactor, explain, config)',
-  )
-  .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('-k, --api-key <key>', 'API key for AI provider')
-  .option('-m, --model <model>', 'Model to use')
-  .option('--provider <provider>', 'AI provider (anthropic, openai)', 'anthropic')
-  .action(
-    run(async (action, options) => {
-      if (action === 'config') {
-        await configureAiAssist(options.path || process.cwd());
-      } else {
-        await aiAssist(action, {
-          path: options.path,
-          apiKey: options.apiKey,
-          model: options.model,
-          provider: options.provider,
-        });
-      }
-    }),
-  );
+retire(
+  'ai',
+  'ai sent a fixed prompt with none of your code and is retired. Point your coding agent at the CLAUDE.md and docs/conventions.md the CLI writes: it then generates with `ddd` and keeps to the rules.',
+);
 
-// Diff-based migration
+// Schema drift
 program
   .command('migration-diff')
-  .description('Generate migration from schema differences')
+  .description(
+    'Show the SQL that would bring the database in line with the ORM entities; --check fails when they differ',
+  )
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('-o, --orm <orm>', 'ORM to use (typeorm, prisma)', 'typeorm')
-  .option('--dry-run', 'Preview without generating files', false)
+  .option('--check', 'Exit non-zero when a migration is missing (for CI)', false)
   .action(
     run(async (options) => {
-      await diffMigration(options.path || process.cwd(), {
-        orm: options.orm,
-        dryRun: options.dryRun,
-      });
+      await diffMigration(options.path || process.cwd(), { check: options.check });
     }),
   );
 
@@ -791,14 +729,9 @@ program
   .command('filter-dsl')
   .description('Generate type-safe filter DSL with specification pattern')
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('-m, --module <module>', 'Module name')
-  .option('-e, --entity <entity>', 'Entity name')
   .action(
     run(async (options) => {
-      await generateFilterDSL(options.path || process.cwd(), {
-        module: options.module,
-        entity: options.entity,
-      });
+      await generateFilterDSL(options.path || process.cwd(), {});
     }),
   );
 
@@ -807,12 +740,10 @@ program
   .command('event-sourcing')
   .description('Set up event sourcing infrastructure with aggregates and projections')
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('--store <store>', 'Event store type (memory, postgres, mongodb)', 'postgres')
-  .option('--snapshot-threshold <threshold>', 'Snapshot threshold', '100')
+  .option('--snapshot-threshold <threshold>', 'Events between snapshots', '100')
   .action(
     run(async (options) => {
       await setupEventSourcingFramework(options.path || process.cwd(), {
-        eventStore: options.store,
         snapshotThreshold: parseInt(options.snapshotThreshold, 10),
       });
     }),
@@ -823,12 +754,9 @@ program
   .command('test-infra')
   .description('Generate comprehensive test infrastructure with factories and fixtures')
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('-o, --orm <orm>', 'ORM type (typeorm, prisma)', 'typeorm')
   .action(
     run(async (options) => {
-      await setupTestInfrastructure(options.path || process.cwd(), {
-        orm: options.orm,
-      });
+      await setupTestInfrastructure(options.path || process.cwd(), {});
     }),
   );
 
@@ -977,18 +905,9 @@ program
   .command('rate-limiting')
   .description('Set up rate limiting and throttling framework')
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option(
-    '-s, --strategy <strategy>',
-    'Rate limiting strategy (token-bucket, sliding-window, fixed-window)',
-    'sliding-window',
-  )
-  .option('--storage <storage>', 'Storage type (memory, redis)', 'memory')
   .action(
     run(async (options) => {
-      await setupRateLimiting(options.path || process.cwd(), {
-        strategy: options.strategy,
-        storage: options.storage,
-      });
+      await setupRateLimiting(options.path || process.cwd(), {});
     }),
   );
 
@@ -997,12 +916,9 @@ program
   .command('audit-logging')
   .description('Set up audit logging and compliance framework')
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('--storage <storage>', 'Storage type (database, file, elasticsearch)', 'database')
   .action(
     run(async (options) => {
-      await setupAuditLogging(options.path || process.cwd(), {
-        storage: options.storage,
-      });
+      await setupAuditLogging(options.path || process.cwd(), {});
     }),
   );
 
@@ -1038,12 +954,9 @@ program
   .command('api-contracts')
   .description('Set up API contract testing framework')
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('-f, --format <format>', 'Contract format (openapi, asyncapi)', 'openapi')
   .action(
     run(async (options) => {
-      await setupApiContracts(options.path || process.cwd(), {
-        format: options.format,
-      });
+      await setupApiContracts(options.path || process.cwd(), {});
     }),
   );
 
@@ -1052,20 +965,9 @@ program
   .command('resilience')
   .description('Set up resilience patterns (circuit breaker, retry, timeout, fallback)')
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('--no-circuit-breaker', 'Leave out circuit breaker')
-  .option('--no-retry', 'Leave out retry strategy')
-  .option('--no-timeout', 'Leave out timeout handling')
-  .option('--no-fallback', 'Leave out fallback pattern')
-  .option('--no-bulkhead', 'Leave out bulkhead pattern')
   .action(
     run(async (options) => {
-      await setupResiliencePatterns(options.path || process.cwd(), {
-        includeCircuitBreaker: options.circuitBreaker,
-        includeRetry: options.retry,
-        includeTimeout: options.timeout,
-        includeFallback: options.fallback,
-        includeBulkhead: options.bulkhead,
-      });
+      await setupResiliencePatterns(options.path || process.cwd(), {});
     }),
   );
 
@@ -1074,12 +976,10 @@ program
   .command('tracing')
   .description('Set up distributed tracing with OpenTelemetry')
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('--provider <provider>', 'Trace provider (jaeger, zipkin, datadog, otlp)', 'otlp')
   .option('--service-name <name>', 'Service name for traces')
   .action(
     run(async (options) => {
       await setupObservability(options.path || process.cwd(), {
-        provider: options.provider,
         serviceName: options.serviceName,
       });
     }),
@@ -1090,16 +990,9 @@ program
   .command('feature-flags')
   .description('Set up feature flag management with A/B testing')
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option(
-    '--provider <provider>',
-    'Flag provider (memory, database, redis, launchdarkly)',
-    'database',
-  )
   .action(
     run(async (options) => {
-      await setupFeatureFlags(options.path || process.cwd(), {
-        provider: options.provider,
-      });
+      await setupFeatureFlags(options.path || process.cwd(), {});
     }),
   );
 
@@ -1108,12 +1001,9 @@ program
   .command('caching')
   .description('Set up advanced caching strategies (cache-aside, write-through, etc.)')
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('--provider <provider>', 'Cache provider (memory, redis, memcached)', 'redis')
   .action(
     run(async (options) => {
-      await setupCachingStrategies(options.path || process.cwd(), {
-        provider: options.provider,
-      });
+      await setupCachingStrategies(options.path || process.cwd(), {});
     }),
   );
 
@@ -1173,27 +1063,7 @@ program
     }),
   );
 
-// Advanced health probes
-program
-  .command('health-probes')
-  .description('Set up advanced health probes for Kubernetes')
-  .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('-m, --module <module>', 'Module name', 'shared')
-  .option(
-    '-d, --dependencies <deps>',
-    'Dependencies to check (comma-separated)',
-    'database,redis,external-api',
-  )
-  .option('--no-k8s', 'Leave out the Kubernetes configuration')
-  .action(
-    run(async (options) => {
-      await setupHealthProbesAdvanced(options.path || process.cwd(), {
-        module: options.module,
-        dependencies: options.dependencies.split(','),
-        includeKubernetes: options.k8s,
-      });
-    }),
-  );
+retire('health-probes', HEALTH_IS_PLATFORM);
 
 // Prometheus metrics
 program
@@ -1202,13 +1072,11 @@ program
   .option('-p, --path <path>', 'Path to the project', process.cwd())
   .option('-m, --module <module>', 'Module name', 'shared')
   .option('--no-default-metrics', 'Leave out the default Node.js metrics')
-  .option('--custom <metrics>', 'Custom metrics to include (comma-separated)')
   .action(
     run(async (options) => {
       await setupMetricsPrometheus(options.path || process.cwd(), {
         module: options.module,
         includeDefaultMetrics: options.defaultMetrics,
-        customMetrics: options.custom ? options.custom.split(',') : undefined,
       });
     }),
   );
@@ -1218,15 +1086,24 @@ program
   .command('graphql-subscriptions')
   .description('Set up GraphQL subscriptions with real-time events')
   .option('-p, --path <path>', 'Path to the project', process.cwd())
-  .option('-m, --module <module>', 'Module name', 'shared')
+  .requiredOption('-m, --module <module>', 'Module whose events subscribers follow')
   .option('-e, --events <events>', 'Event types (comma-separated)', 'created,updated,deleted')
+  .option(
+    '--permission <permission>',
+    'Permission callers need (default <module>.events.subscribe)',
+  )
   .option('--no-redis', 'Use in-memory pub/sub instead of Redis')
+  .option('--force', 'Overwrite files that already exist', false)
+  .option('--dry-run', 'Preview files that would be generated without writing', false)
   .action(
     run(async (options) => {
       await setupGraphQLSubscriptions(options.path || process.cwd(), {
         module: options.module,
         events: options.events.split(','),
         useRedis: options.redis,
+        permission: options.permission,
+        force: options.force,
+        dryRun: options.dryRun,
       });
     }),
   );

@@ -153,6 +153,22 @@ export async function emit(
   return exists ? 'overwritten' : 'created';
 }
 
+/**
+ * Writes a file a command generates once, synchronously. An existing file is
+ * kept, so running the command again never overwrites code someone changed;
+ * delete the file to regenerate it.
+ */
+export function writeOnceSync(filePath: string, content: string): EmitResult {
+  const shown = path.relative(process.cwd(), filePath) || filePath;
+  if (fs.pathExistsSync(filePath)) {
+    console.log(chalk.gray(`  kept      ${shown}`));
+    return 'kept';
+  }
+  fs.outputFileSync(filePath, content);
+  console.log(chalk.green(`  created   ${shown}`));
+  return 'created';
+}
+
 /** Writes a file only when it does not exist yet, whatever --force says. */
 export async function emitOnce(
   project: Project,

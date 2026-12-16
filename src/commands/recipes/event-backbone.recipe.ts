@@ -1,6 +1,6 @@
 import * as path from 'path';
 import chalk from 'chalk';
-import { ensureDir, writeFile } from '../../utils/file.utils';
+import { ensureDir, writeFileOnce } from '../../utils/file.utils';
 import { applyBusinessReferenceIdentifiersRecipe } from './business-reference-identifiers.recipe';
 import { applyPlatformContextRecipe } from './platform-context.recipe';
 import { migrationsDir, platformRoot } from '../../layout/layout';
@@ -24,37 +24,43 @@ export async function applyEventBackboneRecipe(basePath: string) {
     'recipes/event-backbone/event-backbone.constants.ts.hbs',
   );
 
-  await writeFile(path.join(eventBackbonePath, 'event-backbone.constants.ts'), constantsContent);
+  await writeFileOnce(
+    path.join(eventBackbonePath, 'event-backbone.constants.ts'),
+    constantsContent,
+  );
 
   const typesContent = renderTemplateSync('recipes/event-backbone/event-backbone.types.ts.hbs');
 
-  await writeFile(path.join(eventBackbonePath, 'event-backbone.types.ts'), typesContent);
+  await writeFileOnce(path.join(eventBackbonePath, 'event-backbone.types.ts'), typesContent);
 
   const envContent = renderTemplateSync('recipes/event-backbone/event-backbone.env.ts.hbs');
 
-  await writeFile(path.join(eventBackbonePath, 'event-backbone.env.ts'), envContent);
+  await writeFileOnce(path.join(eventBackbonePath, 'event-backbone.env.ts'), envContent);
 
   const errorsContent = renderTemplateSync('recipes/event-backbone/event-backbone.errors.ts.hbs');
 
-  await writeFile(path.join(eventBackbonePath, 'event-backbone.errors.ts'), errorsContent);
+  await writeFileOnce(path.join(eventBackbonePath, 'event-backbone.errors.ts'), errorsContent);
 
   const eventStoreEntityContent = renderTemplateSync(
     'recipes/event-backbone/event-store.orm-entity.ts.hbs',
   );
 
-  await writeFile(path.join(entitiesPath, 'event-store.orm-entity.ts'), eventStoreEntityContent);
+  await writeFileOnce(
+    path.join(entitiesPath, 'event-store.orm-entity.ts'),
+    eventStoreEntityContent,
+  );
 
   const outboxEntityContent = renderTemplateSync(
     'recipes/event-backbone/outbox-event.orm-entity.ts.hbs',
   );
 
-  await writeFile(path.join(entitiesPath, 'outbox-event.orm-entity.ts'), outboxEntityContent);
+  await writeFileOnce(path.join(entitiesPath, 'outbox-event.orm-entity.ts'), outboxEntityContent);
 
   const checkpointEntityContent = renderTemplateSync(
     'recipes/event-backbone/projection-checkpoint.orm-entity.ts.hbs',
   );
 
-  await writeFile(
+  await writeFileOnce(
     path.join(entitiesPath, 'projection-checkpoint.orm-entity.ts'),
     checkpointEntityContent,
   );
@@ -63,45 +69,54 @@ export async function applyEventBackboneRecipe(basePath: string) {
     'recipes/event-backbone/event-store.service.ts.hbs',
   );
 
-  await writeFile(path.join(eventBackbonePath, 'event-store.service.ts'), eventStoreServiceContent);
+  await writeFileOnce(
+    path.join(eventBackbonePath, 'event-store.service.ts'),
+    eventStoreServiceContent,
+  );
 
   const outboxServiceContent = renderTemplateSync('recipes/event-backbone/outbox.service.ts.hbs');
 
-  await writeFile(path.join(eventBackbonePath, 'outbox.service.ts'), outboxServiceContent);
+  await writeFileOnce(path.join(eventBackbonePath, 'outbox.service.ts'), outboxServiceContent);
 
   const noopPublisherContent = renderTemplateSync(
     'recipes/event-backbone/noop-event.publisher.ts.hbs',
   );
 
-  await writeFile(path.join(publishersPath, 'noop-event.publisher.ts'), noopPublisherContent);
+  await writeFileOnce(path.join(publishersPath, 'noop-event.publisher.ts'), noopPublisherContent);
 
   const relayHttpPublisherContent = renderTemplateSync(
     'recipes/event-backbone/relay-http.publisher.ts.hbs',
   );
 
-  await writeFile(path.join(publishersPath, 'relay-http.publisher.ts'), relayHttpPublisherContent);
+  await writeFileOnce(
+    path.join(publishersPath, 'relay-http.publisher.ts'),
+    relayHttpPublisherContent,
+  );
 
   const pulsarPublisherContent = renderTemplateSync(
     'recipes/event-backbone/pulsar-event.publisher.ts.hbs',
   );
 
-  await writeFile(path.join(publishersPath, 'pulsar-event.publisher.ts'), pulsarPublisherContent);
+  await writeFileOnce(
+    path.join(publishersPath, 'pulsar-event.publisher.ts'),
+    pulsarPublisherContent,
+  );
 
   const relayServiceContent = renderTemplateSync(
     'recipes/event-backbone/outbox-relay.service.ts.hbs',
   );
 
-  await writeFile(path.join(eventBackbonePath, 'outbox-relay.service.ts'), relayServiceContent);
+  await writeFileOnce(path.join(eventBackbonePath, 'outbox-relay.service.ts'), relayServiceContent);
 
   const moduleContent = renderTemplateSync('recipes/event-backbone/outbox-backbone.module.ts.hbs');
 
   // The foundation's EventBackboneModule (EVENT_BUS) stays; this module adds
   // the Postgres event store and outbox next to it.
-  await writeFile(path.join(eventBackbonePath, 'outbox-backbone.module.ts'), moduleContent);
+  await writeFileOnce(path.join(eventBackbonePath, 'outbox-backbone.module.ts'), moduleContent);
 
   const indexContent = renderTemplateSync('recipes/event-backbone/index.ts.hbs');
 
-  await writeFile(path.join(eventBackbonePath, 'index.ts'), indexContent);
+  await writeFileOnce(path.join(eventBackbonePath, 'index.ts'), indexContent);
 
   const timestamp = Date.now();
   const migrationName = `CreateEventBackboneTables${timestamp}`;
@@ -110,7 +125,7 @@ export async function applyEventBackboneRecipe(basePath: string) {
     { migrationName },
   );
 
-  await writeFile(
+  await writeFileOnce(
     path.join(migrationsPath, `${timestamp}-CreateEventBackboneTables.ts`),
     migrationContent,
   );

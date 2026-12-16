@@ -1,95 +1,20 @@
-import { Module, Global, DynamicModule, OnModuleInit } from "@nestjs/common";
-import { DiscoveryModule, DiscoveryService, MetadataScanner } from "@nestjs/core";
-import { RabbitMQConnection, RabbitMQConfig } from "./rabbitmq.connection";
-import { MessageProducer } from "./producers/message.producer";
-import { MessageConsumer } from "./consumers/message.consumer";
-import { SUBSCRIBE_METADATA, SubscribeConfig } from "./decorators/subscribe.decorator";
+import { Global, Module } from '@nestjs/common';
+import { DiscoveryModule } from '@nestjs/core';
+import { MessageConsumerHost } from './message.consumer';
+import { MessagePublisher } from './message.publisher';
+import { MESSAGING_SETTINGS, messagingSettingsFromEnvironment } from './messaging.settings';
+import { RabbitMqConnection } from './rabbitmq.connection';
 
-export interface MessagingModuleOptions {
-  config?: Partial<RabbitMQConfig>;
-  exchanges?: Array<{ name: string; type: "direct" | "topic" | "fanout" }>;
-  queues?: Array<{ name: string; exchange: string; routingKey: string }>;
-}
-
+/** RabbitMQ: publish events with MessagePublisher, consume them with @Subscribe on any provider. */
 @Global()
-@Module({})
-export class MessagingModule implements OnModuleInit {
-  static options: MessagingModuleOptions;
-
-  constructor(
-    private discovery: DiscoveryService,
-    private scanner: MetadataScanner,
-    private consumer: MessageConsumer,
-    private producer: MessageProducer
-  ) {}
-
-  static forRoot(options: MessagingModuleOptions = {}): DynamicModule {
-    MessagingModule.options = options;
-
-    return {
-      module: MessagingModule,
-      imports: [DiscoveryModule],
-      providers: [
-        RabbitMQConnection,
-        MessageProducer,
-        MessageConsumer,
-      ],
-      exports: [MessageProducer, MessageConsumer, RabbitMQConnection],
-    };
-  }
-
-  async onModuleInit() {
-    // Set up exchanges
-    for (const exchange of MessagingModule.options.exchanges || []) {
-      await this.producer.createExchange({
-        name: exchange.name,
-        type: exchange.type,
-      });
-    }
-
-    // Set up queues and bindings
-    for (const queue of MessagingModule.options.queues || []) {
-      await this.consumer.createQueue({ name: queue.name });
-      await this.consumer.bindQueue(queue.name, queue.exchange, queue.routingKey);
-    }
-
-    // Discover and register handlers
-    this.discoverHandlers();
-  }
-
-  private discoverHandlers() {
-    const providers = this.discovery.getProviders();
-
-    providers
-      .filter((wrapper) => wrapper.instance && wrapper.metatype)
-      .forEach((wrapper) => {
-        const { instance } = wrapper;
-
-        this.scanner.scanFromPrototype(
-          instance,
-          Object.getPrototypeOf(instance),
-          (methodName) => {
-            const methodRef = instance[methodName];
-            const metadata = Reflect.getMetadata(
-              SUBSCRIBE_METADATA,
-              methodRef
-            ) as SubscribeConfig | undefined;
-
-            if (metadata) {
-              this.consumer.registerHandler(
-                metadata.messageType,
-                methodRef.bind(instance),
-                {
-                  queue: metadata.queue,
-                  prefetch: metadata.prefetch,
-                  maxRetries: metadata.maxRetries,
-                  retryDelay: metadata.retryDelay,
-                  deadLetterExchange: metadata.deadLetterExchange,
-                }
-              );
-            }
-          }
-        );
-      });
-  }
-}
+@Module({
+  imports: [DiscoveryModule],
+  providers: [
+    { provide: MESSAGING_SETTINGS, useFactory: () => messagingSettingsFromEnvironment() },
+    RabbitMqConnection,
+    MessagePublisher,
+    MessageConsumerHost,
+  ],
+  exports: [MessagePublisher, RabbitMqConnection],
+})
+export class MessagingModule {}

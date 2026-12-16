@@ -1,44 +1,51 @@
-import { Injectable } from "@nestjs/common";
-import { StorageProvider, UploadResult } from "../storage.interface";
-import * as fs from "fs/promises";
-import * as path from "path";
-import { v4 as uuid } from "uuid";
+import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import { type IncomingFile, type StorageProvider, type UploadResult, objectKey } from '../storage.interface';
 
-@Injectable()
+export interface LocalStorageOptions {
+  directory: string;
+  /** Public URL the directory is served under, without a trailing slash. */
+  baseUrl: string;
+}
+
 export class LocalStorageStrategy implements StorageProvider {
-  private readonly uploadDir: string;
-  private readonly baseUrl: string;
+  private readonly root: string;
 
-  constructor() {
-    this.uploadDir = process.env.UPLOAD_DIR || "./uploads";
-    this.baseUrl = process.env.UPLOAD_BASE_URL || "http://localhost:3000/uploads";
+  constructor(private readonly options: LocalStorageOptions) {
+    this.root = path.resolve(options.directory);
   }
 
-  async upload(file: Express.Multer.File, filePath?: string): Promise<UploadResult> {
-    const ext = path.extname(file.originalname);
-    const fileName = `${uuid()}${ext}`;
-    const relativePath = filePath ? `${filePath}/${fileName}` : fileName;
-    const fullPath = path.join(this.uploadDir, relativePath);
-
+  async upload(file: IncomingFile, folder?: string): Promise<UploadResult> {
+    const key = objectKey(folder, file.originalname, randomUUID());
+    const fullPath = this.pathOf(key);
     await fs.mkdir(path.dirname(fullPath), { recursive: true });
-    await fs.writeFile(fullPath, file.buffer);
-
+    // "wx": a random key never overwrites an existing file.
+    await fs.writeFile(fullPath, file.buffer, { flag: 'wx' });
     return {
-      key: relativePath,
-      url: `${this.baseUrl}/${relativePath}`,
+      key,
+      url: `${this.options.baseUrl}/${key}`,
       size: file.size,
       mimeType: file.mimetype,
       originalName: file.originalname,
     };
   }
 
-  async delete(fileKey: string): Promise<void> {
-    const fullPath = path.join(this.uploadDir, fileKey);
-    await fs.unlink(fullPath);
+  async delete(key: string): Promise<void> {
+    await fs.rm(this.pathOf(key), { force: true });
   }
 
-  async getSignedUrl(fileKey: string, _expiresIn?: number): Promise<string> {
-    // Local storage doesn't need signed URLs
-    return `${this.baseUrl}/${fileKey}`;
+  async getSignedUrl(key: string): Promise<string> {
+    this.pathOf(key);
+    return `${this.options.baseUrl}/${key}`;
+  }
+
+  /** The file's absolute path, refused when the key would leave the storage directory. */
+  private pathOf(key: string): string {
+    const fullPath = path.resolve(this.root, key);
+    if (!fullPath.startsWith(this.root + path.sep)) {
+      throw new Error(`Invalid storage key: ${key}`);
+    }
+    return fullPath;
   }
 }

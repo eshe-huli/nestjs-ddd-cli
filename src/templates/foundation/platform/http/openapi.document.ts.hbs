@@ -1,0 +1,7 @@
+import type { INestApplication } from "@nestjs/common";
+import { DocumentBuilder, SwaggerModule, type OpenAPIObject } from "@nestjs/swagger";
+
+/** The service's OpenAPI description, read from the controllers' and DTOs' decorators. */
+export function openApiDocument(app: INestApplication, title: string, version = "1.0.0"): OpenAPIObject {
+  return SwaggerModule.createDocument(app, new DocumentBuilder().setTitle(title).setVersion(version).build());
+}

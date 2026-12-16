@@ -100,7 +100,7 @@ export class RetryableEventBus extends EventBus {
   private readonly maxRetries = 3;
   private readonly retryDelay = 1000;
 
-  async publish<T>(event: DomainEvent<T>): Promise<void> {
+  override async publish<T>(event: DomainEvent<T>): Promise<void> {
     const handlers = this['handlers'].get(event.eventType);
     if (!handlers || handlers.size === 0) return;
 

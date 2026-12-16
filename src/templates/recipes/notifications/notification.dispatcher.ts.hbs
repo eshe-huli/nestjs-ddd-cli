@@ -1,0 +1,93 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { In } from 'typeorm';
+import { CLOCK, type ClockPort } from '@shared/application/ports/clock.port';
+import { TypeOrmTransactionContext } from '@platform/database/typeorm-transaction.context';
+import { NOTIFICATION_CHANNELS, PermanentDeliveryError, type NotificationChannel } from './notification-channel.port';
+import { NotificationOrmEntity } from './notification.orm-entity';
+import { NOTIFICATION_SETTINGS, type NotificationSettings } from './notification.settings';
+
+// Seconds to wait after each failed attempt: 7 attempts over about 3.5 hours.
+const RETRY_DELAYS_SECONDS = [30, 120, 600, 1_800, 3_600, 7_200];
+
+/** Sends due notifications through their channel and records each outcome on the row. */
+@Injectable()
+export class NotificationDispatcher {
+  private readonly logger = new Logger(NotificationDispatcher.name);
+  private readonly channels: Map<string, NotificationChannel>;
+
+  constructor(
+    private readonly transaction: TypeOrmTransactionContext,
+    @Inject(CLOCK) private readonly clock: ClockPort,
+    @Inject(NOTIFICATION_SETTINGS) private readonly settings: NotificationSettings,
+    @Inject(NOTIFICATION_CHANNELS) channels: NotificationChannel[],
+  ) {
+    this.channels = new Map(channels.map((channel) => [channel.name, channel]));
+  }
+
+  /** Sends up to one batch; returns how many notifications it claimed. */
+  async dispatchDue(): Promise<number> {
+    const claimed = await this.claimDue();
+    await Promise.all(claimed.map((notification) => this.send(notification)));
+    return claimed.length;
+  }
+
+  /** SKIP LOCKED claim with a lease, so replicas share the work and a crashed sender's rows come back. */
+  private async claimDue(): Promise<NotificationOrmEntity[]> {
+    return this.transaction.run(async () => {
+      const manager = this.transaction.manager();
+      const now = this.clock.now();
+      const due = await manager
+        .createQueryBuilder(NotificationOrmEntity, 'notification')
+        .setLock('pessimistic_write')
+        .setOnLocked('skip_locked')
+        .where('notification.status = :status', { status: 'pending' })
+        .andWhere('notification.nextAttemptAt <= :now', { now })
+        .orderBy('notification.nextAttemptAt', 'ASC')
+        .limit(this.settings.batchSize)
+        .getMany();
+      if (due.length > 0) {
+        await manager.update(
+          NotificationOrmEntity,
+          { id: In(due.map((notification) => notification.id)) },
+          { nextAttemptAt: new Date(now.getTime() + this.settings.leaseMs) },
+        );
+      }
+      return due;
+    });
+  }
+
+  private async send(notification: NotificationOrmEntity): Promise<void> {
+    const manager = this.transaction.manager();
+    const attempts = notification.attempts + 1;
+    const channel = this.channels.get(notification.channel);
+    try {
+      if (!channel) throw new PermanentDeliveryError(`No ${notification.channel} channel is configured`);
+      const receipt = await channel.send({
+        id: notification.id,
+        recipient: notification.recipient,
+        subject: notification.subject,
+        text: notification.bodyText,
+        html: notification.bodyHtml,
+      });
+      await manager.update(
+        NotificationOrmEntity,
+        { id: notification.id },
+        { status: 'sent', attempts, sentAt: this.clock.now(), providerMessageId: receipt.providerMessageId ?? null, lastError: null },
+      );
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 1000);
+      const delay = RETRY_DELAYS_SECONDS[attempts - 1];
+      if (error instanceof PermanentDeliveryError || delay === undefined) {
+        await manager.update(NotificationOrmEntity, { id: notification.id }, { status: 'failed', attempts, lastError: message });
+        this.logger.warn(`Notification ${notification.id} (${notification.channel}) failed after ${attempts} attempts: ${message}`);
+        return;
+      }
+      const jittered = delay * (0.9 + Math.random() * 0.2);
+      await manager.update(
+        NotificationOrmEntity,
+        { id: notification.id },
+        { attempts, lastError: message, nextAttemptAt: new Date(this.clock.now().getTime() + jittered * 1000) },
+      );
+    }
+  }
+}

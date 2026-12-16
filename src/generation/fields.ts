@@ -452,10 +452,9 @@ function fillPersistence(model: FieldModel, scalar: ScalarShape): void {
   const notNull = optional ? '' : ' NOT NULL';
   const sqlType = isArray ? `${scalar.sqlType}[]` : scalar.sqlType;
   const arrayOption = isArray ? ', array: true' : '';
+  // Arrays keep the length too: varchar(64)[] in the migration is varchar length 64, array, here.
   const lengthOption =
-    scalar.ormType === 'varchar' && !isArray
-      ? `, length: ${model.kind === 'enum' ? 64 : STRING_LENGTH}`
-      : '';
+    scalar.ormType === 'varchar' ? `, length: ${model.kind === 'enum' ? 64 : STRING_LENGTH}` : '';
   const numericOption = model.kind === 'decimal' ? ', precision: 20, scale: 6' : '';
   const nullType = (type: string) => (optional ? `${type} | null` : type);
 

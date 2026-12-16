@@ -35,6 +35,8 @@ interface UniqueFieldModel extends FieldModel {
   errorClass: string;
   errorImport: string;
   errorArtifact: Artifact;
+  /** The unique index that also guards the value against concurrent writers. */
+  constraint: string;
 }
 
 interface TransportFieldModel extends FieldModel {
@@ -142,6 +144,7 @@ export function buildEntityModel(layout: ModuleLayout, entityName: string, optio
       errorClass: errorArtifact.className,
       errorImport: errorArtifact.importPath,
       errorArtifact,
+      constraint: `uq_${table}_${field.snake}`,
     };
   });
   const uniqueUpdateFields = uniqueFields.filter((field) => !field.isServerOwned);
@@ -242,6 +245,7 @@ export function buildEntityModel(layout: ModuleLayout, entityName: string, optio
       delete: `${layout.name}.delete`,
     },
     ormIndexes: ormIndexes(table, uniqueFields, publicId, softDelete, tenant),
+    ormChecks: enumChecks(table, fields),
     sql: tableSql(table, fields, uniqueFields, publicId, softDelete, tenant),
     migration: {
       timestamp,
@@ -324,7 +328,33 @@ function ormIndexes(
       tenant && !field.isTenant ? `"tenantId", "${field.name}"` : `"${field.name}"`;
     indexes.push({ name: `uq_${table}_${field.snake}`, properties, unique: true, where: live });
   }
+  indexes.push({
+    name: `ix_${table}_list`,
+    properties: tenant ? '"tenantId", "createdAt"' : '"createdAt"',
+    unique: false,
+    where: live,
+  });
   return indexes;
+}
+
+interface EnumCheck {
+  name: string;
+  expression: string;
+}
+
+/**
+ * One CHECK per enum column. The migration creates them and the ORM entity
+ * declares them by the same name, so a later migration:generate keeps them.
+ */
+function enumChecks(table: string, fields: FieldModel[]): EnumCheck[] {
+  return fields.flatMap((field) => {
+    if (field.kind !== 'enum' || !field.vocabulary) return [];
+    const values = field.vocabulary.members.map((member) => `'${member.value}'`).join(', ');
+    const expression = field.isArray
+      ? `"${field.snake}" <@ ARRAY[${values}]::varchar[]`
+      : `"${field.snake}" IN (${values})`;
+    return [{ name: `ck_${table}_${field.snake}`, expression }];
+  });
 }
 
 function tableSql(
@@ -339,14 +369,8 @@ function tableSql(
   if (publicId) columns.push('"public_id" uuid NOT NULL');
   columns.push('"created_at" timestamptz NOT NULL', '"updated_at" timestamptz NOT NULL');
   if (softDelete) columns.push('"deleted_at" timestamptz');
-  for (const field of fields) {
-    if (field.kind === 'enum' && field.vocabulary) {
-      const values = field.vocabulary.members.map((member) => `'${member.value}'`).join(', ');
-      const check = field.isArray
-        ? `"${field.snake}" <@ ARRAY[${values}]::varchar[]`
-        : `"${field.snake}" IN (${values})`;
-      columns.push(`CONSTRAINT "ck_${table}_${field.snake}" CHECK (${check})`);
-    }
+  for (const check of enumChecks(table, fields)) {
+    columns.push(`CONSTRAINT "${check.name}" CHECK (${check.expression})`);
   }
 
   const live = softDelete ? ' WHERE "deleted_at" IS NULL' : '';

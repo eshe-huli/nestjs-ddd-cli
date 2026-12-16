@@ -1,6 +1,5 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import * as yaml from 'yaml';
 
 export interface Fixture<T = any> {
   name: string;
@@ -20,7 +19,7 @@ export class FixtureLoader {
   }
 
   /**
-   * Load a fixture file (JSON or YAML)
+   * Load a fixture file (test/fixtures/<name>.json)
    */
   load<T = any>(name: string): Fixture<T> {
     if (this.fixtures.has(name)) {
@@ -28,20 +27,10 @@ export class FixtureLoader {
     }
 
     const jsonPath = path.join(this.basePath, `${name}.json`);
-    const yamlPath = path.join(this.basePath, `${name}.yaml`);
-    const ymlPath = path.join(this.basePath, `${name}.yml`);
-
-    let data: any;
-
-    if (fs.existsSync(jsonPath)) {
-      data = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
-    } else if (fs.existsSync(yamlPath)) {
-      data = yaml.parse(fs.readFileSync(yamlPath, 'utf-8'));
-    } else if (fs.existsSync(ymlPath)) {
-      data = yaml.parse(fs.readFileSync(ymlPath, 'utf-8'));
-    } else {
-      throw new Error(`Fixture not found: ${name}`);
+    if (!fs.existsSync(jsonPath)) {
+      throw new Error(`Fixture not found: ${jsonPath}`);
     }
+    const data = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
 
     const fixture: Fixture<T> = {
       name,
@@ -65,7 +54,7 @@ export class FixtureLoader {
 
     for (const file of files) {
       const ext = path.extname(file);
-      if (['.json', '.yaml', '.yml'].includes(ext)) {
+      if (ext === '.json') {
         const name = path.basename(file, ext);
         this.load(name);
       }
@@ -143,18 +132,14 @@ export class FixtureLoader {
   /**
    * Save fixture to file
    */
-  async save<T>(name: string, fixture: Fixture<T>, format: 'json' | 'yaml' = 'json'): Promise<void> {
-    const filePath = path.join(this.basePath, `${name}.${format}`);
+  async save<T>(name: string, fixture: Fixture<T>): Promise<void> {
+    const filePath = path.join(this.basePath, `${name}.json`);
 
     if (!fs.existsSync(this.basePath)) {
       fs.mkdirSync(this.basePath, { recursive: true });
     }
 
-    const content = format === 'json'
-      ? JSON.stringify(fixture, null, 2)
-      : yaml.stringify(fixture);
-
-    fs.writeFileSync(filePath, content);
+    fs.writeFileSync(filePath, `${JSON.stringify(fixture, null, 2)}\n`);
   }
 }
 

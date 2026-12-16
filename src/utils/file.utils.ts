@@ -1,5 +1,6 @@
 import * as fs from 'fs-extra';
 import * as path from 'path';
+import chalk from 'chalk';
 import Handlebars from 'handlebars';
 import {
   toKebabCase,
@@ -261,6 +262,19 @@ export async function fileExists(filePath: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Writes a generated file unless it already exists, so running a recipe again
+ * never overwrites code someone changed. Delete the file to regenerate it.
+ */
+export async function writeFileOnce(filePath: string, content: string): Promise<boolean> {
+  if (await fileExists(filePath)) {
+    console.log(chalk.gray(`  kept      ${path.relative(process.cwd(), filePath) || filePath}`));
+    return false;
+  }
+  await writeFile(filePath, content);
+  return true;
 }
 
 export async function writeFile(filePath: string, content: string): Promise<void> {

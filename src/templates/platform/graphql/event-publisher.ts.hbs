@@ -1,90 +1,23 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { PubSubService, SubscriptionPayload } from './pubsub.service';
-import { {{pascalName}}SubscriptionEvents } from './subscription-events';
+import { Injectable } from "@nestjs/common";
+import { PubSubService, type SubscriptionPayload } from "@platform/graphql/pubsub.service";
+import {
+  {{pascalName}}SubscriptionEvents,
+  type {{pascalName}}SubscriptionEvent,
+} from "./{{kebabName}}-subscription-events";
 
-/**
- * Service for publishing {{pascalName}} subscription events
- */
+/** Pushes {{pascalName}} changes to GraphQL subscribers: inject it where a change should reach them. */
 @Injectable()
 export class {{pascalName}}EventPublisher {
-  private readonly logger = new Logger({{pascalName}}EventPublisher.name);
+  constructor(private readonly pubSub: PubSubService) {}
 
-  constructor(private readonly pubSubService: PubSubService) {}
-
-  /**
-   * Publish {{camelName}} created event
-   */
-  async publishCreated(
-    data: { id: string; [key: string]: any },
-    metadata?: { correlationId?: string; userId?: string },
-  ): Promise<void> {
-    const payload: SubscriptionPayload<typeof data> = {
-      data,
-      metadata: {
-        timestamp: new Date(),
-        ...metadata,
-      },
-    };
-
-    this.logger.debug(`Publishing {{camelName}}Created event for ID: ${data.id}`);
-    await this.pubSubService.publish({{pascalName}}SubscriptionEvents.CREATED, payload);
-  }
-
-  /**
-   * Publish {{camelName}} updated event
-   */
-  async publishUpdated(
-    data: { id: string; changes: Record<string, { old: any; new: any }> },
-    metadata?: { correlationId?: string; userId?: string },
-  ): Promise<void> {
-    const payload: SubscriptionPayload<typeof data> = {
-      data,
-      metadata: {
-        timestamp: new Date(),
-        ...metadata,
-      },
-    };
-
-    this.logger.debug(`Publishing {{camelName}}Updated event for ID: ${data.id}`);
-    await this.pubSubService.publish({{pascalName}}SubscriptionEvents.UPDATED, payload);
-  }
-
-  /**
-   * Publish {{camelName}} deleted event
-   */
-  async publishDeleted(
-    data: { id: string },
-    metadata?: { correlationId?: string; userId?: string },
-  ): Promise<void> {
-    const payload: SubscriptionPayload<typeof data> = {
-      data,
-      metadata: {
-        timestamp: new Date(),
-        ...metadata,
-      },
-    };
-
-    this.logger.debug(`Publishing {{camelName}}Deleted event for ID: ${data.id}`);
-    await this.pubSubService.publish({{pascalName}}SubscriptionEvents.DELETED, payload);
-  }
-
-  /**
-   * Publish custom event
-   */
-  async publishCustom<T>(
-    eventName: string,
+  async publish<T extends { id: string }>(
+    event: {{pascalName}}SubscriptionEvent,
     data: T,
-    metadata?: { correlationId?: string; userId?: string },
+    metadata: Omit<SubscriptionPayload<T>["metadata"], "timestamp"> = {},
   ): Promise<void> {
-    const payload: SubscriptionPayload<T> = {
+    await this.pubSub.publish({{pascalName}}SubscriptionEvents[event], {
       data,
-      metadata: {
-        timestamp: new Date(),
-        ...metadata,
-      },
-    };
-
-    this.logger.debug(`Publishing custom event: ${eventName}`);
-    await this.pubSubService.publish(eventName, payload);
+      metadata: { ...metadata, timestamp: new Date() },
+    });
   }
 }

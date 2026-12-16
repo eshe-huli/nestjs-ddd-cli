@@ -29,7 +29,7 @@ export class BaseGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
 {
   @WebSocketServer()
-  server: Server;
+  server!: Server;
 
   protected readonly logger = new Logger(BaseGateway.name);
   protected clients: Map<string, WsClient> = new Map();

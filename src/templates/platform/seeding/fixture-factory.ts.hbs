@@ -166,7 +166,7 @@ export const SeedDataGenerators = {
     for (let i = 0; i < count; i++) {
       const rand = Math.random();
       let cumulative = 0;
-      let selectedRole = roles[0][0];
+      let selectedRole = roles[0]?.[0] ?? 'user';
 
       for (const [role, probability] of roles) {
         cumulative += probability;

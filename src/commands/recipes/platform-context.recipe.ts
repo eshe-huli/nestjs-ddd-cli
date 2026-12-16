@@ -1,6 +1,6 @@
 import * as path from 'path';
 import chalk from 'chalk';
-import { ensureDir, writeFile } from '../../utils/file.utils';
+import { ensureDir, writeFileOnce } from '../../utils/file.utils';
 import { layoutPath } from '../../layout/layout';
 import { renderTemplateSync } from '../../generation/render';
 
@@ -11,12 +11,12 @@ export async function applyPlatformContextRecipe(basePath: string): Promise<void
   await ensureDir(contextPath);
   await ensureDir(docsPath);
 
-  await writeFile(path.join(contextPath, 'platform-context.types.ts'), typesContent);
-  await writeFile(path.join(contextPath, 'platform-context.factory.ts'), factoryContent);
-  await writeFile(path.join(contextPath, 'platform-context.service.ts'), serviceContent);
-  await writeFile(path.join(contextPath, 'platform-context.module.ts'), moduleContent);
-  await writeFile(path.join(contextPath, 'index.ts'), indexContent);
-  await writeFile(path.join(docsPath, 'platform-context.md'), docsContent);
+  await writeFileOnce(path.join(contextPath, 'platform-context.types.ts'), typesContent);
+  await writeFileOnce(path.join(contextPath, 'platform-context.factory.ts'), factoryContent);
+  await writeFileOnce(path.join(contextPath, 'platform-context.service.ts'), serviceContent);
+  await writeFileOnce(path.join(contextPath, 'platform-context.module.ts'), moduleContent);
+  await writeFileOnce(path.join(contextPath, 'index.ts'), indexContent);
+  await writeFileOnce(path.join(docsPath, 'platform-context.md'), docsContent);
 
   console.log(chalk.green('  ✓ Canonical actor and machine context contract'));
   console.log(chalk.green('  ✓ Correlation, causation, and idempotency metadata'));

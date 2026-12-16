@@ -7,16 +7,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { platformDir } from '../layout/layout';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface CachingOptions {
   path?: string;
-  provider?: 'memory' | 'redis' | 'memcached';
 }
 
 export async function setupCachingStrategies(
   basePath: string,
-  options: CachingOptions = {},
+  _options: CachingOptions = {},
 ): Promise<void> {
   console.log(chalk.bold.blue('\n💾 Setting up Advanced Caching Strategies\n'));
 
@@ -26,23 +25,17 @@ export async function setupCachingStrategies(
     fs.mkdirSync(sharedPath, { recursive: true });
   }
 
-  fs.writeFileSync(path.join(sharedPath, 'cache.service.ts'), generateCacheService());
-  console.log(chalk.green(`  ✓ Created cache service`));
+  writeOnceSync(path.join(sharedPath, 'cache.service.ts'), generateCacheService());
 
-  fs.writeFileSync(path.join(sharedPath, 'cache-strategies.ts'), generateCacheStrategies());
-  console.log(chalk.green(`  ✓ Created cache strategies`));
+  writeOnceSync(path.join(sharedPath, 'cache-strategies.ts'), generateCacheStrategies());
 
-  fs.writeFileSync(path.join(sharedPath, 'cache-invalidation.ts'), generateCacheInvalidation());
-  console.log(chalk.green(`  ✓ Created cache invalidation`));
+  writeOnceSync(path.join(sharedPath, 'cache-invalidation.ts'), generateCacheInvalidation());
 
-  fs.writeFileSync(path.join(sharedPath, 'cache.decorator.ts'), generateCacheDecorator());
-  console.log(chalk.green(`  ✓ Created cache decorator`));
+  writeOnceSync(path.join(sharedPath, 'cache.decorator.ts'), generateCacheDecorator());
 
-  fs.writeFileSync(path.join(sharedPath, 'distributed-cache.ts'), generateDistributedCache());
-  console.log(chalk.green(`  ✓ Created distributed cache`));
+  writeOnceSync(path.join(sharedPath, 'distributed-cache.ts'), generateDistributedCache());
 
-  fs.writeFileSync(path.join(sharedPath, 'cache.module.ts'), generateCacheModule());
-  console.log(chalk.green(`  ✓ Created cache module`));
+  writeOnceSync(path.join(sharedPath, 'cache.module.ts'), generateCacheModule());
 
   console.log(chalk.bold.green('\n✅ Caching strategies ready!\n'));
 }

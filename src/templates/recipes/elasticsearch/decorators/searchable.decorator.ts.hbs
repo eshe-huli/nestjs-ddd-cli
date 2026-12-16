@@ -1,60 +1,33 @@
-import { SetMetadata } from "@nestjs/common";
-import { IndexConfig, MappingProperty } from "../search.types";
+import type { estypes } from '@elastic/elasticsearch';
 
-export const SEARCHABLE_METADATA = "search:searchable";
-export const SEARCH_FIELD_METADATA = "search:field";
+const SEARCH_FIELDS = Symbol('search:fields');
 
-export interface SearchableConfig {
-  index: string;
-  settings?: IndexConfig["settings"];
-}
-
-/**
- * Mark an entity as searchable
- */
-export function Searchable(config: SearchableConfig): ClassDecorator {
-  return (target) => {
-    Reflect.defineMetadata(SEARCHABLE_METADATA, config, target);
-  };
-}
-
-/**
- * Mark a field as searchable with mapping configuration
- */
-export function SearchField(mapping?: Partial<MappingProperty>): PropertyDecorator {
+/** Declares a document field's mapping; collect them with mappingsOf(DocumentClass). */
+export function SearchField(mapping: estypes.MappingProperty = { type: 'text' }): PropertyDecorator {
   return (target, propertyKey) => {
-    const existingFields =
-      Reflect.getMetadata(SEARCH_FIELD_METADATA, target.constructor) || {};
-
-    existingFields[propertyKey] = {
-      type: "text",
-      ...mapping,
+    const fields: Record<string, estypes.MappingProperty> = {
+      ...((Reflect.getMetadata(SEARCH_FIELDS, target.constructor) as Record<string, estypes.MappingProperty> | undefined) ?? {}),
+      [String(propertyKey)]: mapping,
     };
-
-    Reflect.defineMetadata(SEARCH_FIELD_METADATA, existingFields, target.constructor);
+    Reflect.defineMetadata(SEARCH_FIELDS, fields, target.constructor);
   };
 }
 
-/**
- * Mark a field as keyword (exact match)
- */
-export function SearchKeyword(): PropertyDecorator {
-  return SearchField({ type: "keyword" });
-}
+/** Exact values: filters, sorting and aggregations. */
+export const SearchKeyword = (): PropertyDecorator => SearchField({ type: 'keyword' });
 
-/**
- * Mark a field as text with autocomplete support
- */
-export function SearchText(analyzer?: string): PropertyDecorator {
-  return SearchField({
-    type: "text",
-    analyzer,
+/** Full text, with an exact .keyword copy and an .autocomplete copy for prefix search. */
+export const SearchText = (): PropertyDecorator =>
+  SearchField({
+    type: 'text',
     fields: {
-      keyword: { type: "keyword" },
-      autocomplete: {
-        type: "text",
-        analyzer: "autocomplete",
-      },
+      keyword: { type: 'keyword', ignore_above: 256 },
+      autocomplete: { type: 'text', analyzer: 'autocomplete', search_analyzer: 'autocomplete_search' },
     },
   });
+
+/** The index mappings declared with @SearchField on a document class. */
+export function mappingsOf(documentClass: abstract new (...args: never[]) => unknown): estypes.MappingTypeMapping {
+  const properties = Reflect.getMetadata(SEARCH_FIELDS, documentClass) as Record<string, estypes.MappingProperty> | undefined;
+  return { dynamic: 'strict', properties: properties ?? {} };
 }

@@ -7,7 +7,7 @@ export abstract class AggregateRoot<TState = any> {
   private _id: string;
   private _version: number = 0;
   private _uncommittedEvents: DomainEvent[] = [];
-  protected _state: TState;
+  protected _state!: TState;
 
   constructor(id: string) {
     this._id = id;

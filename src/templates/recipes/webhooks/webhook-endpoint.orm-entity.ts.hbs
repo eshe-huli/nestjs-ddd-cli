@@ -1,0 +1,38 @@
+import { Column, Entity, PrimaryColumn } from 'typeorm';
+
+/** A receiver of webhooks: where to send, which event types, and the key that signs them. */
+@Entity({ name: 'webhook_endpoints' })
+export class WebhookEndpointOrmEntity {
+  @PrimaryColumn({ type: 'uuid' })
+  id!: string;
+
+  @Column({ name: 'name', type: 'varchar', length: 200 })
+  name!: string;
+
+  @Column({ name: 'url', type: 'text' })
+  url!: string;
+
+  /** Event types this endpoint receives; "*" receives every type. */
+  @Column({ name: 'events', type: 'text', array: true })
+  events!: string[];
+
+  /** The signing key, sealed with WEBHOOK_SECRETS_KEY. Never hashed: signing needs the key itself. */
+  @Column({ name: 'signing_secret', type: 'text' })
+  signingSecret!: string;
+
+  @Column({ name: 'active', type: 'boolean', default: true })
+  active!: boolean;
+
+  /** Deliveries that failed for good since the last success; the endpoint turns off at the limit. */
+  @Column({ name: 'consecutive_failures', type: 'integer', default: 0 })
+  consecutiveFailures!: number;
+
+  @Column({ name: 'disabled_reason', type: 'text', nullable: true })
+  disabledReason!: string | null;
+
+  @Column({ name: 'created_at', type: 'timestamptz' })
+  createdAt!: Date;
+
+  @Column({ name: 'updated_at', type: 'timestamptz' })
+  updatedAt!: Date;
+}

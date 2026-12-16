@@ -1,6 +1,6 @@
 import * as path from 'path';
 import chalk from 'chalk';
-import { ensureDir, writeFile } from '../../utils/file.utils';
+import { ensureDir, writeFileOnce } from '../../utils/file.utils';
 import { connectorDir } from '../../layout/layout';
 import { renderTemplateSync } from '../../generation/render';
 
@@ -12,10 +12,10 @@ export async function applyBanklinkConnectorContractRecipe(basePath: string): Pr
   await ensureDir(banklinkPath);
   await ensureDir(docsPath);
 
-  await writeFile(path.join(banklinkPath, 'banklink-connector.types.ts'), typesContent);
-  await writeFile(path.join(banklinkPath, 'banklink-connector.errors.ts'), errorsContent);
-  await writeFile(path.join(banklinkPath, 'index.ts'), indexContent);
-  await writeFile(path.join(docsPath, 'BANKLINK_CONNECTOR_CONTRACT.md'), docsContent);
+  await writeFileOnce(path.join(banklinkPath, 'banklink-connector.types.ts'), typesContent);
+  await writeFileOnce(path.join(banklinkPath, 'banklink-connector.errors.ts'), errorsContent);
+  await writeFileOnce(path.join(banklinkPath, 'index.ts'), indexContent);
+  await writeFileOnce(path.join(docsPath, 'BANKLINK_CONNECTOR_CONTRACT.md'), docsContent);
 
   console.log(chalk.green('  ✓ BankLink connector contract types'));
   console.log(chalk.green('  ✓ Go sidecar boundary documentation'));

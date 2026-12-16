@@ -1,7 +1,8 @@
-import { Column, Entity, PrimaryColumn } from "typeorm";
+import { Column, Entity, Index, PrimaryColumn } from "typeorm";
 
 /** The operation_receipts row: one per operation key (EFFECT). */
 @Entity({ name: "operation_receipts" })
+@Index("ix_operation_receipts_recorded_at", ["recordedAt"])
 export class OperationReceiptOrmEntity {
   @PrimaryColumn({ name: "operation_key", type: "uuid" })
   operationKey!: string;

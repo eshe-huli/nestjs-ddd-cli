@@ -7,9 +7,30 @@ import { {{a.idVo.className}} } from "{{a.idVo.importPath}}";
 {{#each uniqueVocabularies}}
 import { {{this.name}} } from "{{this.importPath}}";
 {{/each}}
+{{#each uniqueFields}}
+import { {{this.errorClass}} } from "{{this.errorImport}}";
+{{/each}}
 import { {{a.persistenceMapper.className}} } from "{{a.persistenceMapper.importPath}}";
 import { {{a.ormEntity.className}} } from "{{a.ormEntity.importPath}}";
 
+{{#if uniqueFields.length}}
+/**
+ * The use case checks a unique value before writing, but two writers can pass that check at
+ * once; the unique index decides, and its violation becomes the same domain error.
+ */
+const TAKEN_BY_CONSTRAINT: Record<string, () => Error> = {
+{{#each uniqueFields}}
+  {{this.constraint}}: () => new {{this.errorClass}}(),
+{{/each}}
+};
+
+function takenError(error: unknown): Error | undefined {
+  const cause = (error as { driverError?: { code?: string; constraint?: string } }).driverError;
+  // 23505 is PostgreSQL's unique_violation.
+  return cause?.code === "23505" && cause.constraint ? TAKEN_BY_CONSTRAINT[cause.constraint]?.() : undefined;
+}
+
+{{/if}}
 /** {{a.repositoryPort.className}} on TypeORM, inside the use case's transaction. */
 @Injectable()
 export class {{a.repository.className}} implements {{a.repositoryPort.className}} {
@@ -40,7 +61,15 @@ export class {{a.repository.className}} implements {{a.repositoryPort.className}
 {{/each}}
 
   async save({{e.camel}}: {{a.aggregate.className}}): Promise<void> {
+{{#if uniqueFields.length}}
+    try {
+      await this.rows().save({{a.persistenceMapper.className}}.toRow({{e.camel}}));
+    } catch (error) {
+      throw takenError(error) ?? error;
+    }
+{{else}}
     await this.rows().save({{a.persistenceMapper.className}}.toRow({{e.camel}}));
+{{/if}}
   }
 {{#if hardDelete}}
 

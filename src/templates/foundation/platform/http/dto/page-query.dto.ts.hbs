@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from "@nestjs/swagger";
-import { Type } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 import { IsIn, IsInt, IsOptional, Max, Min } from "class-validator";
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@shared/application/pagination/page-request";
 import { SortDirection } from "@shared/domain/vocabularies/sort-direction.vocabulary";
@@ -23,6 +23,8 @@ export class PageQueryDto {
 
   @ApiPropertyOptional({ enum: Object.values(SortDirection), default: SortDirection.Descending })
   @IsOptional()
+  // asc and desc are accepted too.
+  @Transform(({ value }: { value: unknown }) => (typeof value === "string" ? value.toUpperCase() : value))
   @IsIn(Object.values(SortDirection))
   sortDirection: SortDirection = SortDirection.Descending;
 }

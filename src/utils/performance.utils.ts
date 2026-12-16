@@ -40,8 +40,9 @@ class PerformanceTracker {
       children: [],
     };
 
-    if (this.stack.length > 0) {
-      this.stack[this.stack.length - 1].children.push(entry);
+    const parent = this.stack.at(-1);
+    if (parent) {
+      parent.children.push(entry);
     } else {
       this.entries.push(entry);
     }
@@ -83,10 +84,7 @@ class PerformanceTracker {
   }
 
   getReport(): PerformanceReport {
-    const totalDuration = this.entries.reduce(
-      (sum, e) => sum + (e.duration || 0),
-      0
-    );
+    const totalDuration = this.entries.reduce((sum, e) => sum + (e.duration || 0), 0);
 
     const slowOperations = this.findSlowOperations(this.entries, 100);
 
@@ -97,7 +95,10 @@ class PerformanceTracker {
     };
   }
 
-  private findSlowOperations(entries: TimingEntry[], threshold: number): Array<{ name: string; duration: number }> {
+  private findSlowOperations(
+    entries: TimingEntry[],
+    threshold: number,
+  ): Array<{ name: string; duration: number }> {
     const slow: Array<{ name: string; duration: number }> = [];
 
     for (const entry of entries) {
@@ -140,8 +141,7 @@ class PerformanceTracker {
 
     for (const entry of entries) {
       const duration = entry.duration || 0;
-      const color = duration > 500 ? chalk.red :
-                    duration > 100 ? chalk.yellow : chalk.green;
+      const color = duration > 500 ? chalk.red : duration > 100 ? chalk.yellow : chalk.green;
 
       console.log(`${indent}${entry.name}: ${color(formatDuration(duration))}`);
 
@@ -172,11 +172,7 @@ export const perf = new PerformanceTracker();
 
 // Decorator for measuring method performance
 export function Timed(name?: string): MethodDecorator {
-  return function (
-    target: any,
-    propertyKey: string | symbol,
-    descriptor: PropertyDescriptor
-  ) {
+  return function (target: any, propertyKey: string | symbol, descriptor: PropertyDescriptor) {
     const originalMethod = descriptor.value;
     const timerName = name || `${target.constructor.name}.${String(propertyKey)}`;
 

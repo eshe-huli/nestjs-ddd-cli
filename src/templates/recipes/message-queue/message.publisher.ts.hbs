@@ -1,0 +1,38 @@
+import { randomUUID } from 'node:crypto';
+import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
+import type { ChannelWrapper } from 'amqp-connection-manager';
+import { RabbitMqConnection } from './rabbitmq.connection';
+import type { Message, PublishOptions } from './message.types';
+
+/** Publishes events to the topic exchange. The promise resolves once the broker has stored the message. */
+@Injectable()
+export class MessagePublisher implements OnApplicationShutdown {
+  private readonly channel: ChannelWrapper;
+
+  constructor(private readonly connection: RabbitMqConnection) {
+    this.channel = connection.channel('publisher', async (channel) => connection.assertExchange(channel));
+  }
+
+  async publish<T>(type: string, payload: T, options: PublishOptions = {}): Promise<string> {
+    const message: Message<T> = {
+      id: options.messageId ?? randomUUID(),
+      type,
+      payload,
+      occurredAt: new Date().toISOString(),
+      ...(options.correlationId ? { correlationId: options.correlationId } : {}),
+      ...(options.tenantId ? { tenantId: options.tenantId } : {}),
+    };
+    await this.channel.publish(this.connection.exchange, options.routingKey ?? type, Buffer.from(JSON.stringify(message)), {
+      persistent: true,
+      messageId: message.id,
+      contentType: 'application/json',
+      type,
+      ...(message.correlationId ? { correlationId: message.correlationId } : {}),
+    });
+    return message.id;
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.channel.close();
+  }
+}

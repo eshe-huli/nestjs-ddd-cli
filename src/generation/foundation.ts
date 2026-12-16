@@ -49,8 +49,16 @@ export async function generateFoundation(project: Project): Promise<void> {
   await importIntoAppModule(project, 'PlatformModule', '@platform/platform.module');
 }
 
-/** Writes a platform table's migration once; a project that has it under any timestamp keeps it. */
 async function emitFoundationMigration(project: Project, name: string): Promise<void> {
+  await emitMigrationOnce(project, name, `foundation/migrations/${name}.ts.hbs`);
+}
+
+/** Writes a table's migration once; a project that has it under any timestamp keeps it. */
+export async function emitMigrationOnce(
+  project: Project,
+  name: string,
+  template: string,
+): Promise<void> {
   const suffix = `-${name}.ts`;
   if (await fs.pathExists(project.roots.migrations)) {
     const existing = (await fs.readdir(project.roots.migrations)).find((file) =>
@@ -66,12 +74,9 @@ async function emitFoundationMigration(project: Project, name: string): Promise<
     }
   }
   const timestamp = Date.now();
-  await emitOnce(
-    project,
-    path.join(project.roots.migrations, `${timestamp}${suffix}`),
-    `foundation/migrations/${name}.ts.hbs`,
-    { timestamp },
-  );
+  await emitOnce(project, path.join(project.roots.migrations, `${timestamp}${suffix}`), template, {
+    timestamp,
+  });
 }
 
 /**

@@ -12,7 +12,7 @@ export interface UserPresence {
 export class PresenceService {
   private readonly logger = new Logger(PresenceService.name);
   private presence: Map<string, UserPresence> = new Map();
-  private server: Server;
+  private server!: Server;
 
   setServer(server: Server) {
     this.server = server;

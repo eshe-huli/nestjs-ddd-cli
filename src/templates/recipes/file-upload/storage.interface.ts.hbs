@@ -1,7 +1,9 @@
-export interface StorageProvider {
-  upload(file: Express.Multer.File, path?: string): Promise<UploadResult>;
-  delete(fileKey: string): Promise<void>;
-  getSignedUrl(fileKey: string, expiresIn?: number): Promise<string>;
+/** What storage needs from an uploaded file. Multer's `Express.Multer.File` satisfies it. */
+export interface IncomingFile {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  buffer: Buffer;
 }
 
 export interface UploadResult {
@@ -13,7 +15,51 @@ export interface UploadResult {
 }
 
 export interface UploadOptions {
-  maxSize?: number; // bytes
+  /** Bytes. */
+  maxSize?: number;
   allowedMimeTypes?: string[];
+  /** Folder for the object, e.g. "invoices/2026". Letters, digits, "_" and "-" per segment. */
   path?: string;
+}
+
+/** PORT: where uploaded bytes live. Bound to the local or S3-compatible adapter in UploadModule. */
+export interface StorageProvider {
+  upload(file: IncomingFile, folder?: string): Promise<UploadResult>;
+  delete(key: string): Promise<void>;
+  getSignedUrl(key: string, expiresInSeconds?: number): Promise<string>;
+}
+
+export const STORAGE_PROVIDER = Symbol('STORAGE_PROVIDER');
+
+const SEGMENT = /^[A-Za-z0-9_-]{1,64}$/;
+const EXTENSION = /^\.[a-z0-9]{1,10}$/;
+
+/** A folder the caller chose, checked so it can never climb out of the storage root. */
+export function safeFolder(folder: string | undefined): string {
+  if (folder === undefined || folder === '') return '';
+  const segments = folder.split('/');
+  if (segments.length > 8 || !segments.every((segment) => SEGMENT.test(segment))) {
+    throw new Error(`Invalid upload folder: ${folder}`);
+  }
+  return segments.join('/');
+}
+
+/** A stored object's key: an optional safe folder, then a random name and the file's extension. */
+export function objectKey(folder: string | undefined, originalName: string, id: string): string {
+  const dot = originalName.lastIndexOf('.');
+  const extension = dot > 0 ? originalName.slice(dot).toLowerCase() : '';
+  const name = `${id}${EXTENSION.test(extension) ? extension : ''}`;
+  const prefix = safeFolder(folder);
+  return prefix ? `${prefix}/${name}` : name;
+}
+
+/** A key read back from a caller, checked with the same rules as the keys we create. */
+export function assertSafeKey(key: string): string {
+  const slash = key.lastIndexOf('/');
+  safeFolder(slash === -1 ? undefined : key.slice(0, slash));
+  const name = key.slice(slash + 1);
+  if (!/^[A-Za-z0-9_-]{1,64}(\.[a-z0-9]{1,10})?$/.test(name)) {
+    throw new Error(`Invalid storage key: ${key}`);
+  }
+  return key;
 }

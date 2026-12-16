@@ -186,26 +186,22 @@ export class QueryAnalyzerService {
       if (avgDuration > this.slowQueryThreshold) {
         // Extract table and column from WHERE clauses
         const whereMatches = normalizedQuery.matchAll(/FROM\s+(\w+).*?WHERE.*?(\w+)\s*=/gi);
-        for (const match of whereMatches) {
-          const table = match[1];
-          const column = match[2];
-
-          if (!tableColumns.has(table)) {
-            tableColumns.set(table, new Set());
+        for (const [, table, column] of whereMatches) {
+          if (table && column) {
+            const columns = tableColumns.get(table) ?? new Set<string>();
+            columns.add(column);
+            tableColumns.set(table, columns);
           }
-          tableColumns.get(table)!.add(column);
         }
 
         // Extract JOIN conditions
         const joinMatches = normalizedQuery.matchAll(/JOIN\s+(\w+).*?ON.*?(\w+)\s*=/gi);
-        for (const match of joinMatches) {
-          const table = match[1];
-          const column = match[2];
-
-          if (!tableColumns.has(table)) {
-            tableColumns.set(table, new Set());
+        for (const [, table, column] of joinMatches) {
+          if (table && column) {
+            const columns = tableColumns.get(table) ?? new Set<string>();
+            columns.add(column);
+            tableColumns.set(table, columns);
           }
-          tableColumns.get(table)!.add(column);
         }
       }
     });

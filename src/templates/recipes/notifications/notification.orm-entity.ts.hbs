@@ -1,0 +1,62 @@
+import { Check, Column, Entity, Index, PrimaryColumn } from 'typeorm';
+import type { NotificationChannelName } from './notification-channel.port';
+
+export type NotificationStatus = 'pending' | 'sent' | 'failed';
+
+/**
+ * One message to one recipient: an outbox row written in the business transaction and kept as
+ * the receipt of what was sent, when, and the provider's id for it (EFFECT).
+ */
+@Entity({ name: 'notifications' })
+@Index('ux_notifications_operation', ['channel', 'recipient', 'operationKey'], { unique: true })
+@Index('ix_notifications_due', ['status', 'nextAttemptAt'])
+@Check('ck_notifications_channel', `"channel" IN ('email', 'sms', 'push')`)
+@Check('ck_notifications_status', `"status" IN ('pending', 'sent', 'failed')`)
+export class NotificationOrmEntity {
+  @PrimaryColumn({ type: 'uuid' })
+  id!: string;
+
+  @Column({ type: 'varchar', length: 16 })
+  channel!: NotificationChannelName;
+
+  /** An e-mail address, a phone number in E.164, or a device token. */
+  @Column({ type: 'varchar', length: 320 })
+  recipient!: string;
+
+  @Column({ type: 'varchar', length: 100 })
+  template!: string;
+
+  /** The business operation that caused the message; the same operation sends it once. */
+  @Column({ name: 'operation_key', type: 'varchar', length: 200 })
+  operationKey!: string;
+
+  @Column({ type: 'varchar', length: 300 })
+  subject!: string;
+
+  @Column({ name: 'body_text', type: 'text' })
+  bodyText!: string;
+
+  @Column({ name: 'body_html', type: 'text', nullable: true })
+  bodyHtml!: string | null;
+
+  @Column({ type: 'varchar', length: 16 })
+  status!: NotificationStatus;
+
+  @Column({ type: 'integer' })
+  attempts!: number;
+
+  @Column({ name: 'next_attempt_at', type: 'timestamptz' })
+  nextAttemptAt!: Date;
+
+  @Column({ name: 'last_error', type: 'text', nullable: true })
+  lastError!: string | null;
+
+  @Column({ name: 'provider_message_id', type: 'varchar', length: 255, nullable: true })
+  providerMessageId!: string | null;
+
+  @Column({ name: 'sent_at', type: 'timestamptz', nullable: true })
+  sentAt!: Date | null;
+
+  @Column({ name: 'created_at', type: 'timestamptz' })
+  createdAt!: Date;
+}

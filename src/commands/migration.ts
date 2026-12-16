@@ -4,39 +4,8 @@ import { migrationsDir } from '../layout/layout';
 import chalk from 'chalk';
 import { ensureDir, writeGeneratedFile } from '../utils/file.utils';
 import { renderTemplateSync } from '../generation/render';
-
-export interface MigrationOptions {
-  name: string;
-  orm?: 'typeorm' | 'prisma';
-  path?: string;
-  dryRun?: boolean;
-}
-
-export interface GenerateMigrationOptions {
-  module: string;
-  orm?: 'typeorm' | 'prisma';
-  path?: string;
-  dryRun?: boolean;
-}
-
-interface ColumnDefinition {
-  name: string;
-  type: string;
-  nullable: boolean;
-  primary: boolean;
-  unique: boolean;
-  default?: string;
-  references?: {
-    table: string;
-    column: string;
-  };
-}
-
-interface TableDefinition {
-  name: string;
-  columns: ColumnDefinition[];
-  indexes: Array<{ columns: string[]; unique: boolean }>;
-}
+import { ensureDddScripts, runScript } from '../generation/project-scripts';
+import { toKebabCase, toPascalCase } from '../utils/naming.utils';
 
 export function resolveMigrationOutputPath(
   basePath: string,
@@ -76,477 +45,82 @@ function findWorkspaceRoot(startPath: string): string {
   }
 }
 
+export interface MigrationOptions {
+  name: string;
+  /** Directory for the file, relative to the project; defaults to the layout's migrations folder. */
+  path?: string;
+  dryRun?: boolean;
+}
+
+/** An empty migration to write by hand, named like the ones the generators write. */
 export async function createMigration(basePath: string, options: MigrationOptions): Promise<void> {
-  const orm = options.orm || 'typeorm';
   const timestamp = Date.now();
-  const migrationName = options.name.replace(/[^a-zA-Z0-9]/g, '_');
-
-  console.log(chalk.bold.blue(`\n📦 Creating ${orm} migration: ${migrationName}\n`));
-
-  if (orm === 'typeorm') {
-    await createTypeOrmMigration(basePath, migrationName, timestamp, options.path, options.dryRun);
-  } else {
-    await createPrismaMigration(basePath, migrationName, timestamp, options.path, options.dryRun);
-  }
-}
-
-async function createTypeOrmMigration(
-  basePath: string,
-  name: string,
-  timestamp: number,
-  customPath?: string,
-  dryRun = false,
-): Promise<void> {
+  const name = toKebabCase(options.name);
   const migrationsPath = resolveMigrationOutputPath(
     basePath,
-    customPath,
+    options.path,
     path.relative(path.resolve(basePath), migrationsDir(basePath)),
   );
-  if (!dryRun) await ensureDir(migrationsPath);
-
+  if (!options.dryRun) await ensureDir(migrationsPath);
   const className = `${toPascalCase(name)}${timestamp}`;
   const fileName = `${timestamp}-${name}.ts`;
-
-  const content = renderTemplateSync('migrations/migration.ts.hbs', { className });
-
-  await writeGeneratedFile(path.join(migrationsPath, fileName), content, dryRun);
-  console.log(chalk.green(`✓ ${dryRun ? 'Would create' : 'Created'} migration: ${fileName}`));
-  console.log(chalk.gray(`  Path: ${migrationsPath}`));
-}
-
-async function createPrismaMigration(
-  basePath: string,
-  name: string,
-  timestamp: number,
-  customPath?: string,
-  dryRun = false,
-): Promise<void> {
-  const migrationsPath = resolveMigrationOutputPath(basePath, customPath, 'prisma/migrations');
-  const migrationDir = path.join(migrationsPath, `${timestamp}_${name}`);
-
-  if (!dryRun) await ensureDir(migrationDir);
-
-  const content = renderTemplateSync('migrations/migration.sql.hbs', {
-    name,
-    generatedAt: new Date(timestamp).toISOString(),
-  });
-
-  await writeGeneratedFile(path.join(migrationDir, 'migration.sql'), content, dryRun);
-  console.log(
-    chalk.green(`✓ ${dryRun ? 'Would create' : 'Created'} Prisma migration: ${timestamp}_${name}`),
-  );
-  console.log(chalk.gray(`  Path: ${migrationDir}`));
-}
-
-export async function generateMigrationFromEntity(
-  basePath: string,
-  options: GenerateMigrationOptions,
-): Promise<void> {
-  const orm = options.orm || 'typeorm';
-  const modulePath = path.join(basePath, 'src/modules', options.module);
-
-  if (!fs.existsSync(modulePath)) {
-    console.log(chalk.red(`❌ Module "${options.module}" not found.`));
-    return;
-  }
-
-  console.log(chalk.bold.blue(`\n📦 Generating migration from ${options.module} entities...\n`));
-
-  // Find entity files
-  const entityFiles = findEntityFiles(modulePath);
-
-  if (entityFiles.length === 0) {
-    console.log(chalk.yellow('⚠️  No entity files found in module.'));
-    return;
-  }
-
-  // Parse entities
-  const tables: TableDefinition[] = [];
-
-  for (const file of entityFiles) {
-    const table = parseEntityFile(file);
-    if (table) {
-      tables.push(table);
-    }
-  }
-
-  if (tables.length === 0) {
-    console.log(chalk.yellow('⚠️  No valid entities found.'));
-    return;
-  }
-
-  // Generate migration
-  const timestamp = Date.now();
-  const migrationName = `create_${options.module}_tables`;
-
-  if (orm === 'typeorm') {
-    await generateTypeOrmMigration(
-      basePath,
-      tables,
-      migrationName,
-      timestamp,
-      options.path,
-      options.dryRun,
-    );
-  } else {
-    await generatePrismaMigration(
-      basePath,
-      tables,
-      migrationName,
-      timestamp,
-      options.path,
-      options.dryRun,
-    );
-  }
-}
-
-function findEntityFiles(modulePath: string): string[] {
-  const files: string[] = [];
-
-  function scan(dir: string) {
-    if (!fs.existsSync(dir)) return;
-
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        scan(fullPath);
-      } else if (entry.name.endsWith('.entity.ts')) {
-        files.push(fullPath);
-      }
-    }
-  }
-
-  scan(modulePath);
-  return files;
-}
-
-function parseEntityFile(filePath: string): TableDefinition | null {
-  const content = fs.readFileSync(filePath, 'utf-8');
-
-  // Extract table name
-  const tableMatch = content.match(/@Entity\(\s*['"]?([^'")\s]+)?['"]?\s*\)/);
-  const className = content.match(/export\s+class\s+(\w+)/);
-
-  if (!className?.[1]) return null;
-
-  const tableName = tableMatch?.[1] || toSnakeCase(className[1].replace(/Entity$/, ''));
-
-  const columns: ColumnDefinition[] = [];
-  const indexes: Array<{ columns: string[]; unique: boolean }> = [];
-
-  // Parse columns
-  const columnRegex =
-    /@(?:PrimaryGeneratedColumn|PrimaryColumn|Column|CreateDateColumn|UpdateDateColumn|DeleteDateColumn)\s*\(([^)]*)\)\s*(\w+)(?:\?)?:\s*(\w+)/g;
-
-  let match;
-  while ((match = columnRegex.exec(content)) !== null) {
-    const decorator = match[0] || '';
-    const options = match[1] || '';
-    const propName = match[2];
-    const propType = match[3];
-    if (!propName || !propType) continue;
-
-    const column: ColumnDefinition = {
-      name: toSnakeCase(propName),
-      type: mapTypeToSql(propType, options),
-      nullable: options.includes('nullable: true') || decorator.includes('?:'),
-      primary: decorator.includes('Primary'),
-      unique: options.includes('unique: true'),
-    };
-
-    if (options.includes('default:')) {
-      const defaultMatch = options.match(/default:\s*['"]?([^'",}]+)['"]?/);
-      if (defaultMatch) {
-        column.default = defaultMatch[1];
-      }
-    }
-
-    columns.push(column);
-  }
-
-  // Parse relations for foreign keys
-  const relationRegex =
-    /@(?:ManyToOne|OneToOne)\s*\([^)]*\)\s*(?:@JoinColumn\(\s*\{[^}]*name:\s*['"](\w+)['"][^}]*\}\s*\))?\s*(\w+)/g;
-
-  while ((match = relationRegex.exec(content)) !== null) {
-    const relatedEntity = match[2];
-    if (!relatedEntity) continue;
-    const fkColumn = match[1] || `${toSnakeCase(relatedEntity)}_id`;
-
-    // Add foreign key column if not already present
-    if (!columns.find((c) => c.name === fkColumn)) {
-      columns.push({
-        name: fkColumn,
-        type: 'uuid',
-        nullable: true,
-        primary: false,
-        unique: false,
-        references: {
-          table: toSnakeCase(relatedEntity),
-          column: 'id',
-        },
-      });
-    }
-  }
-
-  // Parse indexes
-  const indexMatch = content.match(/@Index\(\s*\[([^\]]+)\]/g);
-  if (indexMatch) {
-    for (const idx of indexMatch) {
-      const cols = idx.match(/['"](\w+)['"]/g);
-      if (cols) {
-        indexes.push({
-          columns: cols.map((c) => c.replace(/['"]/g, '')),
-          unique: idx.includes('unique: true'),
-        });
-      }
-    }
-  }
-
-  // Add default columns if missing
-  if (!columns.find((c) => c.name === 'id')) {
-    columns.unshift({
-      name: 'id',
-      type: 'uuid',
-      nullable: false,
-      primary: true,
-      unique: true,
-      default: 'uuid_generate_v4()',
-    });
-  }
-
-  if (!columns.find((c) => c.name === 'created_at')) {
-    columns.push({
-      name: 'created_at',
-      type: 'timestamp',
-      nullable: false,
-      primary: false,
-      unique: false,
-      default: 'CURRENT_TIMESTAMP',
-    });
-  }
-
-  if (!columns.find((c) => c.name === 'updated_at')) {
-    columns.push({
-      name: 'updated_at',
-      type: 'timestamp',
-      nullable: false,
-      primary: false,
-      unique: false,
-      default: 'CURRENT_TIMESTAMP',
-    });
-  }
-
-  return { name: tableName, columns, indexes };
-}
-
-function mapTypeToSql(tsType: string, options: string): string {
-  const typeMap: Record<string, string> = {
-    string: 'varchar(255)',
-    number: 'integer',
-    boolean: 'boolean',
-    Date: 'timestamp',
-    bigint: 'bigint',
-    float: 'float',
-    decimal: 'decimal(10,2)',
-  };
-
-  // Check for explicit type in decorator options
-  const explicitType = options.match(/type:\s*['"](\w+)['"]/);
-  if (explicitType?.[1]) {
-    return explicitType[1];
-  }
-
-  // Check for length
-  const length = options.match(/length:\s*(\d+)/);
-  if (length && tsType === 'string') {
-    return `varchar(${length[1]})`;
-  }
-
-  return typeMap[tsType] || 'varchar(255)';
-}
-
-async function generateTypeOrmMigration(
-  basePath: string,
-  tables: TableDefinition[],
-  name: string,
-  timestamp: number,
-  customPath?: string,
-  dryRun = false,
-): Promise<void> {
-  const migrationsPath = resolveMigrationOutputPath(
-    basePath,
-    customPath,
-    path.relative(path.resolve(basePath), migrationsDir(basePath)),
-  );
-  if (!dryRun) await ensureDir(migrationsPath);
-
-  const className = `${toPascalCase(name)}${timestamp}`;
-  const fileName = `${timestamp}-${name}.ts`;
-
-  let upStatements = '';
-  let downStatements = '';
-
-  for (const table of tables) {
-    // Generate CREATE TABLE
-    const columnDefs = table.columns.map((col) => {
-      let def = `{ name: "${col.name}", type: "${col.type}"`;
-
-      if (col.primary) {
-        def += ', isPrimary: true';
-        if (col.type === 'uuid') {
-          def += ', generationStrategy: "uuid", default: "uuid_generate_v4()"';
-        }
-      }
-
-      if (!col.nullable && !col.primary) {
-        def += ', isNullable: false';
-      } else if (col.nullable) {
-        def += ', isNullable: true';
-      }
-
-      if (col.unique && !col.primary) {
-        def += ', isUnique: true';
-      }
-
-      if (col.default && !col.primary) {
-        def += `, default: "${col.default}"`;
-      }
-
-      def += ' }';
-      return def;
-    });
-
-    upStatements += renderTemplateSync('migrations/schema/create-table.fragment.hbs', {
-      name: table.name,
-      columnDefsLines: columnDefs.join(',\n          '),
-    });
-
-    // Generate indexes
-    for (const index of table.indexes) {
-      const indexName = `IDX_${table.name}_${index.columns.join('_')}`;
-      upStatements += renderTemplateSync('migrations/schema/create-index.fragment.hbs', {
-        name: table.name,
-        indexName,
-        columnsLines: index.columns.map((c) => `"${c}"`).join(', '),
-        uniqueText: index.unique ? 'isUnique: true,' : '',
-      });
-    }
-
-    // Generate foreign keys
-    for (const col of table.columns.filter((c) => c.references)) {
-      const fkName = `FK_${table.name}_${col.name}`;
-      upStatements += renderTemplateSync('migrations/schema/create-foreign-key.fragment.hbs', {
-        name: table.name,
-        fkName,
-        name2: col.name,
-        column: col.references!.column,
-        table: col.references!.table,
-      });
-    }
-
-    // Generate DROP TABLE for down
-    downStatements = `await queryRunner.dropTable("${table.name}", true);\n    ` + downStatements;
-  }
-
-  const content = renderTemplateSync('migrations/schema/schema.migration.ts.hbs', {
+  const content = renderTemplateSync('migrations/migration.ts.hbs', {
     className,
-    upStatements,
-    downStatements,
+    description: `${name.replace(/-/g, ' ').replace(/^./, (first) => first.toUpperCase())}.`,
   });
-
-  await writeGeneratedFile(path.join(migrationsPath, fileName), content, dryRun);
-  console.log(chalk.green(`✓ ${dryRun ? 'Would generate' : 'Generated'} migration: ${fileName}`));
-
-  for (const table of tables) {
-    console.log(chalk.gray(`  • Table: ${table.name} (${table.columns.length} columns)`));
-  }
-}
-
-async function generatePrismaMigration(
-  basePath: string,
-  tables: TableDefinition[],
-  name: string,
-  timestamp: number,
-  customPath?: string,
-  dryRun = false,
-): Promise<void> {
-  const migrationsPath = resolveMigrationOutputPath(basePath, customPath, 'prisma/migrations');
-  const migrationDir = path.join(migrationsPath, `${timestamp}_${name}`);
-
-  if (!dryRun) await ensureDir(migrationDir);
-
-  let upSql = `-- Migration: ${name}\n-- Generated at: ${new Date(timestamp).toISOString()}\n\n`;
-  let downSql = `-- Rollback migration: ${name}\n\n`;
-
-  for (const table of tables) {
-    // Generate CREATE TABLE
-    const columnDefs = table.columns.map((col) => {
-      let def = `  "${col.name}" ${col.type.toUpperCase()}`;
-
-      if (col.primary) {
-        def += ' PRIMARY KEY';
-        if (col.default) {
-          def += ` DEFAULT ${col.default}`;
-        }
-      } else {
-        if (!col.nullable) {
-          def += ' NOT NULL';
-        }
-        if (col.unique) {
-          def += ' UNIQUE';
-        }
-        if (col.default) {
-          def += ` DEFAULT ${col.default}`;
-        }
-      }
-
-      return def;
-    });
-
-    upSql += `CREATE TABLE "${table.name}" (\n${columnDefs.join(',\n')}\n);\n\n`;
-
-    // Generate indexes
-    for (const index of table.indexes) {
-      const indexName = `${table.name}_${index.columns.join('_')}_idx`;
-      upSql += `CREATE ${index.unique ? 'UNIQUE ' : ''}INDEX "${indexName}" ON "${table.name}"(${index.columns.map((c) => `"${c}"`).join(', ')});\n`;
-    }
-
-    // Generate foreign keys
-    for (const col of table.columns.filter((c) => c.references)) {
-      const fkName = `${table.name}_${col.name}_fkey`;
-      upSql += `ALTER TABLE "${table.name}" ADD CONSTRAINT "${fkName}" FOREIGN KEY ("${col.name}") REFERENCES "${col.references!.table}"("${col.references!.column}") ON DELETE SET NULL;\n`;
-    }
-
-    upSql += '\n';
-
-    // Generate DROP for down
-    downSql += `DROP TABLE IF EXISTS "${table.name}" CASCADE;\n`;
-  }
-
-  await writeGeneratedFile(path.join(migrationDir, 'migration.sql'), upSql, dryRun);
+  await writeGeneratedFile(path.join(migrationsPath, fileName), content, options.dryRun);
   console.log(
-    chalk.green(
-      `✓ ${dryRun ? 'Would generate' : 'Generated'} Prisma migration: ${timestamp}_${name}`,
-    ),
+    chalk.green(`✓ ${options.dryRun ? 'Would create' : 'Created'} migration ${fileName}`),
   );
+  console.log(chalk.gray(`  in ${migrationsPath}`));
+}
 
-  for (const table of tables) {
-    console.log(chalk.gray(`  • Table: ${table.name} (${table.columns.length} columns)`));
+function migrationsFolder(basePath: string): string {
+  return path.relative(path.resolve(basePath), migrationsDir(basePath)) || 'src/migrations';
+}
+
+// TypeORM exits 1 when there is nothing to generate; that is an answer, not a failure.
+const NO_CHANGES = 'No changes in database schema were found';
+
+/**
+ * Writes a migration with TypeORM's own generator: it compares the ORM entities with the
+ * database the data source points at, so that database must be up and migrated.
+ */
+export async function generateMigration(basePath: string, name: string): Promise<void> {
+  const packageManager = await ensureDddScripts(basePath, ['migration:generate']);
+  const target = `${migrationsFolder(basePath)}/${toKebabCase(name)}`;
+  const { status, output } = runScript(basePath, packageManager, 'migration:generate', [target]);
+  if (output.includes(NO_CHANGES)) {
+    console.log(chalk.green('Nothing to generate: the database already matches the ORM entities.'));
+    return;
   }
+  if (status !== 0)
+    throw new Error('migration:generate failed: it needs the database running and migrated.');
 }
 
-function toPascalCase(str: string): string {
-  return str
-    .split(/[-_\s]+/)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-    .join('');
+export interface MigrationDiffOptions {
+  /** Exit non-zero when the entities and the database differ, without printing the SQL (CI). */
+  check?: boolean;
 }
 
-function toSnakeCase(str: string): string {
-  return str
-    .replace(/([A-Z])/g, '_$1')
-    .toLowerCase()
-    .replace(/^_/, '');
+/** Shows the SQL that would bring the database in line with the ORM entities. */
+export async function diffMigration(
+  basePath: string,
+  options: MigrationDiffOptions = {},
+): Promise<void> {
+  const script = options.check ? 'migration:check' : 'migration:generate';
+  const packageManager = await ensureDddScripts(basePath, [script]);
+  const args = options.check ? [] : [`${migrationsFolder(basePath)}/pending`, '--dryrun'];
+  const { status, output } = runScript(basePath, packageManager, script, args);
+  if (output.includes(NO_CHANGES) || (options.check && status === 0)) {
+    console.log(chalk.green('The database matches the ORM entities.'));
+    return;
+  }
+  if (status !== 0) {
+    throw new Error(
+      options.check
+        ? 'The ORM entities and the database differ: generate a migration for the change.'
+        : 'migration:generate failed: it needs the database running and migrated.',
+    );
+  }
 }
