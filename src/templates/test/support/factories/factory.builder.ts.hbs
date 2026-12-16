@@ -1,0 +1,205 @@
+import { faker } from '@faker-js/faker';
+
+/**
+ * Advanced factory builder with sequences and states
+ */
+export class AdvancedFactoryBuilder<T> {
+  private defaults: () => T;
+  private traits: Map<string, Partial<T>> = new Map();
+  private sequences: Map<keyof T, Generator<any>> = new Map();
+  private afterCreateHooks: Array<(entity: T) => T | Promise<T>> = [];
+  private afterBuildHooks: Array<(entity: T) => T> = [];
+  private currentTraits: string[] = [];
+  private overrides: Partial<T> = {};
+
+  constructor(defaults: () => T) {
+    this.defaults = defaults;
+  }
+
+  /**
+   * Define a named trait (state)
+   */
+  trait(name: string, attributes: Partial<T>): this {
+    this.traits.set(name, attributes);
+    return this;
+  }
+
+  /**
+   * Define a sequence for a field
+   */
+  sequence<K extends keyof T>(field: K, generator: () => Generator<T[K]>): this {
+    this.sequences.set(field, generator());
+    return this;
+  }
+
+  /**
+   * Add after-build hook (synchronous)
+   */
+  afterBuild(callback: (entity: T) => T): this {
+    this.afterBuildHooks.push(callback);
+    return this;
+  }
+
+  /**
+   * Add after-create hook (can be async)
+   */
+  afterCreate(callback: (entity: T) => T | Promise<T>): this {
+    this.afterCreateHooks.push(callback);
+    return this;
+  }
+
+  /**
+   * Use a trait
+   */
+  use(...traitNames: string[]): AdvancedFactoryBuilder<T> {
+    const builder = this.clone();
+    builder.currentTraits = [...this.currentTraits, ...traitNames];
+    return builder;
+  }
+
+  /**
+   * Override specific attributes
+   */
+  with(attrs: Partial<T>): AdvancedFactoryBuilder<T> {
+    const builder = this.clone();
+    builder.overrides = { ...this.overrides, ...attrs };
+    return builder;
+  }
+
+  /**
+   * Build an entity (synchronous, no hooks)
+   */
+  build(): T {
+    let entity = this.defaults();
+
+    // Apply sequences
+    for (const [field, generator] of this.sequences) {
+      (entity as any)[field] = generator.next().value;
+    }
+
+    // Apply traits
+    for (const traitName of this.currentTraits) {
+      const trait = this.traits.get(traitName);
+      if (trait) {
+        entity = { ...entity, ...trait };
+      }
+    }
+
+    // Apply overrides
+    entity = { ...entity, ...this.overrides };
+
+    // Run after-build hooks
+    for (const hook of this.afterBuildHooks) {
+      entity = hook(entity);
+    }
+
+    return entity;
+  }
+
+  /**
+   * Build multiple entities
+   */
+  buildMany(count: number): T[] {
+    return Array.from({ length: count }, () => this.build());
+  }
+
+  /**
+   * Create an entity (runs after-create hooks)
+   */
+  async create(): Promise<T> {
+    let entity = this.build();
+
+    for (const hook of this.afterCreateHooks) {
+      entity = await hook(entity);
+    }
+
+    return entity;
+  }
+
+  /**
+   * Create multiple entities
+   */
+  async createMany(count: number): Promise<T[]> {
+    const entities: T[] = [];
+    for (let i = 0; i < count; i++) {
+      entities.push(await this.create());
+    }
+    return entities;
+  }
+
+  /**
+   * Clone the builder
+   */
+  private clone(): AdvancedFactoryBuilder<T> {
+    const builder = new AdvancedFactoryBuilder(this.defaults);
+    builder.traits = new Map(this.traits);
+    builder.sequences = new Map(this.sequences);
+    builder.afterCreateHooks = [...this.afterCreateHooks];
+    builder.afterBuildHooks = [...this.afterBuildHooks];
+    builder.currentTraits = [...this.currentTraits];
+    builder.overrides = { ...this.overrides };
+    return builder;
+  }
+}
+
+/**
+ * Create an advanced factory
+ */
+export function factory<T>(defaults: () => T): AdvancedFactoryBuilder<T> {
+  return new AdvancedFactoryBuilder(defaults);
+}
+
+/**
+ * Sequence generator helpers
+ */
+export const sequences = {
+  /**
+   * Auto-incrementing number
+   */
+  *autoIncrement(start: number = 1): Generator<number> {
+    let current = start;
+    while (true) {
+      yield current++;
+    }
+  },
+
+  /**
+   * Unique email with counter
+   */
+  *uniqueEmail(domain: string = 'test.com'): Generator<string> {
+    let counter = 1;
+    while (true) {
+      yield `user${counter++}@${domain}`;
+    }
+  },
+
+  /**
+   * Unique username
+   */
+  *uniqueUsername(prefix: string = 'user'): Generator<string> {
+    let counter = 1;
+    while (true) {
+      yield `${prefix}${counter++}`;
+    }
+  },
+
+  /**
+   * Cycle through values
+   */
+  *cycle<T>(values: T[]): Generator<T> {
+    let index = 0;
+    while (true) {
+      yield values[index % values.length];
+      index++;
+    }
+  },
+
+  /**
+   * Random from array
+   */
+  *randomFrom<T>(values: T[]): Generator<T> {
+    while (true) {
+      yield faker.helpers.arrayElement(values);
+    }
+  },
+};

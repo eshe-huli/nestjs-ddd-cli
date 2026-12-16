@@ -1,0 +1,169 @@
+/**
+ * Business Rules Engine
+ * Centralized business rule validation
+ */
+
+export interface BusinessRule<TContext = any> {
+  name: string;
+  description?: string;
+  priority?: number;
+  condition: (context: TContext) => boolean;
+  action: (context: TContext) => void | Promise<void>;
+  onFailure?: (context: TContext) => void;
+}
+
+export interface RuleResult {
+  rule: string;
+  passed: boolean;
+  message?: string;
+}
+
+/**
+ * Business Rules Engine
+ */
+export class BusinessRulesEngine<TContext = any> {
+  private rules: BusinessRule<TContext>[] = [];
+
+  /**
+   * Add a rule
+   */
+  addRule(rule: BusinessRule<TContext>): this {
+    this.rules.push(rule);
+    this.sortRules();
+    return this;
+  }
+
+  /**
+   * Remove a rule
+   */
+  removeRule(name: string): this {
+    this.rules = this.rules.filter(r => r.name !== name);
+    return this;
+  }
+
+  /**
+   * Evaluate all rules
+   */
+  async evaluate(context: TContext): Promise<RuleResult[]> {
+    const results: RuleResult[] = [];
+
+    for (const rule of this.rules) {
+      try {
+        const passed = rule.condition(context);
+
+        if (passed) {
+          await rule.action(context);
+        } else if (rule.onFailure) {
+          rule.onFailure(context);
+        }
+
+        results.push({
+          rule: rule.name,
+          passed,
+        });
+      } catch (error) {
+        results.push({
+          rule: rule.name,
+          passed: false,
+          message: (error as Error).message,
+        });
+      }
+    }
+
+    return results;
+  }
+
+  /**
+   * Evaluate and throw on first failure
+   */
+  async evaluateStrict(context: TContext): Promise<void> {
+    for (const rule of this.rules) {
+      if (!rule.condition(context)) {
+        throw new BusinessRuleViolationError(rule.name, rule.description);
+      }
+      await rule.action(context);
+    }
+  }
+
+  /**
+   * Check if all rules pass without executing actions
+   */
+  check(context: TContext): boolean {
+    return this.rules.every(rule => rule.condition(context));
+  }
+
+  /**
+   * Get failing rules
+   */
+  getFailingRules(context: TContext): BusinessRule<TContext>[] {
+    return this.rules.filter(rule => !rule.condition(context));
+  }
+
+  private sortRules(): void {
+    this.rules.sort((a, b) => (b.priority || 0) - (a.priority || 0));
+  }
+}
+
+/**
+ * Business rule violation error
+ */
+export class BusinessRuleViolationError extends Error {
+  constructor(
+    public readonly ruleName: string,
+    public readonly ruleDescription?: string,
+  ) {
+    super(`Business rule '${ruleName}' violated${ruleDescription ? `: ${ruleDescription}` : ''}`);
+    this.name = 'BusinessRuleViolationError';
+  }
+}
+
+/**
+ * Rule builder
+ */
+export class RuleBuilder<TContext = any> {
+  private rule: Partial<BusinessRule<TContext>> = {};
+
+  named(name: string): this {
+    this.rule.name = name;
+    return this;
+  }
+
+  describedAs(description: string): this {
+    this.rule.description = description;
+    return this;
+  }
+
+  withPriority(priority: number): this {
+    this.rule.priority = priority;
+    return this;
+  }
+
+  when(condition: (context: TContext) => boolean): this {
+    this.rule.condition = condition;
+    return this;
+  }
+
+  then(action: (context: TContext) => void | Promise<void>): this {
+    this.rule.action = action;
+    return this;
+  }
+
+  otherwise(handler: (context: TContext) => void): this {
+    this.rule.onFailure = handler;
+    return this;
+  }
+
+  build(): BusinessRule<TContext> {
+    if (!this.rule.name || !this.rule.condition || !this.rule.action) {
+      throw new Error('Business rule is incomplete');
+    }
+    return this.rule as BusinessRule<TContext>;
+  }
+}
+
+/**
+ * Create rule builder
+ */
+export function rule<TContext = any>(): RuleBuilder<TContext> {
+  return new RuleBuilder<TContext>();
+}

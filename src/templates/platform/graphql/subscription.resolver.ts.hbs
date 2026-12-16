@@ -1,0 +1,38 @@
+import { Resolver, Subscription, Args, Context } from '@nestjs/graphql';
+import { UseGuards } from '@nestjs/common';
+import { PubSubService } from './pubsub.service';
+import { {{pascalName}}SubscriptionEvents } from './subscription-events';
+
+// Uncomment and import your GraphQL types
+// import { {{pascalName}} } from '../types/{{kebabName}}.type';
+
+/**
+ * GraphQL subscription resolver for {{pascalName}}
+ */
+@Resolver()
+export class {{pascalName}}SubscriptionResolver {
+  constructor(private readonly pubSubService: PubSubService) {}
+
+{{eventsLines}}
+
+  /**
+   * Subscribe to all {{pascalName}} events
+   */
+  @Subscription(() => Object, {
+    name: '{{camelName}}Events',
+    description: 'Subscribe to all {{pascalName}} events',
+    resolve: (payload) => {
+      // Return the payload with event type
+      const eventType = Object.keys(payload)[0];
+      return {
+        type: eventType,
+        ...payload[eventType],
+      };
+    },
+  })
+  {{camelName}}Events(): AsyncIterator<any> {
+    return this.pubSubService.asyncIterator(
+      Object.values({{pascalName}}SubscriptionEvents),
+    );
+  }
+}

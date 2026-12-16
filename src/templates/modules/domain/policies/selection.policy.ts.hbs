@@ -1,0 +1,13 @@
+import type { {{v.name}} } from "{{vocabulary.importPath}}";
+
+/**
+ * Which {{label}} handles an operation: a domain rule (PORT), written from
+ * what the operation knows, such as country, currency, method or amount.
+ * Store the result on the operation; an uncertain outcome is reconciled with
+ * that same provider, never chosen again (EFFECT).
+ */
+export class {{policy.className}} {
+  choose(): {{v.name}} {
+    throw new Error("{{policy.className}}.choose is not written");
+  }
+}

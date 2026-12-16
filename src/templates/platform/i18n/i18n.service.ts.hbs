@@ -1,0 +1,192 @@
+import { Injectable, Inject, Logger, OnModuleInit } from '@nestjs/common';
+import { TranslationLoader } from './translation.loader';
+
+export interface TranslateOptions {
+  locale?: string;
+  defaultValue?: string;
+  args?: Record<string, any>;
+  count?: number;
+}
+
+@Injectable()
+export class I18nService implements OnModuleInit {
+  private readonly logger = new Logger(I18nService.name);
+  private currentLocale: string;
+  private translations: Map<string, Record<string, any>> = new Map();
+
+  constructor(
+    @Inject('I18N_OPTIONS') private readonly options: any,
+    private readonly loader: TranslationLoader,
+  ) {
+    this.currentLocale = options.defaultLocale;
+  }
+
+  async onModuleInit() {
+    await this.loadTranslations();
+  }
+
+  private async loadTranslations(): Promise<void> {
+    for (const locale of this.options.supportedLocales) {
+      try {
+        const translations = await this.loader.load(locale);
+        this.translations.set(locale, translations);
+        this.logger.log(`Loaded translations for locale: ${locale}`);
+      } catch (error) {
+        this.logger.warn(`Failed to load translations for locale: ${locale}`);
+      }
+    }
+  }
+
+  /**
+   * Translate a key
+   */
+  t(key: string, options?: TranslateOptions): string {
+    const locale = options?.locale || this.currentLocale;
+    const translations = this.translations.get(locale);
+
+    if (!translations) {
+      return this.fallback(key, options);
+    }
+
+    let value = this.getNestedValue(translations, key);
+
+    if (value === undefined) {
+      return this.fallback(key, options);
+    }
+
+    // Handle pluralization
+    if (typeof value === 'object' && options?.count !== undefined) {
+      value = this.pluralize(value, options.count);
+    }
+
+    // Handle interpolation
+    if (options?.args) {
+      value = this.interpolate(value, options.args);
+    }
+
+    return value;
+  }
+
+  /**
+   * Translate with context
+   */
+  translate(key: string, options?: TranslateOptions): string {
+    return this.t(key, options);
+  }
+
+  /**
+   * Check if translation exists
+   */
+  exists(key: string, locale?: string): boolean {
+    const translations = this.translations.get(locale || this.currentLocale);
+    return translations ? this.getNestedValue(translations, key) !== undefined : false;
+  }
+
+  /**
+   * Get all translations for a namespace
+   */
+  getNamespace(namespace: string, locale?: string): Record<string, any> {
+    const translations = this.translations.get(locale || this.currentLocale);
+    return translations ? this.getNestedValue(translations, namespace) || {} : {};
+  }
+
+  /**
+   * Set current locale
+   */
+  setLocale(locale: string): void {
+    if (this.options.supportedLocales.includes(locale)) {
+      this.currentLocale = locale;
+    } else {
+      this.logger.warn(`Unsupported locale: ${locale}`);
+    }
+  }
+
+  /**
+   * Get current locale
+   */
+  getLocale(): string {
+    return this.currentLocale;
+  }
+
+  /**
+   * Get supported locales
+   */
+  getSupportedLocales(): string[] {
+    return this.options.supportedLocales;
+  }
+
+  /**
+   * Format date
+   */
+  formatDate(date: Date, format?: Intl.DateTimeFormatOptions, locale?: string): string {
+    return new Intl.DateTimeFormat(locale || this.currentLocale, format).format(date);
+  }
+
+  /**
+   * Format number
+   */
+  formatNumber(value: number, options?: Intl.NumberFormatOptions, locale?: string): string {
+    return new Intl.NumberFormat(locale || this.currentLocale, options).format(value);
+  }
+
+  /**
+   * Format currency
+   */
+  formatCurrency(amount: number, currency: string, locale?: string): string {
+    return new Intl.NumberFormat(locale || this.currentLocale, {
+      style: 'currency',
+      currency,
+    }).format(amount);
+  }
+
+  /**
+   * Format relative time
+   */
+  formatRelativeTime(value: number, unit: Intl.RelativeTimeFormatUnit, locale?: string): string {
+    return new Intl.RelativeTimeFormat(locale || this.currentLocale, {
+      numeric: 'auto',
+    }).format(value, unit);
+  }
+
+  private fallback(key: string, options?: TranslateOptions): string {
+    // Try fallback locale
+    if (this.options.fallbackLocale && this.options.fallbackLocale !== this.currentLocale) {
+      const fallbackTranslations = this.translations.get(this.options.fallbackLocale);
+      if (fallbackTranslations) {
+        const value = this.getNestedValue(fallbackTranslations, key);
+        if (value !== undefined) {
+          return typeof value === 'string' ? value : key;
+        }
+      }
+    }
+
+    return options?.defaultValue || key;
+  }
+
+  private getNestedValue(obj: Record<string, any>, path: string): any {
+    return path.split('.').reduce((current, key) => {
+      return current && current[key] !== undefined ? current[key] : undefined;
+    }, obj);
+  }
+
+  private pluralize(value: Record<string, string>, count: number): string {
+    if (count === 0 && value.zero) return value.zero;
+    if (count === 1 && value.one) return value.one;
+    if (value.other) return value.other;
+    return Object.values(value)[0] || '';
+  }
+
+  private interpolate(text: string, args: Record<string, any>): string {
+    return text.replace(/\{\{(\w+)\}\}/g, (match, key) => {
+      return args[key] !== undefined ? String(args[key]) : match;
+    });
+  }
+
+  /**
+   * Reload translations
+   */
+  async reload(): Promise<void> {
+    this.translations.clear();
+    await this.loadTranslations();
+  }
+}

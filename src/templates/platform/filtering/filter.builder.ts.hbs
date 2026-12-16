@@ -1,0 +1,276 @@
+import {
+  FilterCondition,
+  FilterGroup,
+  FilterOperator,
+  FilterQuery,
+  PaginationOptions,
+  SearchOptions,
+  SortCondition,
+  SortDirection,
+} from './filter.types';
+
+/**
+ * Fluent filter builder for constructing queries
+ */
+export class FilterBuilder {
+  private query: FilterQuery = {
+    conditions: [],
+    sort: [],
+  };
+
+  private currentGroup: FilterGroup | null = null;
+
+  /**
+   * Add a filter condition
+   */
+  where(field: string, operator: FilterOperator, value: any): this {
+    const condition: FilterCondition = { field, operator, value };
+
+    if (this.currentGroup) {
+      this.currentGroup.conditions.push(condition);
+    } else {
+      this.query.conditions.push(condition);
+    }
+
+    return this;
+  }
+
+  /**
+   * Shorthand for equals
+   */
+  eq(field: string, value: any): this {
+    return this.where(field, 'eq', value);
+  }
+
+  /**
+   * Shorthand for not equals
+   */
+  ne(field: string, value: any): this {
+    return this.where(field, 'ne', value);
+  }
+
+  /**
+   * Shorthand for greater than
+   */
+  gt(field: string, value: any): this {
+    return this.where(field, 'gt', value);
+  }
+
+  /**
+   * Shorthand for greater than or equal
+   */
+  gte(field: string, value: any): this {
+    return this.where(field, 'gte', value);
+  }
+
+  /**
+   * Shorthand for less than
+   */
+  lt(field: string, value: any): this {
+    return this.where(field, 'lt', value);
+  }
+
+  /**
+   * Shorthand for less than or equal
+   */
+  lte(field: string, value: any): this {
+    return this.where(field, 'lte', value);
+  }
+
+  /**
+   * Filter by value in array
+   */
+  in(field: string, values: any[]): this {
+    return this.where(field, 'in', values);
+  }
+
+  /**
+   * Filter by value not in array
+   */
+  notIn(field: string, values: any[]): this {
+    return this.where(field, 'nin', values);
+  }
+
+  /**
+   * Filter by LIKE pattern
+   */
+  like(field: string, pattern: string): this {
+    return this.where(field, 'like', pattern);
+  }
+
+  /**
+   * Filter by case-insensitive LIKE pattern
+   */
+  ilike(field: string, pattern: string): this {
+    return this.where(field, 'ilike', pattern);
+  }
+
+  /**
+   * Filter by value between two values
+   */
+  between(field: string, from: any, to: any): this {
+    return this.where(field, 'between', [from, to]);
+  }
+
+  /**
+   * Filter by null
+   */
+  isNull(field: string): this {
+    return this.where(field, 'isNull', true);
+  }
+
+  /**
+   * Filter by not null
+   */
+  isNotNull(field: string): this {
+    return this.where(field, 'isNotNull', true);
+  }
+
+  /**
+   * Filter by contains substring
+   */
+  contains(field: string, value: string): this {
+    return this.where(field, 'contains', value);
+  }
+
+  /**
+   * Filter by starts with
+   */
+  startsWith(field: string, value: string): this {
+    return this.where(field, 'startsWith', value);
+  }
+
+  /**
+   * Filter by ends with
+   */
+  endsWith(field: string, value: string): this {
+    return this.where(field, 'endsWith', value);
+  }
+
+  /**
+   * Start an AND group
+   */
+  andWhere(builder: (fb: FilterBuilder) => FilterBuilder): this {
+    const group: FilterGroup = { type: 'and', conditions: [] };
+    const nestedBuilder = new FilterBuilder();
+    nestedBuilder.currentGroup = group;
+    builder(nestedBuilder);
+    this.query.conditions.push(group as any);
+    return this;
+  }
+
+  /**
+   * Start an OR group
+   */
+  orWhere(builder: (fb: FilterBuilder) => FilterBuilder): this {
+    const group: FilterGroup = { type: 'or', conditions: [] };
+    const nestedBuilder = new FilterBuilder();
+    nestedBuilder.currentGroup = group;
+    builder(nestedBuilder);
+    this.query.conditions.push(group as any);
+    return this;
+  }
+
+  /**
+   * Add sort condition
+   */
+  orderBy(field: string, direction: SortDirection = 'ASC', nulls?: 'first' | 'last'): this {
+    this.query.sort = this.query.sort || [];
+    this.query.sort.push({ field, direction, nulls });
+    return this;
+  }
+
+  /**
+   * Sort ascending
+   */
+  asc(field: string): this {
+    return this.orderBy(field, 'ASC');
+  }
+
+  /**
+   * Sort descending
+   */
+  desc(field: string): this {
+    return this.orderBy(field, 'DESC');
+  }
+
+  /**
+   * Set pagination
+   */
+  paginate(page: number, limit: number): this {
+    this.query.pagination = {
+      page,
+      limit,
+      offset: (page - 1) * limit,
+    };
+    return this;
+  }
+
+  /**
+   * Set offset-based pagination
+   */
+  skip(offset: number): this {
+    this.query.pagination = this.query.pagination || { page: 1, limit: 10 };
+    this.query.pagination.offset = offset;
+    return this;
+  }
+
+  /**
+   * Set limit
+   */
+  take(limit: number): this {
+    this.query.pagination = this.query.pagination || { page: 1, limit };
+    this.query.pagination.limit = limit;
+    return this;
+  }
+
+  /**
+   * Add full-text search
+   */
+  search(query: string, fields: string[], options?: Partial<SearchOptions>): this {
+    this.query.search = {
+      query,
+      fields,
+      mode: options?.mode || 'any',
+      fuzzy: options?.fuzzy || false,
+    };
+    return this;
+  }
+
+  /**
+   * Include relations
+   */
+  include(...relations: string[]): this {
+    this.query.include = [...(this.query.include || []), ...relations];
+    return this;
+  }
+
+  /**
+   * Select specific fields
+   */
+  select(...fields: string[]): this {
+    this.query.select = [...(this.query.select || []), ...fields];
+    return this;
+  }
+
+  /**
+   * Build the filter query
+   */
+  build(): FilterQuery {
+    return { ...this.query };
+  }
+
+  /**
+   * Create a new builder
+   */
+  static create(): FilterBuilder {
+    return new FilterBuilder();
+  }
+}
+
+/**
+ * Helper function to create filter builder
+ */
+export function filter(): FilterBuilder {
+  return FilterBuilder.create();
+}

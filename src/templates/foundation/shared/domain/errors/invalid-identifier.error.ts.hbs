@@ -1,0 +1,9 @@
+import { RuleViolationError } from "@shared/domain/errors/domain.error";
+
+export class InvalidIdentifierError extends RuleViolationError {
+  override readonly code = "identifier.invalid";
+
+  constructor() {
+    super("The identifier is not a valid UUID");
+  }
+}

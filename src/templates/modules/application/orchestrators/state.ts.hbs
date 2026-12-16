@@ -1,0 +1,10 @@
+/** Where one {{label}} run stands (TYPE). Add a value per step that can wait or fail. */
+export const {{a.state.className}} = {
+  Started: "started",
+  Completed: "completed",
+  Failed: "failed",
+  /** The outcome of a step is unknown; reconcile before going on (EFFECT). */
+  Unknown: "unknown",
+} as const;
+
+export type {{a.state.className}} = (typeof {{a.state.className}})[keyof typeof {{a.state.className}}];

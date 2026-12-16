@@ -1,0 +1,132 @@
+import { DataSource, Repository, ObjectLiteral } from "typeorm";
+
+/**
+ * Database Fixture Manager
+ *
+ * Handles test database setup, seeding, and cleanup
+ */
+export class FixtureManager {
+  private loadedFixtures: Map<string, any[]> = new Map();
+
+  constructor(private dataSource: DataSource) {}
+
+  /**
+   * Load fixtures from a fixture class
+   */
+  async load<T extends ObjectLiteral>(
+    repository: Repository<T>,
+    data: Partial<T>[]
+  ): Promise<T[]> {
+    const entities = data.map((item) => repository.create(item));
+    const saved = await repository.save(entities);
+
+    const key = repository.metadata.name;
+    this.loadedFixtures.set(key, [
+      ...(this.loadedFixtures.get(key) || []),
+      ...saved,
+    ]);
+
+    return saved;
+  }
+
+  /**
+   * Get loaded fixtures by entity name
+   */
+  get<T>(entityName: string): T[] {
+    return (this.loadedFixtures.get(entityName) || []) as T[];
+  }
+
+  /**
+   * Clear all data from specified tables
+   */
+  async clear(...entityNames: string[]): Promise<void> {
+    for (const name of entityNames) {
+      const repository = this.dataSource.getRepository(name);
+      await repository.clear();
+      this.loadedFixtures.delete(name);
+    }
+  }
+
+  /**
+   * Clear all loaded fixtures
+   */
+  async clearAll(): Promise<void> {
+    // Disable foreign key checks temporarily
+    await this.dataSource.query("SET CONSTRAINTS ALL DEFERRED");
+
+    for (const [name] of this.loadedFixtures) {
+      try {
+        const repository = this.dataSource.getRepository(name);
+        await repository.clear();
+      } catch (error) {
+        console.warn(`Failed to clear ${name}:`, error);
+      }
+    }
+
+    await this.dataSource.query("SET CONSTRAINTS ALL IMMEDIATE");
+    this.loadedFixtures.clear();
+  }
+
+  /**
+   * Reset database to clean state
+   */
+  async reset(): Promise<void> {
+    await this.clearAll();
+    await this.dataSource.synchronize(true);
+  }
+}
+
+/**
+ * Fixture definition interface
+ */
+export interface Fixture<T = any> {
+  name: string;
+  entity: new () => T;
+  data: () => Partial<T>[];
+  dependencies?: string[];
+}
+
+/**
+ * Fixture loader for managing fixture dependencies
+ */
+export class FixtureLoader {
+  private fixtures: Map<string, Fixture> = new Map();
+  private loaded: Set<string> = new Set();
+
+  register(fixture: Fixture): this {
+    this.fixtures.set(fixture.name, fixture);
+    return this;
+  }
+
+  async load(
+    name: string,
+    manager: FixtureManager,
+    dataSource: DataSource
+  ): Promise<any[]> {
+    if (this.loaded.has(name)) {
+      return manager.get(name);
+    }
+
+    const fixture = this.fixtures.get(name);
+    if (!fixture) {
+      throw new Error(`Fixture "${name}" not found`);
+    }
+
+    // Load dependencies first
+    if (fixture.dependencies) {
+      for (const dep of fixture.dependencies) {
+        await this.load(dep, manager, dataSource);
+      }
+    }
+
+    const repository = dataSource.getRepository(fixture.entity);
+    const result = await manager.load(repository, fixture.data());
+    this.loaded.add(name);
+
+    return result;
+  }
+
+  reset(): void {
+    this.loaded.clear();
+  }
+}

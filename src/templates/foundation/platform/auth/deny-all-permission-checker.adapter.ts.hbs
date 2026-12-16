@@ -1,0 +1,13 @@
+import { Injectable } from "@nestjs/common";
+import type { PermissionCheckerPort, PermissionDecision } from "@shared/application/ports/permission-checker.port";
+
+/**
+ * Refuses everything until a real checker is bound to PERMISSION_CHECKER,
+ * such as the PARC connector (ddd recipe platform-parc-authorization).
+ */
+@Injectable()
+export class DenyAllPermissionCheckerAdapter implements PermissionCheckerPort {
+  check(): Promise<PermissionDecision> {
+    return Promise.resolve({ allowed: false });
+  }
+}

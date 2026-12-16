@@ -53,6 +53,18 @@ export function toSnakeCase(str: string): string {
     .toLowerCase();
 }
 
+/**
+ * The name with its indefinite article: "an invoice", "a payment", "a user",
+ * "an hour". Decided by sound, so "u" names that start like "you" take "a".
+ */
+export function withArticle(name: string): string {
+  const lower = name.trim().toLowerCase();
+  const consonantSound = /^(?:uni|use|usu|uti|ura|uro|eu|ewe|one\b|once\b)/.test(lower);
+  const silentH = /^(?:hour|honest|honou?r|heir)/.test(lower);
+  const vowelSound = (/^[aeiou]/.test(lower) && !consonantSound) || silentH;
+  return `${vowelSound ? 'an' : 'a'} ${name}`;
+}
+
 export function toPlural(str: string): string {
   return pluralize(str);
 }

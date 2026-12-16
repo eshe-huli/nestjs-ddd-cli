@@ -1,0 +1,34 @@
+{{#if has.requestMoney}}
+import { MoneyValueObject } from "@shared/domain/value-objects/money.value-object";
+{{/if}}
+import type { Create{{e.pascal}}Fields } from "{{a.createCommand.importPath}}";
+{{#if updateEnabled}}
+import type { {{e.pascal}}Changes } from "{{a.aggregate.importPath}}";
+{{/if}}
+import { {{a.createRequest.className}} } from "{{a.createRequest.importPath}}";
+{{#if updateEnabled}}
+import { {{a.updateRequest.className}} } from "{{a.updateRequest.importPath}}";
+{{/if}}
+
+/** From validated requests to the fields a command carries (MODEL). */
+export class {{a.requestMapper.className}} {
+  static toCreateFields(request: {{a.createRequest.className}}): Create{{e.pascal}}Fields {
+    return {
+{{#each createFields}}
+      {{this.name}}: {{this.createValue}},
+{{/each}}
+    };
+  }
+{{#if updateEnabled}}
+
+  static toChanges(request: {{a.updateRequest.className}}): {{e.pascal}}Changes {
+    const changes: {{e.pascal}}Changes = {};
+{{#each updateFields}}
+    if (request.{{this.name}} !== undefined) {
+      changes.{{this.name}} = {{this.changeValue}};
+    }
+{{/each}}
+    return changes;
+  }
+{{/if}}
+}

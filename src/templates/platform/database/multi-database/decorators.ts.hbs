@@ -1,0 +1,19 @@
+import { Inject } from '@nestjs/common';
+
+export const CONNECTION_NAME = 'DATABASE_CONNECTION_NAME';
+
+/**
+ * Decorator to specify which database connection to use
+ */
+export function UseConnection(connectionName: string): ClassDecorator {
+  return (target) => {
+    Reflect.defineMetadata(CONNECTION_NAME, connectionName, target);
+  };
+}
+
+/**
+ * Decorator to inject a specific database connection
+ */
+export function InjectConnection(connectionName: string = 'default') {
+  return Inject(`DATABASE_CONNECTION_${connectionName.toUpperCase()}`);
+}

@@ -1,0 +1,46 @@
+{{#if has.money}}
+import { MoneyValueObject } from "@shared/domain/value-objects/money.value-object";
+import { toCurrencyCode } from "@shared/domain/vocabularies/currency-code.vocabulary";
+{{/if}}
+import { {{a.aggregate.className}} } from "{{a.aggregate.importPath}}";
+import { {{a.idVo.className}} } from "{{a.idVo.importPath}}";
+{{#each vocabularies}}
+import { to{{this.name}} } from "{{this.importPath}}";
+{{/each}}
+import { {{a.ormEntity.className}} } from "{{a.ormEntity.importPath}}";
+
+/** Between the aggregate and its row (MODEL). */
+export class {{a.persistenceMapper.className}} {
+  static toDomain(row: {{a.ormEntity.className}}): {{a.aggregate.className}} {
+    return {{a.aggregate.className}}.restore({{a.idVo.className}}.fromString(row.id), {
+{{#each fields}}
+      {{this.name}}: {{this.fromRow}},
+{{/each}}
+{{#if publicId}}
+      publicId: row.publicId,
+{{/if}}
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+{{#if softDelete}}
+      deletedAt: row.deletedAt,
+{{/if}}
+    });
+  }
+
+  static toRow({{e.camel}}: {{a.aggregate.className}}): {{a.ormEntity.className}} {
+    const row = new {{a.ormEntity.className}}();
+    row.id = {{e.camel}}.id.value;
+{{#each toRowStatements}}
+    {{this}}
+{{/each}}
+{{#if publicId}}
+    row.publicId = {{e.camel}}.publicId;
+{{/if}}
+    row.createdAt = {{e.camel}}.createdAt;
+    row.updatedAt = {{e.camel}}.updatedAt;
+{{#if softDelete}}
+    row.deletedAt = {{e.camel}}.deletedAt;
+{{/if}}
+    return row;
+  }
+}

@@ -1,0 +1,75 @@
+/**
+ * Feature Guard
+ * Protects routes based on feature flags
+ */
+
+import {
+  Injectable,
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { FeatureFlagService, FeatureContext } from './feature-flag.service';
+import { FEATURE_KEY, FEATURE_FALLBACK } from './feature.decorator';
+
+@Injectable()
+export class FeatureGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly featureService: FeatureFlagService,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const skipCheck = this.reflector.get<boolean>('skip_feature_check', context.getHandler());
+    if (skipCheck) {
+      return true;
+    }
+
+    const featureKey = this.reflector.get<string>(FEATURE_KEY, context.getHandler());
+    if (!featureKey) {
+      return true;
+    }
+
+    const request = context.switchToHttp().getRequest();
+    const featureContext = this.extractContext(request);
+
+    const isEnabled = this.featureService.isEnabled(featureKey, featureContext);
+
+    if (!isEnabled) {
+      const fallback = this.reflector.get<any>(FEATURE_FALLBACK, context.getHandler());
+      if (fallback !== undefined) {
+        // Store fallback in request for controller to use
+        request.featureFallback = fallback;
+        return true;
+      }
+
+      throw new ForbiddenException(`Feature '${featureKey}' is not available`);
+    }
+
+    // Check variant if specified
+    const requiredVariant = this.reflector.get<string>('feature_variant', context.getHandler());
+    if (requiredVariant) {
+      const variant = this.featureService.getVariant(featureKey, featureContext);
+      if (!variant || variant.name !== requiredVariant) {
+        throw new ForbiddenException(`Feature variant '${requiredVariant}' is not available`);
+      }
+      request.featureVariant = variant;
+    }
+
+    return true;
+  }
+
+  private extractContext(request: any): FeatureContext {
+    return {
+      userId: request.user?.id,
+      userGroups: request.user?.groups || request.user?.roles,
+      sessionId: request.sessionID || request.headers['x-session-id'],
+      attributes: {
+        ip: request.ip,
+        userAgent: request.headers['user-agent'],
+        ...request.user,
+      },
+    };
+  }
+}

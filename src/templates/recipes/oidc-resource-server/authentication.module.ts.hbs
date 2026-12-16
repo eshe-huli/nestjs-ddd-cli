@@ -1,0 +1,88 @@
+import { type MiddlewareConsumer, Module, type NestModule, RequestMethod } from "@nestjs/common";
+import { IsIn, IsNotEmpty, IsOptional, IsString, IsUrl, ValidateIf } from "class-validator";
+import { ENVIRONMENT_SOURCE, type EnvironmentSource, validateSettings } from "@platform/config/validate-settings";
+import { PROCESSING_MODES, type ProcessingMode } from "@shared/domain/vocabularies/processing-mode.vocabulary";
+import { OidcAuthenticationMiddleware } from "@platform/auth/oidc-authentication.middleware";
+import { OIDC_PRINCIPAL_MAPPING, type OidcPrincipalMapping } from "@platform/auth/oidc-principal.mapping";
+import { OidcResourceServerModule } from "@platform/auth/oidc-resource-server/oidc-resource-server.module";
+
+/** OIDC settings, validated at boot (EDGE). Lists are comma-separated. */
+export class OidcAuthenticationSettings {
+  @IsUrl({ require_tld: false })
+  OIDC_ISSUER!: string;
+
+  @IsUrl({ require_tld: false })
+  OIDC_JWKS_URI!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  OIDC_AUDIENCES!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  OIDC_AUTHORIZED_CLIENTS!: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  OIDC_TENANT_CLAIM?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  OIDC_MODE_CLAIM?: string;
+
+  /** The mode of every call when tokens carry none; required unless OIDC_MODE_CLAIM is set. */
+  @ValidateIf((settings: OidcAuthenticationSettings) => settings.OIDC_MODE_CLAIM === undefined)
+  @IsIn([...PROCESSING_MODES])
+  OIDC_PROCESSING_MODE?: ProcessingMode;
+}
+
+function settingsFrom(source: EnvironmentSource): OidcAuthenticationSettings {
+  return validateSettings(OidcAuthenticationSettings, source, "OIDC");
+}
+
+function list(value: string): string[] {
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
+/** Bearer-token authentication for every route; imported by the platform's AuthModule. */
+@Module({
+  imports: [
+    OidcResourceServerModule.registerAsync({
+      inject: [ENVIRONMENT_SOURCE],
+      useFactory: (source: EnvironmentSource) => {
+        const settings = settingsFrom(source);
+        return {
+          issuer: settings.OIDC_ISSUER,
+          jwksUri: settings.OIDC_JWKS_URI,
+          audiences: list(settings.OIDC_AUDIENCES),
+          authorizedClients: list(settings.OIDC_AUTHORIZED_CLIENTS),
+        };
+      },
+    }),
+  ],
+  providers: [
+    {
+      provide: OIDC_PRINCIPAL_MAPPING,
+      inject: [ENVIRONMENT_SOURCE],
+      useFactory: (source: EnvironmentSource): OidcPrincipalMapping => {
+        const settings = settingsFrom(source);
+        return {
+          tenantClaim: settings.OIDC_TENANT_CLAIM ?? null,
+          modeClaim: settings.OIDC_MODE_CLAIM ?? null,
+          deploymentMode: settings.OIDC_PROCESSING_MODE ?? null,
+        };
+      },
+    },
+    OidcAuthenticationMiddleware,
+  ],
+})
+export class OidcAuthenticationModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(OidcAuthenticationMiddleware).forRoutes({ path: "{*path}", method: RequestMethod.ALL });
+  }
+}

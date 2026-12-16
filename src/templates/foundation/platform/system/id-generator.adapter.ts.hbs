@@ -1,0 +1,41 @@
+import { Injectable } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import { v7 as uuidV7 } from "uuid";
+import type { IdGeneratorPort } from "@shared/application/ports/id-generator.port";
+
+interface BunRuntime {
+  randomUUIDv7(): string;
+}
+
+const bun = (globalThis as { Bun?: BunRuntime }).Bun;
+
+/** UUIDv7 from Bun's runtime on Bun and from the uuid package on Node. */
+const newTimeOrderedId: () => string = bun ? () => bun.randomUUIDv7() : () => uuidV7();
+
+/** The one place that chooses a UUID version for each kind of item (EDGE). */
+@Injectable()
+export class IdGeneratorAdapter implements IdGeneratorPort {
+  newAggregateId(): string {
+    return newTimeOrderedId();
+  }
+
+  newEntityId(): string {
+    return newTimeOrderedId();
+  }
+
+  newEventId(): string {
+    return newTimeOrderedId();
+  }
+
+  newOutboxId(): string {
+    return newTimeOrderedId();
+  }
+
+  newPublicId(): string {
+    return randomUUID();
+  }
+
+  newCorrelationId(): string {
+    return randomUUID();
+  }
+}

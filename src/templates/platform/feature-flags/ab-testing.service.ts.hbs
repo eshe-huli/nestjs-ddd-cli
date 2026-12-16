@@ -1,0 +1,221 @@
+/**
+ * A/B Testing Service
+ * Manage experiments and variant assignments
+ */
+
+import { Injectable, Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+
+export interface Experiment {
+  id: string;
+  name: string;
+  description?: string;
+  variants: ExperimentVariant[];
+  status: 'draft' | 'running' | 'paused' | 'completed';
+  targetPercentage: number;
+  startDate?: Date;
+  endDate?: Date;
+  metrics: string[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ExperimentVariant {
+  id: string;
+  name: string;
+  weight: number;
+  isControl: boolean;
+  payload?: any;
+}
+
+export interface ExperimentAssignment {
+  experimentId: string;
+  variantId: string;
+  userId: string;
+  assignedAt: Date;
+}
+
+export interface ExperimentResult {
+  experimentId: string;
+  variantId: string;
+  metric: string;
+  value: number;
+  sampleSize: number;
+  confidence?: number;
+}
+
+@Injectable()
+export class ABTestingService {
+  private readonly logger = new Logger(ABTestingService.name);
+  private readonly experiments = new Map<string, Experiment>();
+  private readonly assignments = new Map<string, ExperimentAssignment>();
+
+  constructor(private readonly eventEmitter: EventEmitter2) {}
+
+  /**
+   * Create an experiment
+   */
+  createExperiment(config: Omit<Experiment, 'createdAt' | 'updatedAt' | 'status'>): Experiment {
+    const experiment: Experiment = {
+      ...config,
+      status: 'draft',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    this.experiments.set(experiment.id, experiment);
+    this.eventEmitter.emit('experiment.created', experiment);
+
+    return experiment;
+  }
+
+  /**
+   * Start an experiment
+   */
+  startExperiment(id: string): Experiment {
+    const experiment = this.experiments.get(id);
+    if (!experiment) {
+      throw new Error(`Experiment '${id}' not found`);
+    }
+
+    experiment.status = 'running';
+    experiment.startDate = new Date();
+    experiment.updatedAt = new Date();
+
+    this.eventEmitter.emit('experiment.started', experiment);
+    return experiment;
+  }
+
+  /**
+   * Stop an experiment
+   */
+  stopExperiment(id: string): Experiment {
+    const experiment = this.experiments.get(id);
+    if (!experiment) {
+      throw new Error(`Experiment '${id}' not found`);
+    }
+
+    experiment.status = 'completed';
+    experiment.endDate = new Date();
+    experiment.updatedAt = new Date();
+
+    this.eventEmitter.emit('experiment.stopped', experiment);
+    return experiment;
+  }
+
+  /**
+   * Get variant for user
+   */
+  getVariant(experimentId: string, userId: string): ExperimentVariant | null {
+    const experiment = this.experiments.get(experimentId);
+    if (!experiment || experiment.status !== 'running') {
+      return null;
+    }
+
+    // Check existing assignment
+    const assignmentKey = `${experimentId}:${userId}`;
+    const existing = this.assignments.get(assignmentKey);
+    if (existing) {
+      return experiment.variants.find(v => v.id === existing.variantId) || null;
+    }
+
+    // Check if user is in target percentage
+    if (!this.isInTarget(experimentId, userId, experiment.targetPercentage)) {
+      return null;
+    }
+
+    // Assign variant
+    const variant = this.selectVariant(experimentId, userId, experiment.variants);
+
+    const assignment: ExperimentAssignment = {
+      experimentId,
+      variantId: variant.id,
+      userId,
+      assignedAt: new Date(),
+    };
+    this.assignments.set(assignmentKey, assignment);
+
+    this.eventEmitter.emit('experiment.assigned', {
+      experimentId,
+      variantId: variant.id,
+      userId,
+    });
+
+    return variant;
+  }
+
+  /**
+   * Track experiment event
+   */
+  trackEvent(experimentId: string, userId: string, metric: string, value: number = 1): void {
+    const assignmentKey = `${experimentId}:${userId}`;
+    const assignment = this.assignments.get(assignmentKey);
+
+    if (!assignment) {
+      this.logger.warn(`No assignment found for user ${userId} in experiment ${experimentId}`);
+      return;
+    }
+
+    this.eventEmitter.emit('experiment.event', {
+      experimentId,
+      variantId: assignment.variantId,
+      userId,
+      metric,
+      value,
+      timestamp: new Date(),
+    });
+  }
+
+  /**
+   * Get experiment results
+   */
+  getResults(experimentId: string): ExperimentResult[] {
+    // This would aggregate tracked events
+    // Implementation depends on your analytics storage
+    return [];
+  }
+
+  /**
+   * List all experiments
+   */
+  listExperiments(): Experiment[] {
+    return Array.from(this.experiments.values());
+  }
+
+  /**
+   * Get experiment by ID
+   */
+  getExperiment(id: string): Experiment | undefined {
+    return this.experiments.get(id);
+  }
+
+  private isInTarget(experimentId: string, userId: string, percentage: number): boolean {
+    const hash = this.hashString(`${experimentId}:target:${userId}`);
+    return (hash % 100) < percentage;
+  }
+
+  private selectVariant(experimentId: string, userId: string, variants: ExperimentVariant[]): ExperimentVariant {
+    const hash = this.hashString(`${experimentId}:variant:${userId}`);
+    const totalWeight = variants.reduce((sum, v) => sum + v.weight, 0);
+    let random = hash % totalWeight;
+
+    for (const variant of variants) {
+      random -= variant.weight;
+      if (random < 0) {
+        return variant;
+      }
+    }
+
+    return variants[variants.length - 1];
+  }
+
+  private hashString(str: string): number {
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) {
+      const char = str.charCodeAt(i);
+      hash = ((hash << 5) - hash) + char;
+      hash = hash & hash;
+    }
+    return Math.abs(hash);
+  }
+}

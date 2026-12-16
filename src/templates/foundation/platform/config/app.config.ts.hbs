@@ -1,0 +1,18 @@
+import { EnvironmentSchema, RuntimeEnvironment } from "@platform/config/env.schema";
+
+/** The validated configuration, the only way code reads a setting (EDGE). */
+export const APP_CONFIG = Symbol("APP_CONFIG");
+
+export interface AppConfig {
+  readonly environment: RuntimeEnvironment;
+  readonly http: { readonly port: number };
+  readonly database: { readonly url: string };
+}
+
+export function toAppConfig(environment: EnvironmentSchema): AppConfig {
+  return {
+    environment: environment.NODE_ENV,
+    http: { port: environment.PORT },
+    database: { url: environment.DATABASE_URL },
+  };
+}

@@ -1,0 +1,49 @@
+import { Module, Global, DynamicModule } from '@nestjs/common';
+import { APP_INTERCEPTOR, APP_GUARD } from '@nestjs/core';
+import { VersionInterceptor } from './version.interceptor';
+import { DeprecationHandler } from './deprecation.handler';
+import { VersionRegistry } from './version.registry';
+import { DtoMigrator } from './dto-migrator';
+
+export interface VersioningModuleOptions {
+  strategy: 'uri' | 'header' | 'query';
+  defaultVersion: string;
+  supportedVersions: string[];
+  deprecatedVersions?: string[];
+  sunsetVersions?: { version: string; sunsetDate: Date }[];
+}
+
+@Global()
+@Module({})
+export class VersioningModule {
+  static forRoot(options: VersioningModuleOptions): DynamicModule {
+    return {
+      module: VersioningModule,
+      providers: [
+        {
+          provide: 'VERSIONING_OPTIONS',
+          useValue: options,
+        },
+        VersionRegistry,
+        DtoMigrator,
+        DeprecationHandler,
+        {
+          provide: APP_INTERCEPTOR,
+          useClass: VersionInterceptor,
+        },
+      ],
+      exports: [VersionRegistry, DtoMigrator, DeprecationHandler],
+    };
+  }
+}
+
+/**
+ * Default versioning configuration
+ */
+export const DEFAULT_VERSIONING_OPTIONS: VersioningModuleOptions = {
+  strategy: '{{strategy}}',
+  defaultVersion: '{{version}}',
+  supportedVersions: ['1', '2'],
+  deprecatedVersions: [],
+  sunsetVersions: [],
+};

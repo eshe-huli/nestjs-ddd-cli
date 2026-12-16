@@ -1,0 +1,20 @@
+import type { {{v.name}} } from "{{vocabulary.importPath}}";
+
+/**
+ * What the {{module.label}} module needs from {{withArticle label}}, in its own words
+ * (PORT). Each provider implements it with an adapter in
+ * infrastructure/providers/<provider>/. {{policy.className}} chooses the
+ * provider; the choice is stored on the operation, and an uncertain outcome
+ * is reconciled with that same provider (EFFECT).
+ */
+export interface {{a.port.className}} {
+  /** The provider this adapter speaks to. */
+  readonly provider: {{v.name}};
+}
+
+export const {{resolverToken}} = Symbol("{{resolverToken}}");
+
+/** Finds the adapter of the provider the domain chose. */
+export interface {{resolverPort}} {
+  forProvider(provider: {{v.name}}): {{a.port.className}};
+}

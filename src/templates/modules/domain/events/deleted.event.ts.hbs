@@ -1,0 +1,14 @@
+import { DomainEvent } from "@shared/domain/events/domain-event.base";
+
+export interface {{e.pascal}}DeletedPayload {
+  readonly id: string;
+}
+
+/** {{withArticleCapital e.label}} was deleted. */
+export class {{a.deletedEvent.className}} extends DomainEvent<{{e.pascal}}DeletedPayload> {
+  override readonly name = "{{e.eventPrefix}}.deleted";
+
+  constructor(aggregateId: string, occurredAt: Date, payload: {{e.pascal}}DeletedPayload) {
+    super(aggregateId, occurredAt, payload);
+  }
+}

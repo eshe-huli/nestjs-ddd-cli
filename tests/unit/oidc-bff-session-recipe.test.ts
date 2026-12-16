@@ -6,7 +6,7 @@ import { applyOidcBffSessionRecipe } from '../../src/commands/recipes/oidc-bff-s
 
 describe('Confidential OIDC BFF session recipe', () => {
   let target: string;
-  const clientPath = 'src/shared/oidc-bff/oidc-bff.client.ts';
+  const clientPath = 'src/platform/oidc-bff/oidc-bff.client.ts';
   beforeEach(async () => {
     target = await fs.mkdtemp(path.join(__dirname, '.oidc-bff-'));
   });
@@ -113,7 +113,7 @@ describe('Confidential OIDC BFF session recipe', () => {
 
   it('strict-compiles the emitted production API and executes real signed OIDC and storage behavior', async () => {
     await applyOidcBffSessionRecipe(target);
-    const sourceDir = path.join(target, 'src/shared/oidc-bff');
+    const sourceDir = path.join(target, 'src/platform/oidc-bff');
     const compilerOptions: ts.CompilerOptions = {
       module: ts.ModuleKind.ESNext,
       moduleResolution: ts.ModuleResolutionKind.Bundler,

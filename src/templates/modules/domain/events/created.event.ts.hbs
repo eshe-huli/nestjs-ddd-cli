@@ -1,0 +1,11 @@
+import { DomainEvent } from "@shared/domain/events/domain-event.base";
+import type { {{e.pascal}}Snapshot } from "{{a.aggregate.importPath}}";
+
+/** {{withArticleCapital e.label}} was created. */
+export class {{a.createdEvent.className}} extends DomainEvent<{{e.pascal}}Snapshot> {
+  override readonly name = "{{e.eventPrefix}}.created";
+
+  constructor(aggregateId: string, occurredAt: Date, payload: {{e.pascal}}Snapshot) {
+    super(aggregateId, occurredAt, payload);
+  }
+}

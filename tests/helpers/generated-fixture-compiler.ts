@@ -1,182 +1,152 @@
 import * as fs from 'fs-extra';
 import * as path from 'path';
 import ts from 'typescript';
+import { pathAliases } from '../../src/layout/layout';
+import { loadConfigSync, resetConfigCache } from '../../src/utils/config.utils';
 
-export type FixtureOrm = 'typeorm' | 'prisma';
-
-function getGeneratedDependencyTypes(softDelete: boolean): string {
-  return `
-declare module "@nestjs/common" {
-  export function Injectable(): ClassDecorator;
-  export class NotFoundException extends Error {}
-}
-
-declare module "@nestjs/typeorm" {
-  export function InjectRepository(entity: unknown): ParameterDecorator;
-  export function getRepositoryToken(entity: unknown): string;
-}
-
-declare module "@nestjs/testing" {
-  export interface TestingModule {
-    get<T = any>(token: unknown): T;
-  }
-
-  export const Test: {
-    createTestingModule(metadata: unknown): {
-      compile(): Promise<TestingModule>;
-    };
-  };
-}
-
-declare module "@nestjs/cqrs" {
-  export interface IQueryHandler<TQuery, TResult> {
-    execute(query: TQuery): Promise<TResult> | TResult;
-  }
-  export function QueryHandler(query: Function): ClassDecorator;
-}
-
-declare module "@nestjs/swagger" {
-  export function ApiProperty(options?: unknown): PropertyDecorator;
-  export function ApiPropertyOptional(options?: unknown): PropertyDecorator;
-}
-
-declare module "class-transformer" {
-  export function Expose(): PropertyDecorator;
-  export function Type(factory: () => unknown): PropertyDecorator;
-}
-
-declare module "class-validator" {
-  export function IsOptional(): PropertyDecorator;
-  export function IsInt(): PropertyDecorator;
-  export function Min(value: number): PropertyDecorator;
-  export function Max(value: number): PropertyDecorator;
-  export function IsString(): PropertyDecorator;
-  export function IsIn(values: readonly unknown[]): PropertyDecorator;
-}
-
+/**
+ * The parts of the packages a generated service installs, but this repository
+ * does not, that generated code uses. Typed closely enough that the check
+ * proves the generated files agree with each other and with these APIs.
+ */
+const UNINSTALLED_PACKAGE_TYPES = `
 declare module "typeorm" {
-  export type FindOptionsOrder<T> = {
-    [P in keyof T]?: "ASC" | "DESC";
-  };
-
+  export interface FindOperator<T> { readonly value?: T }
+  export type FindOptionsWhere<T> = { [P in keyof T]?: T[P] | FindOperator<T[P]> };
+  export interface SelectQueryBuilder<T> {
+    where(condition: string, parameters?: Record<string, unknown>): SelectQueryBuilder<T>;
+    andWhere(condition: string, parameters?: Record<string, unknown>): SelectQueryBuilder<T>;
+    orderBy(sort: string, order?: "ASC" | "DESC"): SelectQueryBuilder<T>;
+    addOrderBy(sort: string, order?: "ASC" | "DESC"): SelectQueryBuilder<T>;
+    skip(count: number): SelectQueryBuilder<T>;
+    take(count: number): SelectQueryBuilder<T>;
+    getManyAndCount(): Promise<[T[], number]>;
+    getMany(): Promise<T[]>;
+  }
   export interface Repository<T> {
-    save(entity: Partial<T>): Promise<T>;
-    findOne(options: unknown): Promise<T | null>;
-    find(options?: unknown): Promise<T[]>;
-    findAndCount(options?: unknown): Promise<[T[], number]>;
-    update(id: string, entity: Partial<T>): Promise<{ affected?: number }>;
-    delete(id: string): Promise<{ affected?: number }>;
-    count(options?: unknown): Promise<number>;
+    findOneBy(where: FindOptionsWhere<T> | FindOptionsWhere<T>[]): Promise<T | null>;
+    findOne(options: {
+      where: FindOptionsWhere<T> | FindOptionsWhere<T>[];
+      lock?: { mode: "pessimistic_read" | "pessimistic_write" };
+    }): Promise<T | null>;
+    save(entity: T): Promise<T>;
+    insert(entity: T): Promise<unknown>;
+    delete(criteria: FindOptionsWhere<T>): Promise<unknown>;
+    createQueryBuilder(alias: string): SelectQueryBuilder<T>;
   }
-
-  export function Entity(name: string): ClassDecorator;
-  export function PrimaryGeneratedColumn(strategy?: string): PropertyDecorator;
-  export function Column(options?: unknown): PropertyDecorator;
-  export function CreateDateColumn(options?: unknown): PropertyDecorator;
-  export function UpdateDateColumn(options?: unknown): PropertyDecorator;
-  export function DeleteDateColumn(options?: unknown): PropertyDecorator;
+  export interface EntityManager {
+    getRepository<T>(target: new () => T): Repository<T>;
+  }
+  export class DataSource {
+    constructor(options: { type: "postgres"; url: string; entities: string[]; migrations: string[] });
+    readonly manager: EntityManager;
+    transaction<T>(run: (manager: EntityManager) => Promise<T>): Promise<T>;
+  }
+  export interface QueryRunner {
+    query(sql: string, parameters?: unknown[]): Promise<unknown>;
+  }
+  export interface MigrationInterface {
+    up(queryRunner: QueryRunner): Promise<void>;
+    down(queryRunner: QueryRunner): Promise<void>;
+  }
+  export function IsNull(): FindOperator<never>;
+  export function Entity(nameOrOptions?: string | { name: string }): ClassDecorator;
+  export function Column(options?: Record<string, unknown>): PropertyDecorator;
+  export function PrimaryColumn(options?: Record<string, unknown>): PropertyDecorator;
 }
-
-declare module "@prisma/client" {
-  export interface Invoice {
-    id: string;
-    amount: number;
-    reference: string;
-    is_active: boolean;
-    created_at: Date;
-    updated_at: Date;
-${softDelete ? '    deleted_at: Date | null;' : ''}
-  }
-
-  export namespace Prisma {
-    export type SortOrder = "asc" | "desc";
-
-    export interface InvoiceWhereInput {
-      id?: string;
-      amount?: number;
-      reference?: string;
-      is_active?: boolean;
-      created_at?: Date;
-      updated_at?: Date;
-${softDelete ? '      deleted_at?: Date | null;' : ''}
-    }
-
-    export interface InvoiceOrderByWithRelationInput {
-      id?: SortOrder;
-      amount?: SortOrder;
-      reference?: SortOrder;
-      is_active?: SortOrder;
-      created_at?: SortOrder;
-      updated_at?: SortOrder;
-${softDelete ? '      deleted_at?: SortOrder;' : ''}
-    }
+declare module "@nestjs/typeorm" {
+  import type { DynamicModule } from "@nestjs/common";
+  export class TypeOrmModule {
+    static forFeature(entities: readonly unknown[]): DynamicModule;
+    static forRootAsync(options: Record<string, unknown>): DynamicModule;
   }
 }
-
-declare module "@prisma/prisma.service" {
-  import type { Invoice } from "@prisma/client";
-
-  interface InvoiceDelegate {
-    create(options: unknown): Promise<Invoice>;
-    findFirst(options: unknown): Promise<Invoice | null>;
-    findMany(options?: unknown): Promise<Invoice[]>;
-    count(options?: unknown): Promise<number>;
-    update(options: unknown): Promise<Invoice>;
-    delete(options: unknown): Promise<Invoice>;
+declare module "class-validator" {
+  export interface ValidationError {
+    property: string;
+    constraints?: Record<string, string>;
+    children?: ValidationError[];
   }
-
-  export class PrismaService {
-    invoice: InvoiceDelegate;
+  export function validateSync(object: object, options?: Record<string, unknown>): ValidationError[];
+  type Rule = (...args: any[]) => PropertyDecorator;
+  export const IsArray: Rule, IsBoolean: Rule, IsDecimal: Rule, IsEmail: Rule, IsIn: Rule,
+    IsInt: Rule, IsISO8601: Rule, IsNotEmpty: Rule, IsNumber: Rule, IsObject: Rule,
+    IsOptional: Rule, IsString: Rule, IsUUID: Rule, Matches: Rule, Max: Rule, MaxLength: Rule,
+    Min: Rule, ValidateNested: Rule;
+  export function ValidateIf(condition: (object: any, value: unknown) => boolean): PropertyDecorator;
+}
+declare module "class-transformer" {
+  export function Type(type: () => unknown): PropertyDecorator;
+  export function plainToInstance<T>(cls: new () => T, plain: unknown, options?: Record<string, unknown>): T;
+}
+declare module "@nestjs/swagger" {
+  type Doc = (options?: Record<string, unknown>) => MethodDecorator & ClassDecorator & PropertyDecorator;
+  export const ApiProperty: Doc, ApiPropertyOptional: Doc, ApiOkResponse: Doc,
+    ApiCreatedResponse: Doc, ApiNoContentResponse: Doc;
+  export function ApiTags(...tags: string[]): ClassDecorator & MethodDecorator;
+}
+declare module "express" {
+  export interface Request {
+    readonly method: string;
+    readonly path: string;
+    readonly headers: Record<string, string | string[] | undefined>;
+    header(name: string): string | undefined;
   }
+  export interface Response {
+    statusCode: number;
+    setHeader(name: string, value: string): void;
+    status(code: number): Response;
+    json(body: unknown): void;
+  }
+  export type NextFunction = (error?: unknown) => void;
+}
+declare module "uuid" {
+  export function v7(): string;
 }
 `;
+
+async function sourceFiles(directory: string): Promise<string[]> {
+  const entries = await fs.readdir(directory, { withFileTypes: true });
+  const nested = await Promise.all(
+    entries.map(async (entry) => {
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) return sourceFiles(full);
+      return entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts') ? [full] : [];
+    }),
+  );
+  return nested.flat();
 }
 
-export async function compileGeneratedRepositoryFixture(
-  fixturePath: string,
-  orm: FixtureOrm,
-  softDelete: boolean,
-): Promise<string[]> {
-  const typesPath = path.join(fixturePath, 'generated-dependency-types.d.ts');
-  await fs.writeFile(typesPath, getGeneratedDependencyTypes(softDelete), 'utf-8');
-
-  const modulePath = path.join(fixturePath, 'src/modules/billing');
-  const rootNames = [
-    typesPath,
-    path.join(modulePath, 'application/domain/entities/invoice.entity.ts'),
-    path.join(modulePath, 'application/queries/get-all-invoices.query.ts'),
-    path.join(modulePath, 'infrastructure/mappers/invoice.mapper.ts'),
-    path.join(modulePath, 'infrastructure/repositories/invoice.repository.ts'),
-    path.join(modulePath, 'infrastructure/repositories/invoice.repository.spec.ts'),
-  ];
-
-  if (orm === 'typeorm') {
-    rootNames.push(path.join(modulePath, 'infrastructure/orm-entities/invoice.orm-entity.ts'));
-  }
-
-  const program = ts.createProgram({
-    rootNames,
-    options: {
-      baseUrl: path.join(fixturePath, 'src'),
-      esModuleInterop: true,
-      experimentalDecorators: true,
-      forceConsistentCasingInFileNames: true,
-      module: ts.ModuleKind.CommonJS,
-      moduleResolution: ts.ModuleResolutionKind.Node10,
-      noEmit: true,
-      paths: {
-        '@modules/*': ['modules/*'],
-      },
-      skipLibCheck: true,
-      strict: true,
-      strictPropertyInitialization: false,
-      target: ts.ScriptTarget.ES2020,
-      typeRoots: [path.resolve(__dirname, '../../node_modules/@types')],
-      types: ['jest'],
-    },
+/** Type-check a generated project's src/ with strict compiler options. */
+export async function compileGeneratedProject(projectPath: string): Promise<string[]> {
+  resetConfigCache();
+  const config = loadConfigSync(projectPath);
+  resetConfigCache();
+  const stubs = path.join(projectPath, 'uninstalled-packages.d.ts');
+  await fs.writeFile(stubs, UNINSTALLED_PACKAGE_TYPES);
+  const program = ts.createProgram([...(await sourceFiles(path.join(projectPath, 'src'))), stubs], {
+    baseUrl: projectPath,
+    paths: pathAliases(config),
+    module: ts.ModuleKind.CommonJS,
+    moduleResolution: ts.ModuleResolutionKind.Node10,
+    target: ts.ScriptTarget.ES2022,
+    lib: ['lib.es2022.d.ts'],
+    experimentalDecorators: true,
+    emitDecoratorMetadata: true,
+    esModuleInterop: true,
+    skipLibCheck: true,
+    strict: true,
+    noImplicitOverride: true,
+    noPropertyAccessFromIndexSignature: true,
+    noUncheckedIndexedAccess: true,
+    noUnusedLocals: true,
+    noEmit: true,
+    types: ['node'],
   });
-
-  return ts
-    .getPreEmitDiagnostics(program)
-    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, ts.sys.newLine));
+  return ts.getPreEmitDiagnostics(program).map((diagnostic) => {
+    const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n');
+    if (!diagnostic.file || diagnostic.start === undefined) return message;
+    const { line } = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start);
+    return `${path.relative(projectPath, diagnostic.file.fileName)}:${line + 1} ${message}`;
+  });
 }

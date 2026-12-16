@@ -1,0 +1,257 @@
+/**
+ * JWT Security Service
+ * OWASP A07:2021 - Identification and Authentication Failures prevention
+ */
+
+import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import * as crypto from 'crypto';
+
+export interface JwtHeader {
+  alg: string;
+  typ: string;
+  kid?: string;
+}
+
+export interface JwtPayload {
+  iss?: string;  // Issuer
+  sub?: string;  // Subject
+  aud?: string | string[];  // Audience
+  exp?: number;  // Expiration
+  nbf?: number;  // Not Before
+  iat?: number;  // Issued At
+  jti?: string;  // JWT ID (for revocation)
+  [key: string]: any;
+}
+
+export interface JwtValidationOptions {
+  issuer?: string;
+  audience?: string | string[];
+  algorithms?: string[];
+  clockTolerance?: number;
+  maxAge?: number;
+}
+
+// Secure algorithm whitelist - block 'none' and weak algorithms
+const ALLOWED_ALGORITHMS = ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512'];
+const WEAK_ALGORITHMS = ['none', 'HS1', 'RS1'];
+
+@Injectable()
+export class JwtSecurityService {
+  private readonly logger = new Logger(JwtSecurityService.name);
+  private readonly revokedTokens = new Set<string>();
+  private readonly usedJtis = new Map<string, number>(); // jti -> expiry timestamp
+
+  /**
+   * Validate JWT structure and claims
+   * Checks for common JWT attacks:
+   * - Algorithm confusion (none attack, weak algorithms)
+   * - Token replay (jti tracking)
+   * - Expired/not-yet-valid tokens
+   * - Issuer/audience mismatch
+   */
+  validateToken(token: string, options: JwtValidationOptions = {}): { header: JwtHeader; payload: JwtPayload } {
+    if (!token || typeof token !== 'string') {
+      throw new UnauthorizedException('Token is required');
+    }
+
+    // Split and decode
+    const parts = token.split('.');
+    if (parts.length !== 3) {
+      throw new UnauthorizedException('Invalid token format');
+    }
+
+    let header: JwtHeader;
+    let payload: JwtPayload;
+
+    try {
+      header = JSON.parse(this.base64UrlDecode(parts[0]));
+      payload = JSON.parse(this.base64UrlDecode(parts[1]));
+    } catch {
+      throw new UnauthorizedException('Invalid token encoding');
+    }
+
+    // Validate algorithm
+    this.validateAlgorithm(header.alg, options.algorithms);
+
+    // Validate claims
+    this.validateClaims(payload, options);
+
+    // Check if token is revoked
+    if (payload.jti && this.revokedTokens.has(payload.jti)) {
+      throw new UnauthorizedException('Token has been revoked');
+    }
+
+    // Check for replay (same jti used before expiry)
+    if (payload.jti) {
+      const existingExpiry = this.usedJtis.get(payload.jti);
+      if (existingExpiry && Date.now() < existingExpiry) {
+        // Potential replay - same jti, not expired
+        this.logger.warn(`Potential JWT replay detected: jti=${payload.jti}`);
+        // Note: In some cases, legitimate retries may reuse tokens
+        // Consider your use case before throwing here
+      }
+      if (payload.exp) {
+        this.usedJtis.set(payload.jti, payload.exp * 1000);
+      }
+    }
+
+    return { header, payload };
+  }
+
+  /**
+   * Validate algorithm is allowed
+   * Prevents algorithm confusion attacks
+   */
+  private validateAlgorithm(alg: string, allowedAlgorithms?: string[]): void {
+    // Check against weak algorithms
+    if (WEAK_ALGORITHMS.includes(alg.toLowerCase())) {
+      this.logger.error(`JWT with weak/dangerous algorithm detected: ${alg}`);
+      throw new UnauthorizedException('Invalid token algorithm');
+    }
+
+    // Check against allowed list
+    const allowed = allowedAlgorithms?.length ? allowedAlgorithms : ALLOWED_ALGORITHMS;
+    if (!allowed.includes(alg)) {
+      throw new UnauthorizedException('Token algorithm not allowed');
+    }
+  }
+
+  /**
+   * Validate JWT claims
+   */
+  private validateClaims(payload: JwtPayload, options: JwtValidationOptions): void {
+    const now = Math.floor(Date.now() / 1000);
+    const clockTolerance = options.clockTolerance || 30; // 30 seconds tolerance
+
+    // Check expiration
+    if (payload.exp !== undefined) {
+      if (now > payload.exp + clockTolerance) {
+        throw new UnauthorizedException('Token has expired');
+      }
+    } else {
+      // Tokens without expiration are risky
+      this.logger.warn('JWT without expiration claim');
+      if (options.maxAge) {
+        throw new UnauthorizedException('Token missing required exp claim');
+      }
+    }
+
+    // Check not before
+    if (payload.nbf !== undefined) {
+      if (now < payload.nbf - clockTolerance) {
+        throw new UnauthorizedException('Token not yet valid');
+      }
+    }
+
+    // Check issued at (with max age)
+    if (options.maxAge && payload.iat !== undefined) {
+      if (now - payload.iat > options.maxAge) {
+        throw new UnauthorizedException('Token exceeds maximum age');
+      }
+    }
+
+    // Check issuer
+    if (options.issuer && payload.iss !== options.issuer) {
+      throw new UnauthorizedException('Invalid token issuer');
+    }
+
+    // Check audience
+    if (options.audience) {
+      const expectedAudiences = Array.isArray(options.audience) ? options.audience : [options.audience];
+      const tokenAudiences = Array.isArray(payload.aud) ? payload.aud : payload.aud ? [payload.aud] : [];
+
+      const hasValidAudience = expectedAudiences.some(aud => tokenAudiences.includes(aud));
+      if (!hasValidAudience) {
+        throw new UnauthorizedException('Invalid token audience');
+      }
+    }
+  }
+
+  /**
+   * Revoke a token by jti
+   */
+  revokeToken(jti: string): void {
+    this.revokedTokens.add(jti);
+    this.logger.log(`Token revoked: jti=${jti}`);
+  }
+
+  /**
+   * Generate a secure, unique JWT ID
+   */
+  generateJti(): string {
+    return crypto.randomUUID();
+  }
+
+  /**
+   * Clean up expired jti tracking
+   * Call periodically to prevent memory bloat
+   */
+  cleanupExpiredJtis(): void {
+    const now = Date.now();
+    let cleaned = 0;
+
+    for (const [jti, expiry] of this.usedJtis.entries()) {
+      if (now > expiry) {
+        this.usedJtis.delete(jti);
+        this.revokedTokens.delete(jti);
+        cleaned++;
+      }
+    }
+
+    if (cleaned > 0) {
+      this.logger.debug(`Cleaned up ${cleaned} expired JWT IDs`);
+    }
+  }
+
+  /**
+   * Create secure token payload with required claims
+   */
+  createSecurePayload(options: {
+    subject: string;
+    issuer: string;
+    audience: string | string[];
+    expiresInSeconds?: number;
+    data?: Record<string, any>;
+  }): JwtPayload {
+    const now = Math.floor(Date.now() / 1000);
+    const expiresIn = options.expiresInSeconds || 900; // 15 minutes default
+
+    return {
+      sub: options.subject,
+      iss: options.issuer,
+      aud: options.audience,
+      iat: now,
+      nbf: now,
+      exp: now + expiresIn,
+      jti: this.generateJti(),
+      ...options.data,
+    };
+  }
+
+  private base64UrlDecode(str: string): string {
+    // Add padding if needed
+    let base64 = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (base64.length % 4) {
+      base64 += '=';
+    }
+    return Buffer.from(base64, 'base64').toString('utf-8');
+  }
+}
+
+/**
+ * Secure JWT configuration recommendations
+ */
+export const JwtSecurityRecommendations = {
+  // Use RS256 or ES256 in production (asymmetric)
+  RECOMMENDED_ALGORITHM: 'RS256',
+
+  // Short token lifetime (15 min for access, longer for refresh)
+  ACCESS_TOKEN_LIFETIME: 15 * 60,     // 15 minutes
+  REFRESH_TOKEN_LIFETIME: 7 * 24 * 60 * 60, // 7 days
+
+  // Always include these claims
+  REQUIRED_CLAIMS: ['iss', 'sub', 'aud', 'exp', 'iat', 'jti'],
+
+  // Key rotation recommendation
+  KEY_ROTATION_DAYS: 90,
+};

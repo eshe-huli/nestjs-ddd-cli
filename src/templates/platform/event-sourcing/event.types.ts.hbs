@@ -1,0 +1,142 @@
+/**
+ * Core Event Sourcing Types
+ */
+
+import { randomUUID } from 'node:crypto';
+
+export interface DomainEvent<T = any> {
+  eventId: string;
+  eventType: string;
+  aggregateId: string;
+  aggregateType: string;
+  version: number;
+  timestamp: Date;
+  payload: T;
+  metadata?: EventMetadata;
+}
+
+export interface EventMetadata {
+  correlationId?: string;
+  causationId?: string;
+  userId?: string;
+  tenantId?: string;
+  timestamp?: Date;
+  [key: string]: any;
+}
+
+export interface StoredEvent extends DomainEvent {
+  id: string;
+  createdAt: Date;
+  sequence: number;
+}
+
+export interface EventStream {
+  aggregateId: string;
+  aggregateType: string;
+  version: number;
+  events: StoredEvent[];
+}
+
+export interface Snapshot<T = any> {
+  aggregateId: string;
+  aggregateType: string;
+  version: number;
+  state: T;
+  timestamp: Date;
+}
+
+export interface EventEnvelope<T = any> {
+  event: DomainEvent<T>;
+  position: number;
+  timestamp: Date;
+}
+
+export type EventHandler<T = any> = (event: DomainEvent<T>) => Promise<void> | void;
+
+export type EventApplier<TState, TEvent> = (state: TState, event: TEvent) => TState;
+
+export interface EventStoreOptions {
+  batchSize?: number;
+  timeout?: number;
+}
+
+export interface AppendResult {
+  success: boolean;
+  nextVersion: number;
+  position: number;
+}
+
+export interface ReadOptions {
+  fromVersion?: number;
+  toVersion?: number;
+  limit?: number;
+}
+
+/**
+ * Event versioning for schema evolution
+ */
+export interface EventVersion {
+  version: number;
+  upcast: (oldEvent: any) => any;
+  downcast?: (newEvent: any) => any;
+}
+
+export interface VersionedEvent {
+  schemaVersion: number;
+  [key: string]: any;
+}
+
+/**
+ * Create a domain event
+ */
+export function createEvent<T>(
+  eventType: string,
+  aggregateId: string,
+  aggregateType: string,
+  payload: T,
+  metadata?: EventMetadata
+): DomainEvent<T> {
+  return {
+    eventId: generateEventId(),
+    eventType,
+    aggregateId,
+    aggregateType,
+    version: 0, // Will be set by aggregate
+    timestamp: new Date(),
+    payload,
+    metadata: {
+      timestamp: new Date(),
+      ...metadata,
+    },
+  };
+}
+
+function generateEventId(): string {
+  return randomUUID();
+}
+
+/**
+ * Event serialization helpers
+ */
+export function serializeEvent(event: DomainEvent): string {
+  return JSON.stringify({
+    ...event,
+    timestamp: event.timestamp.toISOString(),
+    metadata: event.metadata ? {
+      ...event.metadata,
+      timestamp: event.metadata.timestamp?.toISOString(),
+    } : undefined,
+  });
+}
+
+export function deserializeEvent(json: string): DomainEvent {
+  const parsed = JSON.parse(json);
+  return {
+    ...parsed,
+    timestamp: new Date(parsed.timestamp),
+    metadata: parsed.metadata ? {
+      ...parsed.metadata,
+      timestamp: parsed.metadata.timestamp ? new Date(parsed.metadata.timestamp) : undefined,
+    } : undefined,
+  };
+}

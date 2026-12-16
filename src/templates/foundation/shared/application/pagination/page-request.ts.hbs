@@ -1,0 +1,16 @@
+import { SortDirection } from "@shared/domain/vocabularies/sort-direction.vocabulary";
+
+export const DEFAULT_PAGE_SIZE = 20;
+export const MAX_PAGE_SIZE = 100;
+
+/** One page of a list, numbered from 1, ordered by a field the reader declares (DATA). */
+export interface PageRequest<TSortField extends string> {
+  readonly page: number;
+  readonly pageSize: number;
+  readonly sortBy: TSortField;
+  readonly sortDirection: SortDirection;
+}
+
+export function offsetOf(request: PageRequest<string>): number {
+  return (request.page - 1) * request.pageSize;
+}

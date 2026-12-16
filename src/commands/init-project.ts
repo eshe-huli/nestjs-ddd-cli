@@ -8,8 +8,12 @@ import {
   updatePackageGlobally,
 } from '../utils/dependency.utils';
 import { writeFile, generateFromTemplate, ensureDir } from '../utils/file.utils';
-import { createDefaultConfig } from '../utils/config.utils';
+import { createDefaultConfig, loadConfig } from '../utils/config.utils';
 import { toKebabCase } from '../utils/naming.utils';
+import { pathAliases } from '../layout/layout';
+import { FOUNDATION_DEPENDENCIES, generateFoundation } from '../generation/foundation';
+import { loadProject } from '../generation/project';
+import { renderTemplate } from '../generation/render';
 
 export interface InitProjectOptions {
   path?: string;
@@ -69,14 +73,13 @@ export async function initProject(projectName: string, options: InitProjectOptio
 
     // If withDdd option is enabled, install DDD-related dependencies
     if (options.withDdd) {
-      const dependencies = [
-        '@nestjs/cqrs',
-        '@nestjs/swagger',
-        'class-validator',
-        'class-transformer',
-      ];
       if (!options.skipInstall) {
-        await installDependencies(projectDir, dependencies, false, options.packageManager);
+        await installDependencies(
+          projectDir,
+          FOUNDATION_DEPENDENCIES,
+          false,
+          options.packageManager,
+        );
       }
 
       // Create DDD folder structure
@@ -84,7 +87,7 @@ export async function initProject(projectName: string, options: InitProjectOptio
 
       // Create directories
       await ensureDir(path.join(projectDir, 'src/modules'));
-      await ensureDir(path.join(projectDir, 'src/shared'));
+      await ensureDir(path.join(projectDir, 'src/connectors'));
       await ensureDir(path.join(projectDir, 'src/migrations'));
 
       // Create .dddrc.json config file
@@ -97,6 +100,17 @@ export async function initProject(projectName: string, options: InitProjectOptio
 
       // Create tsconfig paths for module aliases
       await updateTsConfig(projectDir);
+
+      // Kernel, platform and a main.ts that reads validated configuration
+      console.log(chalk.cyan('  Writing the shared kernel and platform...'));
+      const project = await loadProject({ path: projectDir });
+      await generateFoundation(project);
+      await writeFile(
+        path.join(projectDir, 'src/main.ts'),
+        await renderTemplate(project, 'project/main.ts.hbs', {
+          projectName: toKebabCase(projectName),
+        }),
+      );
 
       console.log(chalk.green('✅ DDD folder structure set up successfully!'));
     }
@@ -111,11 +125,12 @@ export async function initProject(projectName: string, options: InitProjectOptio
     if (options.withDdd) {
       console.log(chalk.blue(`\nTo generate DDD components, use:`));
       console.log(
-        chalk.blue(`  ddd scaffold User -m users --fields "name:string email:string:unique"`),
+        chalk.blue(`  ddd scaffold user -m users --fields "name:string email:string:unique"`),
       );
       console.log(chalk.blue(`  ddd generate module <module-name>`));
       console.log(chalk.blue(`  ddd generate entity <entity-name> -m <module-name>`));
       console.log(chalk.blue(`  ddd generate usecase <usecase-name> -m <module-name>`));
+      console.log(chalk.blue(`  ddd provider <provider> -m <module-name> --port <port>`));
     }
   } catch (error) {
     console.error(chalk.red('Error:'), (error as Error).message);
@@ -150,8 +165,7 @@ async function updateTsConfig(projectDir: string) {
     // Add path aliases
     tsconfig.compilerOptions = tsconfig.compilerOptions || {};
     tsconfig.compilerOptions.paths = {
-      '@modules/*': ['./src/modules/*'],
-      '@shared/*': ['./src/shared/*'],
+      ...pathAliases(await loadConfig(projectDir)),
       ...(tsconfig.compilerOptions.paths || {}),
     };
 

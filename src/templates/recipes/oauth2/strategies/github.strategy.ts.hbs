@@ -1,0 +1,39 @@
+import { Injectable } from "@nestjs/common";
+import { PassportStrategy } from "@nestjs/passport";
+import { Strategy, Profile } from "passport-github2";
+import { OAuthProfile } from "../oauth.types";
+
+@Injectable()
+export class GitHubStrategy extends PassportStrategy(Strategy, "github") {
+  constructor() {
+    super({
+      clientID: process.env.GITHUB_CLIENT_ID,
+      clientSecret: process.env.GITHUB_CLIENT_SECRET,
+      callbackURL: process.env.GITHUB_CALLBACK_URL || "/auth/github/callback",
+      scope: ["user:email"],
+    });
+  }
+
+  async validate(
+    accessToken: string,
+    refreshToken: string,
+    profile: Profile,
+    done: (err: any, user: any) => void
+  ): Promise<void> {
+    const { id, emails, displayName, photos, username } = profile;
+
+    const oauthProfile: OAuthProfile = {
+      provider: "github",
+      providerId: id,
+      email: emails?.[0]?.value || "",
+      emailVerified: true, // GitHub verifies emails
+      displayName: displayName || username,
+      avatarUrl: photos?.[0]?.value,
+      accessToken,
+      refreshToken,
+      raw: profile._json,
+    };
+
+    done(null, oauthProfile);
+  }
+}

@@ -1,0 +1,14 @@
+import { {{p.pascal}}RateLimitedError } from "@connectors/{{p.kebab}}/{{p.kebab}}.errors";
+
+/**
+ * Which failures are safe to send again (EFFECT): only those where {{p.label}}
+ * certainly did nothing. A timeout or a dropped connection may have moved
+ * money: that outcome is unknown and goes to reconciliation, never to a
+ * second attempt.
+ */
+export const {{p.pascal}}RetryPolicy = {
+  maxAttempts: 3,
+  isSafeToRetry(error: unknown): boolean {
+    return error instanceof {{p.pascal}}RateLimitedError;
+  },
+} as const;

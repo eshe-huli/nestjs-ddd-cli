@@ -1,0 +1,285 @@
+/**
+ * Consumer Test Helpers
+ * Helpers for consumer-driven contract testing
+ */
+
+import { ContractValidator, Contract, EndpointContract } from './contract.validator';
+
+export interface Interaction {
+  description: string;
+  request: {
+    method: string;
+    path: string;
+    headers?: Record<string, string>;
+    query?: Record<string, string>;
+    body?: any;
+  };
+  response: {
+    statusCode: number;
+    headers?: Record<string, string>;
+    body?: any;
+  };
+}
+
+export interface Pact {
+  consumer: string;
+  provider: string;
+  interactions: Interaction[];
+}
+
+/**
+ * Consumer Contract Builder
+ * Creates pact-style consumer contracts
+ */
+export class ConsumerContractBuilder {
+  private pact: Pact;
+  private currentInteraction: Partial<Interaction> | null = null;
+
+  constructor(consumer: string, provider: string) {
+    this.pact = {
+      consumer,
+      provider,
+      interactions: [],
+    };
+  }
+
+  /**
+   * Start new interaction
+   */
+  given(description: string): this {
+    if (this.currentInteraction) {
+      this.commitInteraction();
+    }
+    this.currentInteraction = { description };
+    return this;
+  }
+
+  /**
+   * Define request
+   */
+  uponReceiving(method: string, path: string): this {
+    if (!this.currentInteraction) {
+      throw new Error('Call given() first');
+    }
+    this.currentInteraction.request = { method, path };
+    return this;
+  }
+
+  /**
+   * Add request headers
+   */
+  withHeaders(headers: Record<string, string>): this {
+    if (!this.currentInteraction?.request) {
+      throw new Error('Call uponReceiving() first');
+    }
+    this.currentInteraction.request.headers = headers;
+    return this;
+  }
+
+  /**
+   * Add request query
+   */
+  withQuery(query: Record<string, string>): this {
+    if (!this.currentInteraction?.request) {
+      throw new Error('Call uponReceiving() first');
+    }
+    this.currentInteraction.request.query = query;
+    return this;
+  }
+
+  /**
+   * Add request body
+   */
+  withBody(body: any): this {
+    if (!this.currentInteraction?.request) {
+      throw new Error('Call uponReceiving() first');
+    }
+    this.currentInteraction.request.body = body;
+    return this;
+  }
+
+  /**
+   * Define expected response
+   */
+  willRespondWith(statusCode: number): this {
+    if (!this.currentInteraction) {
+      throw new Error('Call given() first');
+    }
+    this.currentInteraction.response = { statusCode };
+    return this;
+  }
+
+  /**
+   * Add response headers
+   */
+  withResponseHeaders(headers: Record<string, string>): this {
+    if (!this.currentInteraction?.response) {
+      throw new Error('Call willRespondWith() first');
+    }
+    this.currentInteraction.response.headers = headers;
+    return this;
+  }
+
+  /**
+   * Add response body
+   */
+  withResponseBody(body: any): this {
+    if (!this.currentInteraction?.response) {
+      throw new Error('Call willRespondWith() first');
+    }
+    this.currentInteraction.response.body = body;
+    return this;
+  }
+
+  /**
+   * Build the pact
+   */
+  build(): Pact {
+    if (this.currentInteraction) {
+      this.commitInteraction();
+    }
+    return this.pact;
+  }
+
+  private commitInteraction(): void {
+    if (
+      this.currentInteraction?.description &&
+      this.currentInteraction?.request &&
+      this.currentInteraction?.response
+    ) {
+      this.pact.interactions.push(this.currentInteraction as Interaction);
+    }
+    this.currentInteraction = null;
+  }
+}
+
+/**
+ * Consumer test runner
+ */
+export class ConsumerTestRunner {
+  private validator: ContractValidator;
+
+  constructor() {
+    this.validator = new ContractValidator();
+  }
+
+  /**
+   * Run consumer tests against a mock provider
+   */
+  async runTests(
+    pact: Pact,
+    mockProvider: (interaction: Interaction) => Promise<any>,
+  ): Promise<TestResult[]> {
+    const results: TestResult[] = [];
+
+    for (const interaction of pact.interactions) {
+      const result = await this.runInteraction(interaction, mockProvider);
+      results.push(result);
+    }
+
+    return results;
+  }
+
+  private async runInteraction(
+    interaction: Interaction,
+    mockProvider: (interaction: Interaction) => Promise<any>,
+  ): Promise<TestResult> {
+    try {
+      const response = await mockProvider(interaction);
+
+      // Validate response matches expected
+      const matches = this.matchResponse(interaction.response, response);
+
+      return {
+        description: interaction.description,
+        passed: matches.passed,
+        errors: matches.errors,
+      };
+    } catch (error) {
+      return {
+        description: interaction.description,
+        passed: false,
+        errors: [(error as Error).message],
+      };
+    }
+  }
+
+  private matchResponse(
+    expected: Interaction['response'],
+    actual: any,
+  ): { passed: boolean; errors: string[] } {
+    const errors: string[] = [];
+
+    if (actual.statusCode !== expected.statusCode) {
+      errors.push(
+        `Status code mismatch: expected ${expected.statusCode}, got ${actual.statusCode}`,
+      );
+    }
+
+    // Deep compare bodies if provided
+    if (expected.body) {
+      const bodyMatch = this.deepMatch(expected.body, actual.body);
+      if (!bodyMatch.matches) {
+        errors.push(`Body mismatch: ${bodyMatch.path}`);
+      }
+    }
+
+    return {
+      passed: errors.length === 0,
+      errors,
+    };
+  }
+
+  private deepMatch(
+    expected: any,
+    actual: any,
+    path: string = '',
+  ): { matches: boolean; path: string } {
+    if (typeof expected !== typeof actual) {
+      return { matches: false, path: path || 'root' };
+    }
+
+    if (expected === null || actual === null) {
+      return { matches: expected === actual, path };
+    }
+
+    if (typeof expected !== 'object') {
+      return { matches: expected === actual, path };
+    }
+
+    if (Array.isArray(expected)) {
+      if (!Array.isArray(actual) || expected.length !== actual.length) {
+        return { matches: false, path };
+      }
+      for (let i = 0; i < expected.length; i++) {
+        const result = this.deepMatch(expected[i], actual[i], `${path}[${i}]`);
+        if (!result.matches) return result;
+      }
+      return { matches: true, path };
+    }
+
+    for (const key of Object.keys(expected)) {
+      const result = this.deepMatch(
+        expected[key],
+        actual[key],
+        path ? `${path}.${key}` : key,
+      );
+      if (!result.matches) return result;
+    }
+
+    return { matches: true, path };
+  }
+}
+
+interface TestResult {
+  description: string;
+  passed: boolean;
+  errors: string[];
+}
+
+/**
+ * Create consumer contract builder
+ */
+export function consumerContract(consumer: string, provider: string): ConsumerContractBuilder {
+  return new ConsumerContractBuilder(consumer, provider);
+}

@@ -1,0 +1,63 @@
+import type { ProcessingMode } from "@shared/domain/vocabularies/processing-mode.vocabulary";
+
+/** Protocol errors of {{p.label}} only; each module's mapper turns them into its own domain errors. */
+export abstract class {{p.pascal}}Error extends Error {
+  abstract readonly code: string;
+}
+
+/** No credentials for this account in this mode. Never falls back to the other mode. */
+export class {{p.pascal}}CredentialsUnavailableError extends {{p.pascal}}Error {
+  readonly code = "{{p.snake}}.credentials_unavailable";
+
+  constructor(
+    readonly accountId: string,
+    readonly mode: ProcessingMode,
+  ) {
+    super(`No {{p.label}} credentials for this account in ${mode} mode`);
+  }
+}
+
+/** The request may or may not have reached {{p.label}}: reconcile, never send it again blind (EFFECT). */
+export class {{p.pascal}}OutcomeUnknownError extends {{p.pascal}}Error {
+  readonly code = "{{p.snake}}.outcome_unknown";
+
+  constructor() {
+    super("The {{p.label}} outcome is unknown");
+  }
+}
+
+/** {{p.label}} refused the request before doing anything; safe to send again later. */
+export class {{p.pascal}}RateLimitedError extends {{p.pascal}}Error {
+  readonly code = "{{p.snake}}.rate_limited";
+
+  constructor() {
+    super("{{p.label}} refused the request: rate limit");
+  }
+}
+
+/** {{p.label}} answered with an error status. */
+export class {{p.pascal}}RejectedError extends {{p.pascal}}Error {
+  readonly code = "{{p.snake}}.rejected";
+
+  constructor(readonly status: number) {
+    super(`{{p.label}} answered ${status}`);
+  }
+}
+
+/** What {{p.label}} sent does not have the expected shape. */
+export class {{p.pascal}}InvalidPayloadError extends {{p.pascal}}Error {
+  readonly code = "{{p.snake}}.invalid_payload";
+
+  constructor() {
+    super("{{p.label}} sent a payload that does not parse");
+  }
+}
+
+/** A part of the {{p.label}} protocol this connector does not implement yet; it fails closed. */
+export class {{p.pascal}}NotImplementedError extends {{p.pascal}}Error {
+  readonly code = "{{p.snake}}.not_implemented";
+
+  constructor(what: string) {
+    super(`{{p.label}} connector: ${what} is not implemented`);
+  }
+}

@@ -1,0 +1,7 @@
+export { {{p.pascal}}Client, type {{p.pascal}}Request } from "@connectors/{{p.kebab}}/{{p.kebab}}.client";
+export { {{p.pascal}}ConnectorModule } from "@connectors/{{p.kebab}}/{{p.kebab}}-connector.module";
+export * from "@connectors/{{p.kebab}}/{{p.kebab}}.errors";
+export type { {{p.pascal}}Payload } from "@connectors/{{p.kebab}}/{{p.kebab}}.payloads";
+export { {{p.pascal}}RetryPolicy } from "@connectors/{{p.kebab}}/{{p.kebab}}-retry.policy";
+export { {{p.pascal}}Status, {{p.camel}}StatusFromWire } from "@connectors/{{p.kebab}}/{{p.kebab}}-status.vocabulary";
+export { {{p.pascal}}WebhookVerifier } from "@connectors/{{p.kebab}}/{{p.kebab}}-webhook.verifier";

@@ -1,0 +1,43 @@
+import { Type } from "class-transformer";
+import { IsInt, IsUrl, Max, Min } from "class-validator";
+import type { ProcessingMode } from "@shared/domain/vocabularies/processing-mode.vocabulary";
+
+/**
+ * The {{p.label}} settings, validated at boot (EDGE). Credentials are not
+ * settings: {{p.kebab}}-credentials.resolver.ts returns them per account and mode.
+ */
+export class {{p.pascal}}Settings {
+  @IsUrl({ require_tld: false })
+  {{p.constant}}_LIVE_BASE_URL!: string;
+
+  @IsUrl({ require_tld: false })
+  {{p.constant}}_SANDBOX_BASE_URL!: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(100)
+  @Max(60000)
+  {{p.constant}}_TIMEOUT_MS = 10000;
+
+  /** From {{p.label}}'s contract; the service refuses to start without it. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  {{p.constant}}_MAX_REQUESTS_PER_SECOND!: number;
+}
+
+export const {{p.constant}}_CONFIG = Symbol("{{p.constant}}_CONFIG");
+
+export interface {{p.pascal}}Config {
+  readonly baseUrl: Readonly<Record<ProcessingMode, string>>;
+  readonly timeoutMs: number;
+  readonly maxRequestsPerSecond: number;
+}
+
+export function to{{p.pascal}}Config(settings: {{p.pascal}}Settings): {{p.pascal}}Config {
+  return {
+    baseUrl: { live: settings.{{p.constant}}_LIVE_BASE_URL, sandbox: settings.{{p.constant}}_SANDBOX_BASE_URL },
+    timeoutMs: settings.{{p.constant}}_TIMEOUT_MS,
+    maxRequestsPerSecond: settings.{{p.constant}}_MAX_REQUESTS_PER_SECOND,
+  };
+}

@@ -1,0 +1,9 @@
+import { RuleViolationError } from "@shared/domain/errors/domain.error";
+
+export class InvalidPercentageError extends RuleViolationError {
+  override readonly code = "percentage.invalid";
+
+  constructor(reason: string) {
+    super(reason);
+  }
+}

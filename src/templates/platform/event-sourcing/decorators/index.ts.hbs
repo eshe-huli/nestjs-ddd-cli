@@ -1,0 +1,69 @@
+/**
+ * Event Sourcing Decorators
+ */
+
+/**
+ * Mark a class as an Event Sourced Aggregate
+ */
+export function Aggregate(name: string): ClassDecorator {
+  return (target) => {
+    Reflect.defineMetadata('aggregate:name', name, target);
+  };
+}
+
+/**
+ * Mark a method as a command handler
+ */
+export function CommandHandler(commandType: string): MethodDecorator {
+  return (target, propertyKey, descriptor) => {
+    const handlers = Reflect.getMetadata('aggregate:commands', target.constructor) || new Map();
+    handlers.set(commandType, propertyKey);
+    Reflect.defineMetadata('aggregate:commands', handlers, target.constructor);
+    return descriptor;
+  };
+}
+
+/**
+ * Mark a method as an event applier
+ */
+export function ApplyEvent(eventType: string): MethodDecorator {
+  return (target, propertyKey, descriptor) => {
+    const appliers = Reflect.getMetadata('aggregate:appliers', target.constructor) || new Map();
+    appliers.set(eventType, propertyKey);
+    Reflect.defineMetadata('aggregate:appliers', appliers, target.constructor);
+    return descriptor;
+  };
+}
+
+/**
+ * Mark a class as an event handler (saga/process manager)
+ */
+export function ProcessManager(name: string): ClassDecorator {
+  return (target) => {
+    Reflect.defineMetadata('process-manager:name', name, target);
+  };
+}
+
+/**
+ * Subscribe to events in a process manager
+ */
+export function OnEvent(eventType: string): MethodDecorator {
+  return (target, propertyKey, descriptor) => {
+    const handlers = Reflect.getMetadata('process-manager:handlers', target.constructor) || new Map();
+    handlers.set(eventType, propertyKey);
+    Reflect.defineMetadata('process-manager:handlers', handlers, target.constructor);
+    return descriptor;
+  };
+}
+
+/**
+ * Mark a property as the aggregate state
+ */
+export function State(): PropertyDecorator {
+  return (target, propertyKey) => {
+    Reflect.defineMetadata('aggregate:state', propertyKey, target.constructor);
+  };
+}
+
+export * from './projections/projection.manager';
+export { EventsHandler } from './event-bus';

@@ -1,0 +1,121 @@
+/**
+ * Trace Context Propagation
+ * Handle trace context across service boundaries
+ */
+
+import { randomUUID } from 'node:crypto';
+import { trace, context, propagation, SpanContext } from '@opentelemetry/api';
+
+export interface TraceHeaders {
+  'traceparent'?: string;
+  'tracestate'?: string;
+  'x-trace-id'?: string;
+  'x-span-id'?: string;
+  'x-request-id'?: string;
+}
+
+/**
+ * Extract trace context from headers
+ */
+export function extractTraceContext(headers: Record<string, string | string[] | undefined>): void {
+  const carrier: Record<string, string> = {};
+
+  for (const [key, value] of Object.entries(headers)) {
+    if (typeof value === 'string') {
+      carrier[key.toLowerCase()] = value;
+    } else if (Array.isArray(value) && value.length > 0) {
+      carrier[key.toLowerCase()] = value[0];
+    }
+  }
+
+  propagation.extract(context.active(), carrier);
+}
+
+/**
+ * Inject trace context into headers
+ */
+export function injectTraceContext(headers: Record<string, string> = {}): Record<string, string> {
+  propagation.inject(context.active(), headers);
+  return headers;
+}
+
+/**
+ * Get current trace ID
+ */
+export function getCurrentTraceId(): string | undefined {
+  const span = trace.getSpan(context.active());
+  return span?.spanContext().traceId;
+}
+
+/**
+ * Get current span ID
+ */
+export function getCurrentSpanId(): string | undefined {
+  const span = trace.getSpan(context.active());
+  return span?.spanContext().spanId;
+}
+
+/**
+ * Create trace headers for outgoing requests
+ */
+export function createTraceHeaders(): TraceHeaders {
+  const headers: TraceHeaders = {};
+  injectTraceContext(headers as any);
+
+  const traceId = getCurrentTraceId();
+  const spanId = getCurrentSpanId();
+
+  if (traceId) headers['x-trace-id'] = traceId;
+  if (spanId) headers['x-span-id'] = spanId;
+
+  return headers;
+}
+
+/**
+ * Correlation ID manager
+ */
+export class CorrelationIdManager {
+  private static readonly CORRELATION_ID_KEY = 'correlation-id';
+
+  static get(): string | undefined {
+    const span = trace.getSpan(context.active());
+    return span?.spanContext().traceId;
+  }
+
+  static set(id: string): void {
+    const span = trace.getSpan(context.active());
+    span?.setAttribute(this.CORRELATION_ID_KEY, id);
+  }
+
+  static generate(): string {
+    return randomUUID();
+  }
+}
+
+/**
+ * Request context for passing trace info
+ */
+export class RequestContext {
+  private static readonly storage = new Map<string, any>();
+
+  static set(key: string, value: any): void {
+    const traceId = getCurrentTraceId() || 'default';
+    const contextKey = `${traceId}:${key}`;
+    this.storage.set(contextKey, value);
+  }
+
+  static get<T>(key: string): T | undefined {
+    const traceId = getCurrentTraceId() || 'default';
+    const contextKey = `${traceId}:${key}`;
+    return this.storage.get(contextKey) as T;
+  }
+
+  static clear(): void {
+    const traceId = getCurrentTraceId() || 'default';
+    for (const key of this.storage.keys()) {
+      if (key.startsWith(`${traceId}:`)) {
+        this.storage.delete(key);
+      }
+    }
+  }
+}

@@ -1,0 +1,60 @@
+import { SetMetadata } from "@nestjs/common";
+import { IndexConfig, MappingProperty } from "../search.types";
+
+export const SEARCHABLE_METADATA = "search:searchable";
+export const SEARCH_FIELD_METADATA = "search:field";
+
+export interface SearchableConfig {
+  index: string;
+  settings?: IndexConfig["settings"];
+}
+
+/**
+ * Mark an entity as searchable
+ */
+export function Searchable(config: SearchableConfig): ClassDecorator {
+  return (target) => {
+    Reflect.defineMetadata(SEARCHABLE_METADATA, config, target);
+  };
+}
+
+/**
+ * Mark a field as searchable with mapping configuration
+ */
+export function SearchField(mapping?: Partial<MappingProperty>): PropertyDecorator {
+  return (target, propertyKey) => {
+    const existingFields =
+      Reflect.getMetadata(SEARCH_FIELD_METADATA, target.constructor) || {};
+
+    existingFields[propertyKey] = {
+      type: "text",
+      ...mapping,
+    };
+
+    Reflect.defineMetadata(SEARCH_FIELD_METADATA, existingFields, target.constructor);
+  };
+}
+
+/**
+ * Mark a field as keyword (exact match)
+ */
+export function SearchKeyword(): PropertyDecorator {
+  return SearchField({ type: "keyword" });
+}
+
+/**
+ * Mark a field as text with autocomplete support
+ */
+export function SearchText(analyzer?: string): PropertyDecorator {
+  return SearchField({
+    type: "text",
+    analyzer,
+    fields: {
+      keyword: { type: "keyword" },
+      autocomplete: {
+        type: "text",
+        analyzer: "autocomplete",
+      },
+    },
+  });
+}

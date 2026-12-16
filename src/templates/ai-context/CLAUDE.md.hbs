@@ -1,209 +1,84 @@
-# {{projectName}} - AI Assistant Context
+# {{projectName}}: agent context
 
-This is a NestJS project using Domain-Driven Design (DDD) patterns generated with `nestjs-ddd-cli`.
+A NestJS service generated with `nestjs-ddd-cli` 4 (the ring layout). Every
+file has one home, below. Generate it with `ddd` first, then write the
+business logic inside the generated file. Rule IDs in brackets refer to
+`docs/conventions.md`.
 
-## Project Structure
+## Where things go
 
 ```
 src/
-├── modules/                    # Feature modules (bounded contexts)
-│   └── [feature-name]/
-│       ├── [feature].module.ts # NestJS module
-│       ├── application/        # Application layer
-│       │   ├── commands/       # CQRS commands (writes)
-│       │   ├── queries/        # CQRS queries (reads)
-│       │   ├── controllers/    # HTTP controllers
-│       │   ├── dto/            # Data transfer objects
-│       │   │   ├── requests/   # Input DTOs
-│       │   │   └── responses/  # Output DTOs
-│       │   └── domain/
-│       │       ├── entities/   # Domain entities
-│       │       ├── events/     # Domain events
-│       │       ├── services/   # Domain services
-│       │       └── usecases/   # Business logic
-│       └── infrastructure/     # Infrastructure layer
-│           ├── repositories/   # Data access
-│           ├── orm-entities/   # Database schemas
-│           └── mappers/        # Entity mapping
-├── shared/                     # Shared utilities
-└── migrations/                 # Database migrations
+├── shared/                        kernel: plain TypeScript, no Nest
+│   ├── domain/                    AggregateRoot, Entity, ValueObject, Money, errors, events, vocabularies
+│   └── application/               ExecutionContext, pagination, service-wide ports
+├── platform/<capability>/         plumbing, one Nest module per capability
+│   ├── config/                    settings schema, validated at boot [EDGE]
+│   ├── database/                  data source, unit of work [EFFECT]
+│   ├── auth/                      authentication, permission guard [INTENT]
+│   ├── event-backbone/            event bus, outbox [EVENT]
+│   └── http/                      error filter, interceptors, pipes [EDGE]
+├── connectors/<provider>/         one client per provider or owner service [PORT]
+├── modules/<module>/
+│   ├── index.ts, contracts/       the module's only door
+│   ├── domain/                    aggregates/, entities/, value-objects/, vocabularies/,
+│   │                              events/, errors/, policies/, services/, ports/
+│   ├── application/               commands/, queries/, use-cases/, orchestrators/, event-handlers/,
+│   │                              read-models/, projections/, operations/, mappers/, ports/
+│   ├── infrastructure/            config/, persistence/{orm-entities,mappers,repositories,readers,seeders},
+│   │                              providers/<provider>/
+│   └── transport/                 http/{controllers,dto,mappers,guards}, messaging/{consumers,messages},
+│                                  webhooks/, jobs/, workers/, in-process/
+└── migrations/
+test/{integration,e2e,contracts,fixtures,fakes,support}/
 ```
 
-## CLI Commands
+Imports: `@shared/…`, `@platform/…`, `@connectors/…`, `@modules/<module>` (its
+`index.ts` only). Dependencies point inward: transport → application →
+domain; infrastructure implements domain and application ports.
 
-Generate new features using the DDD CLI:
+## Generate first
 
 ```bash
-# Apply the standard reusable baseline for platform services
-ddd recipe service-foundation --install-deps
-
-# Generate complete CRUD scaffolding with fields
-ddd scaffold User -m users --fields "name:string email:string:unique age:number:optional"
-
-# Exact financial values, authenticated scope, and no generic deletion
-ddd scaffold Invoice -m billing --fields "amount:money tenantId:uuid:serverOwned" --no-delete
-
-# Generate individual components
-ddd generate module [name]
-ddd generate entity [name] -m [module]
-ddd generate usecase [name] -m [module]
-ddd generate service [name] -m [module]
-ddd generate event [name] -m [module]
-ddd generate query [name] -m [module]
+ddd shared                                              # kernel + platform, once
+ddd scaffold Payment -m payments -f "amount:money reference:string tenantId:uuid:serverOwned" --dry-run
+ddd generate command capture-payment -m payments        # one item: module, entity, controller,
+                                                        # usecase, command, query, event, service,
+                                                        # dto, value-object, port
+ddd g port payment-provider -m payments                 # gateway port + vocabulary + selection policy
+ddd g port payment-receipt-sender -m payments --owner dispatch
+ddd provider wave -m payments --port payment-provider --webhooks
+ddd orchestrator settle-payment -m payments
+ddd domain-service fee-calculator -m payments
+ddd recipe oidc-resource-server                         # bearer tokens → principal
+ddd recipe platform-parc-authorization                  # PERMISSION_CHECKER → PARC
 ```
 
-### Financial-safe scaffold fields
+Run with `--dry-run` first. If output lands in the wrong place, fix
+`.dddrc.json`, not the files. Templates can be overridden in `.ddd/templates/`,
+laid out like the CLI's `src/templates/`.
 
-- Use `money` for exact financial decimals. It persists as decimal/Prisma Decimal
-  while domain, TypeORM, request, and response properties are TypeScript `string`
-  with decimal-string validation.
-- Add `serverOwned` (or its `internal` alias) to tenant, organization, book, store,
-  or other fields supplied by trusted application context. These fields are not
-  emitted in create/update request DTOs or request mass-assignment paths.
-- A create command with server-owned fields accepts them as its second argument.
-  Resolve them from authenticated guards/decorators/services; never copy them from
-  the request body. The generated use case fails closed until they are supplied.
-- Pass `--no-delete`, or set `.dddrc.json` `features.delete` to `false`, when an
-  aggregate must not expose a generic deletion route, command/use case, or
-  repository deletion method.
+## Rules
 
-## Naming Conventions
+- **SHAPE**: one home and one shape per concept; the generator decides both.
+- **INTENT**: transport validates, authorizes and dispatches; one command per use case; queries never write.
+- **EVENT**: every state change emits a named event (`<module>.<aggregate>.<fact>`) through the event bus port.
+- **PORT**: every outside system sits behind a domain port, with one adapter per provider; the protocol lives once in `src/connectors/`.
+- **MODEL**: domain, persistence and transport are separate types joined by mappers.
+- **TYPE**: vocabularies are `as const` types; money is exact (`Money`, decimal strings at the edge).
+- **METHOD**: new behavior is a new named method, never a flag on an old one.
+- **DATA**: data is keyed for how it is read.
+- **EFFECT**: one operation key per business operation; writes and their outbox rows commit together; unknown outcomes are reconciled, never retried blind.
+- **EDGE**: settings validated at boot; errors leak nothing; randomness and crypto come from the platform.
 
-| Type | Convention | Example |
-|------|------------|---------|
-| Files | kebab-case | `create-user.command.ts` |
-| Classes | PascalCase | `CreateUserCommand` |
-| Database tables | snake_case | `users` |
-| DTO properties | camelCase | `userName` |
-| Domain properties | camelCase | `userName` |
+Every route requires a permission unless marked `@Public()`; the permission
+checker denies until one is bound.
 
-## Architecture Rules
+## Identifiers
 
-1. **Dependencies flow inward**: Infrastructure → Application → Domain
-2. **Domain layer is pure**: No framework dependencies, just business logic
-3. **CQRS pattern**: Commands for writes, Queries for reads
-4. **Repository pattern**: Abstract data access behind interfaces
-5. **Mapper pattern**: Convert between domain and infrastructure entities
-6. **Recipe first**: Repeated platform behavior belongs in a `ddd recipe` or `.dddrc.json` option before copying custom implementation into another service
-7. **Canonical contracts**: Shared data shapes, value objects, environment keys, and integration adapters must have one canonical source and one generated/reused implementation path
-
-## Reusable Platform Baseline
-
-For new platform services, start with:
-
-```bash
-ddd recipe service-foundation --install-deps
-```
-
-This applies the reusable baseline for environment validation, health endpoints, API versioning, rate limiting, and filtering. If the same setup is needed in a second service, extend the CLI recipe instead of re-implementing it locally.
-
-For durable cross-service events, use:
-
-```bash
-ddd recipe event-backbone --install-deps
-```
-
-This applies the canonical Postgres event store/outbox source of truth with a Pulsar transport relay. Do not create new RabbitMQ/Kafka/Pulsar variants unless the platform decision changes.
-
-For human-readable operational references, use:
-
-```bash
-ddd recipe business-reference-identifiers
-```
-
-Keep UUID/internal IDs canonical; meaningful references are sidecar metadata for support, reconciliation, receipts, partner files, logs, and dashboards.
-
-## Common Patterns
-
-### Creating a new entity
-
-```typescript
-// Domain entity (pure business logic)
-export class User {
-  constructor(private readonly props: UserProps) {}
-
-  get name(): string { return this.props.name; }
-
-  changeName(newName: string): void {
-    // Business rule validation
-    if (!newName) throw new Error('Name required');
-    this.props.name = newName;
-  }
-}
-```
-
-### Creating a use case
-
-```typescript
-@Injectable()
-export class CreateUserUseCase {
-  constructor(private readonly repository: UserRepository) {}
-
-  async execute(dto: CreateUserDto): Promise<UserResponseDto> {
-    const user = new User(dto);
-    const saved = await this.repository.create(user);
-    return this.mapper.toResponseDto(saved);
-  }
-}
-```
-
-### Adding a new field to an existing entity
-
-1. Update domain entity props interface
-2. Update ORM entity with @Column decorator
-3. Update create/update DTOs with validators
-4. Update response DTO
-5. Update mapper methods
-6. Create migration for database
-
-## API Conventions
-
-All APIs follow RESTful conventions:
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/entities` | List with pagination |
-| GET | `/entities/:id` | Get single entity |
-| POST | `/entities` | Create new entity |
-| PUT | `/entities/:id` | Update entity |
-| DELETE | `/entities/:id` | Soft delete entity (omitted when deletion is disabled) |
-
-### Pagination
-
-```typescript
-GET /entities?page=1&limit=10&sortBy=createdAt&sortOrder=DESC
-```
-
-### Standard Response Format
-
-```json
-{
-  "items": [...],
-  "meta": {
-    "total": 100,
-    "page": 1,
-    "limit": 10,
-    "totalPages": 10,
-    "hasNextPage": true,
-    "hasPreviousPage": false
-  }
-}
-```
-
-## Configuration
-
-Project configuration is in `.dddrc.json`:
-
-```json
-{
-  "orm": "typeorm",
-  "database": "postgres",
-  "features": {
-    "swagger": true,
-    "pagination": true,
-    "delete": true,
-    "softDelete": true,
-    "hardDelete": false
-  }
-}
-```
+| Kind | Form |
+| --- | --- |
+| Aggregate, entity, event and outbox IDs | UUIDv7 (time-ordered, internal) |
+| `publicId` (`--public-id`), correlation IDs | UUIDv4 |
+| Operation keys | UUIDv5 of the business operation |
+| Secrets | 32 random bytes, stored hashed |

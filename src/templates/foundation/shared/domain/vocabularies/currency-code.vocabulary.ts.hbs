@@ -1,0 +1,48 @@
+import { InvalidMoneyError } from "@shared/domain/errors/invalid-money.error";
+
+/**
+ * ISO 4217 currencies this service handles (TYPE). Add a currency here, with
+ * the digits of its minor unit, before using it.
+ */
+export const CurrencyCode = {
+  XOF: "XOF",
+  XAF: "XAF",
+  GNF: "GNF",
+  NGN: "NGN",
+  GHS: "GHS",
+  KES: "KES",
+  MAD: "MAD",
+  USD: "USD",
+  EUR: "EUR",
+  GBP: "GBP",
+} as const;
+
+export type CurrencyCode = (typeof CurrencyCode)[keyof typeof CurrencyCode];
+
+/** Digits of each currency's minor unit: XOF has none, USD has two. */
+export const CURRENCY_MINOR_UNITS: Readonly<Record<CurrencyCode, number>> = {
+  XOF: 0,
+  XAF: 0,
+  GNF: 0,
+  NGN: 2,
+  GHS: 2,
+  KES: 2,
+  MAD: 2,
+  USD: 2,
+  EUR: 2,
+  GBP: 2,
+};
+
+const CURRENCY_CODES: ReadonlySet<string> = new Set<string>(Object.values(CurrencyCode));
+
+export function isCurrencyCode(value: string): value is CurrencyCode {
+  return CURRENCY_CODES.has(value);
+}
+
+/** Reads a stored or received code; refuses one this service does not handle. */
+export function toCurrencyCode(value: string): CurrencyCode {
+  if (!isCurrencyCode(value)) {
+    throw new InvalidMoneyError("The currency is not supported");
+  }
+  return value;
+}

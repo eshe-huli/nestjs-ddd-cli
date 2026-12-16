@@ -1,0 +1,45 @@
+import {
+  Injectable,
+  NestInterceptor,
+  ExecutionContext,
+  CallHandler,
+} from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
+import { Observable, of } from "rxjs";
+import { tap } from "rxjs/operators";
+import { CACHE_MANAGER } from "@nestjs/cache-manager";
+import { Inject } from "@nestjs/common";
+import { Cache } from "cache-manager";
+import { CACHE_KEY, CACHE_TTL } from "./cache.decorator";
+
+@Injectable()
+export class CacheInterceptor implements NestInterceptor {
+  constructor(
+    @Inject(CACHE_MANAGER) private cacheManager: Cache,
+    private reflector: Reflector
+  ) {}
+
+  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<any>> {
+    const cacheKey = this.reflector.get<string>(CACHE_KEY, context.getHandler());
+    const cacheTtl = this.reflector.get<number>(CACHE_TTL, context.getHandler());
+
+    if (!cacheKey) {
+      return next.handle();
+    }
+
+    const request = context.switchToHttp().getRequest();
+    const fullKey = `${cacheKey}:${JSON.stringify(request.params)}:${JSON.stringify(request.query)}`;
+
+    const cachedData = await this.cacheManager.get(fullKey);
+
+    if (cachedData) {
+      return of(cachedData);
+    }
+
+    return next.handle().pipe(
+      tap(async (data) => {
+        await this.cacheManager.set(fullKey, data, cacheTtl * 1000);
+      })
+    );
+  }
+}

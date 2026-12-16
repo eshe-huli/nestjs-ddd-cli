@@ -1,0 +1,13 @@
+import { CommandHandler, ICommandHandler } from "@nestjs/cqrs";
+import { {{a.command.className}} } from "{{a.command.importPath}}";
+import { {{a.useCase.className}} } from "{{a.useCase.importPath}}";
+
+/** Runs {{a.command.className}} through its one use case (INTENT). */
+@CommandHandler({{a.command.className}})
+export class {{a.handler.className}} implements ICommandHandler<{{a.command.className}}, void> {
+  constructor(private readonly useCase: {{a.useCase.className}}) {}
+
+  execute(command: {{a.command.className}}): Promise<void> {
+    return this.useCase.execute({{#if fields.length}}command.fields, {{/if}}command.context);
+  }
+}

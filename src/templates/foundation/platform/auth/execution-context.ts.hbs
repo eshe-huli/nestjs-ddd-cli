@@ -1,0 +1,20 @@
+import type { Request } from "express";
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import { requestScopeOf } from "@platform/http/request-scope";
+
+/** The execution context of an authenticated request, or null when nobody was authenticated. */
+export function executionContextOf(request: Request): ExecutionContext | null {
+  const scope = requestScopeOf(request);
+  if (scope.principal === null || scope.correlationId === null) {
+    return null;
+  }
+  return {
+    principalId: scope.principal.principalId,
+    tenantId: scope.principal.tenantId,
+    applicationId: scope.principal.applicationId,
+    mode: scope.principal.mode,
+    correlationId: scope.correlationId,
+    authorizationReference: scope.authorizationReference,
+    causationId: null,
+  };
+}

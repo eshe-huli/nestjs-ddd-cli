@@ -1,0 +1,11 @@
+
+    // Create {{name}} table
+    await queryRunner.createTable(
+      new Table({
+        name: "{{name}}",
+        columns: [
+          {{columnDefsLines}},
+        ],
+      }),
+      true
+    );

@@ -54,7 +54,7 @@ describe('platform Service Access request-context recipe', () => {
     expect(applyPlatformServiceAccessRequestContextRecipe).toBeDefined();
     await applyRecipe('platform-service-access-request-context', { path: testDir });
 
-    const root = path.join(testDir, 'src/shared/auth/platform-service-access-request-context');
+    const root = path.join(testDir, 'src/connectors/service-access/request-context');
     const client = await fs.readFile(
       path.join(root, 'service-access-request-context.client.ts'),
       'utf-8',
@@ -82,7 +82,7 @@ describe('platform Service Access request-context recipe', () => {
 
     expect(
       await fs.pathExists(
-        path.join(testDir, 'src/shared/platform-context/platform-context.types.ts'),
+        path.join(testDir, 'src/platform/platform-context/platform-context.types.ts'),
       ),
     ).toBe(true);
     expect(client).toContain(
@@ -336,7 +336,7 @@ describe('platform Service Access request-context recipe', () => {
           Logger,
           UnauthorizedException,
         },
-        '../../platform-context': {
+        '@platform/platform-context': {
           createPlatformRequestContext: (input: Record<string, unknown>) => input,
         },
         './service-access-request-context.config': config,
@@ -381,8 +381,13 @@ describe('platform Service Access request-context recipe', () => {
 
   it('semantically type-checks the generated consumer', async () => {
     await applyRecipe('platform-service-access-request-context', { path: testDir });
-    const rootNames = await collectTypeScriptFiles(path.join(testDir, 'src/shared'));
+    const rootNames = [
+      ...(await collectTypeScriptFiles(path.join(testDir, 'src/connectors'))),
+      ...(await collectTypeScriptFiles(path.join(testDir, 'src/platform'))),
+    ];
     const program = ts.createProgram(rootNames, {
+      baseUrl: testDir,
+      paths: { '@platform/*': ['./src/platform/*'], '@connectors/*': ['./src/connectors/*'] },
       strict: true,
       noEmit: true,
       target: ts.ScriptTarget.ES2022,
@@ -406,7 +411,7 @@ describe('platform Service Access request-context recipe', () => {
 
   async function generatedFile(fileName: string): Promise<string> {
     return fs.readFile(
-      path.join(testDir, 'src/shared/auth/platform-service-access-request-context', fileName),
+      path.join(testDir, 'src/connectors/service-access/request-context', fileName),
       'utf-8',
     );
   }

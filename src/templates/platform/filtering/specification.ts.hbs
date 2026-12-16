@@ -1,0 +1,267 @@
+/**
+ * Specification Pattern Implementation
+ * For composable business rules
+ */
+
+export interface Specification<T> {
+  isSatisfiedBy(candidate: T): boolean;
+  and(other: Specification<T>): Specification<T>;
+  or(other: Specification<T>): Specification<T>;
+  not(): Specification<T>;
+  toSQL?(): { where: string; params: any[] };
+}
+
+/**
+ * Base specification class
+ */
+export abstract class BaseSpecification<T> implements Specification<T> {
+  abstract isSatisfiedBy(candidate: T): boolean;
+
+  and(other: Specification<T>): Specification<T> {
+    return new AndSpecification(this, other);
+  }
+
+  or(other: Specification<T>): Specification<T> {
+    return new OrSpecification(this, other);
+  }
+
+  not(): Specification<T> {
+    return new NotSpecification(this);
+  }
+}
+
+/**
+ * AND composite specification
+ */
+export class AndSpecification<T> extends BaseSpecification<T> {
+  constructor(
+    private readonly left: Specification<T>,
+    private readonly right: Specification<T>
+  ) {
+    super();
+  }
+
+  isSatisfiedBy(candidate: T): boolean {
+    return this.left.isSatisfiedBy(candidate) && this.right.isSatisfiedBy(candidate);
+  }
+
+  toSQL(): { where: string; params: any[] } {
+    const leftSql = this.left.toSQL?.() || { where: '1=1', params: [] };
+    const rightSql = this.right.toSQL?.() || { where: '1=1', params: [] };
+
+    return {
+      where: `(${leftSql.where}) AND (${rightSql.where})`,
+      params: [...leftSql.params, ...rightSql.params],
+    };
+  }
+}
+
+/**
+ * OR composite specification
+ */
+export class OrSpecification<T> extends BaseSpecification<T> {
+  constructor(
+    private readonly left: Specification<T>,
+    private readonly right: Specification<T>
+  ) {
+    super();
+  }
+
+  isSatisfiedBy(candidate: T): boolean {
+    return this.left.isSatisfiedBy(candidate) || this.right.isSatisfiedBy(candidate);
+  }
+
+  toSQL(): { where: string; params: any[] } {
+    const leftSql = this.left.toSQL?.() || { where: '1=1', params: [] };
+    const rightSql = this.right.toSQL?.() || { where: '1=1', params: [] };
+
+    return {
+      where: `(${leftSql.where}) OR (${rightSql.where})`,
+      params: [...leftSql.params, ...rightSql.params],
+    };
+  }
+}
+
+/**
+ * NOT specification
+ */
+export class NotSpecification<T> extends BaseSpecification<T> {
+  constructor(private readonly spec: Specification<T>) {
+    super();
+  }
+
+  isSatisfiedBy(candidate: T): boolean {
+    return !this.spec.isSatisfiedBy(candidate);
+  }
+
+  toSQL(): { where: string; params: any[] } {
+    const sql = this.spec.toSQL?.() || { where: '1=1', params: [] };
+    return {
+      where: `NOT (${sql.where})`,
+      params: sql.params,
+    };
+  }
+}
+
+/**
+ * Field equals value specification
+ */
+export class FieldEqualsSpecification<T, K extends keyof T> extends BaseSpecification<T> {
+  constructor(
+    private readonly field: K,
+    private readonly value: T[K]
+  ) {
+    super();
+  }
+
+  isSatisfiedBy(candidate: T): boolean {
+    return candidate[this.field] === this.value;
+  }
+
+  toSQL(): { where: string; params: any[] } {
+    return {
+      where: `${String(this.field)} = ?`,
+      params: [this.value],
+    };
+  }
+}
+
+/**
+ * Field greater than specification
+ */
+export class FieldGreaterThanSpecification<T, K extends keyof T> extends BaseSpecification<T> {
+  constructor(
+    private readonly field: K,
+    private readonly value: T[K]
+  ) {
+    super();
+  }
+
+  isSatisfiedBy(candidate: T): boolean {
+    return candidate[this.field] > this.value;
+  }
+
+  toSQL(): { where: string; params: any[] } {
+    return {
+      where: `${String(this.field)} > ?`,
+      params: [this.value],
+    };
+  }
+}
+
+/**
+ * Field in array specification
+ */
+export class FieldInSpecification<T, K extends keyof T> extends BaseSpecification<T> {
+  constructor(
+    private readonly field: K,
+    private readonly values: T[K][]
+  ) {
+    super();
+  }
+
+  isSatisfiedBy(candidate: T): boolean {
+    return this.values.includes(candidate[this.field]);
+  }
+
+  toSQL(): { where: string; params: any[] } {
+    const placeholders = this.values.map(() => '?').join(', ');
+    return {
+      where: `${String(this.field)} IN (${placeholders})`,
+      params: this.values,
+    };
+  }
+}
+
+/**
+ * Field contains substring specification
+ */
+export class FieldContainsSpecification<T, K extends keyof T> extends BaseSpecification<T> {
+  constructor(
+    private readonly field: K,
+    private readonly substring: string
+  ) {
+    super();
+  }
+
+  isSatisfiedBy(candidate: T): boolean {
+    const value = candidate[this.field];
+    return typeof value === 'string' && value.includes(this.substring);
+  }
+
+  toSQL(): { where: string; params: any[] } {
+    return {
+      where: `${String(this.field)} LIKE ?`,
+      params: [`%${this.substring}%`],
+    };
+  }
+}
+
+/**
+ * Field is null specification
+ */
+export class FieldIsNullSpecification<T, K extends keyof T> extends BaseSpecification<T> {
+  constructor(private readonly field: K) {
+    super();
+  }
+
+  isSatisfiedBy(candidate: T): boolean {
+    return candidate[this.field] === null || candidate[this.field] === undefined;
+  }
+
+  toSQL(): { where: string; params: any[] } {
+    return {
+      where: `${String(this.field)} IS NULL`,
+      params: [],
+    };
+  }
+}
+
+/**
+ * Date range specification
+ */
+export class DateRangeSpecification<T, K extends keyof T> extends BaseSpecification<T> {
+  constructor(
+    private readonly field: K,
+    private readonly from: Date,
+    private readonly to: Date
+  ) {
+    super();
+  }
+
+  isSatisfiedBy(candidate: T): boolean {
+    const value = candidate[this.field];
+    if (!(value instanceof Date)) return false;
+    return value >= this.from && value <= this.to;
+  }
+
+  toSQL(): { where: string; params: any[] } {
+    return {
+      where: `${String(this.field)} BETWEEN ? AND ?`,
+      params: [this.from, this.to],
+    };
+  }
+}
+
+/**
+ * Helper functions to create specifications
+ */
+export const spec = {
+  equals: <T, K extends keyof T>(field: K, value: T[K]) =>
+    new FieldEqualsSpecification<T, K>(field, value),
+
+  greaterThan: <T, K extends keyof T>(field: K, value: T[K]) =>
+    new FieldGreaterThanSpecification<T, K>(field, value),
+
+  in: <T, K extends keyof T>(field: K, values: T[K][]) =>
+    new FieldInSpecification<T, K>(field, values),
+
+  contains: <T, K extends keyof T>(field: K, substring: string) =>
+    new FieldContainsSpecification<T, K>(field, substring),
+
+  isNull: <T, K extends keyof T>(field: K) =>
+    new FieldIsNullSpecification<T, K>(field),
+
+  dateRange: <T, K extends keyof T>(field: K, from: Date, to: Date) =>
+    new DateRangeSpecification<T, K>(field, from, to),
+};

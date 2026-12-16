@@ -1,0 +1,29 @@
+import { {{pascalName}} } from '../../domain/entities/{{kebabEntityName}}.entity';
+import { {{pascalName}}Factory } from '../factories/{{kebabEntityName}}.factory';
+
+describe('{{pascalName}} Entity', () => {
+  describe('creation', () => {
+    it('should create a valid {{camelName}}', () => {
+      const {{camelName}} = {{pascalName}}Factory.create();
+
+      expect({{camelName}}).toBeInstanceOf({{pascalName}});
+      expect({{camelName}}.id).toBeDefined();
+    });
+
+    it('should create with custom values', () => {
+      const customId = 'custom-id';
+      const {{camelName}} = {{pascalName}}Factory.create({ id: customId });
+
+      expect({{camelName}}.id).toBe(customId);
+    });
+  });
+
+  describe('validation', () => {
+    it('should have required fields', () => {
+      const {{camelName}} = {{pascalName}}Factory.create();
+
+      expect({{camelName}}.id).toBeDefined();
+      // Add more field validations based on entity
+    });
+  });
+});

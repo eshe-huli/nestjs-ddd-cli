@@ -1,0 +1,196 @@
+/**
+ * OWASP Security Middleware
+ * Protection against common web vulnerabilities
+ */
+
+import { Injectable, NestMiddleware, BadRequestException } from '@nestjs/common';
+import { Request, Response, NextFunction } from 'express';
+
+@Injectable()
+export class OwaspMiddleware implements NestMiddleware {
+  use(req: Request, res: Response, next: NextFunction): void {
+    // Set security headers
+    this.setSecurityHeaders(res);
+
+    // Validate request
+    this.validateRequest(req);
+
+    next();
+  }
+
+  private setSecurityHeaders(res: Response): void {
+    // Prevent clickjacking
+    res.setHeader('X-Frame-Options', 'DENY');
+
+    // XSS protection
+    res.setHeader('X-XSS-Protection', '1; mode=block');
+
+    // Prevent MIME sniffing
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    // Content Security Policy
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'",
+    );
+
+    // HSTS
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+
+    // Referrer Policy
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+    // Permissions Policy
+    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+  }
+
+  private validateRequest(req: Request): void {
+    // Check for common attack patterns
+    this.checkSqlInjection(req);
+    this.checkXss(req);
+    this.checkPathTraversal(req);
+  }
+
+  private checkSqlInjection(req: Request): void {
+    const sqlPatterns = [
+      /(\'|\")\s*OR\s+/i,
+      /UNION\s+SELECT/i,
+      /DROP\s+TABLE/i,
+      /INSERT\s+INTO/i,
+      /DELETE\s+FROM/i,
+      /UPDATE\s+\w+\s+SET/i,
+      /--/,
+      /;\s*$/,
+    ];
+
+    const checkValue = (value: any): void => {
+      if (typeof value === 'string') {
+        for (const pattern of sqlPatterns) {
+          if (pattern.test(value)) {
+            throw new BadRequestException('Potential SQL injection detected');
+          }
+        }
+      } else if (typeof value === 'object' && value !== null) {
+        Object.values(value).forEach(checkValue);
+      }
+    };
+
+    checkValue(req.query);
+    checkValue(req.body);
+    checkValue(req.params);
+  }
+
+  private checkXss(req: Request): void {
+    const xssPatterns = [
+      // Script tags and attributes
+      /<script\b[^>]*>/i,
+      /<\/script>/i,
+      // JavaScript protocol
+      /javascript:/i,
+      /vbscript:/i,
+      // Event handlers
+      /on\w+\s*=/i,
+      // Dangerous HTML elements
+      /<iframe/i,
+      /<object/i,
+      /<embed/i,
+      /<svg[^>]*onload/i,
+      /<img[^>]*onerror/i,
+      /<body[^>]*onload/i,
+      // Data URIs with HTML/Script
+      /data:\s*text\/html/i,
+      /data:\s*application\/javascript/i,
+      // CSS injection
+      /expression\s*\(/i,
+      /-moz-binding/i,
+      // HTML5 attack vectors
+      /<math/i,
+      /<video[^>]*on/i,
+      /<audio[^>]*on/i,
+      // Template injection
+      /\{\{.*\}\}/,
+      /\$\{.*\}/,
+    ];
+
+    const checkValue = (value: any): void => {
+      if (typeof value === 'string') {
+        for (const pattern of xssPatterns) {
+          if (pattern.test(value)) {
+            throw new BadRequestException('Potential XSS attack detected');
+          }
+        }
+      } else if (typeof value === 'object' && value !== null) {
+        Object.values(value).forEach(checkValue);
+      }
+    };
+
+    checkValue(req.query);
+    checkValue(req.body);
+  }
+
+  private checkPathTraversal(req: Request): void {
+    const pathTraversalPatterns = [
+      /\.\.\//, // ../
+      /\.\.\\/, // ..\
+      /%2e%2e%2f/i, // encoded ../
+      /%2e%2e\//i,
+      /%2e%2e%5c/i, // encoded ..\
+    ];
+
+    const url = req.url + JSON.stringify(req.params);
+
+    for (const pattern of pathTraversalPatterns) {
+      if (pattern.test(url)) {
+        throw new BadRequestException('Potential path traversal attack detected');
+      }
+    }
+  }
+}
+
+/**
+ * CSRF Protection
+ */
+@Injectable()
+export class CsrfMiddleware implements NestMiddleware {
+  private readonly tokenStore = new Map<string, string>();
+
+  use(req: Request, res: Response, next: NextFunction): void {
+    // Skip for safe methods
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      return next();
+    }
+
+    const token = req.headers['x-csrf-token'] as string;
+    const sessionId = req.session?.id || req.headers['x-session-id'] as string;
+
+    if (!token || !sessionId) {
+      throw new BadRequestException('CSRF token missing');
+    }
+
+    const storedToken = this.tokenStore.get(sessionId);
+    if (token !== storedToken) {
+      throw new BadRequestException('Invalid CSRF token');
+    }
+
+    next();
+  }
+
+  generateToken(sessionId: string): string {
+    const token = require('crypto').randomBytes(32).toString('hex');
+    this.tokenStore.set(sessionId, token);
+    return token;
+  }
+}
+
+/**
+ * Request size limiter
+ */
+export function createSizeLimiter(maxSize: number) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const contentLength = parseInt(req.headers['content-length'] || '0', 10);
+    if (contentLength > maxSize) {
+      throw new BadRequestException(`Request too large. Max size: ${maxSize} bytes`);
+    }
+    next();
+  };
+}

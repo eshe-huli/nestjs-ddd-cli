@@ -1,0 +1,100 @@
+/**
+ * Sample factories demonstrating usage
+ */
+
+import { faker } from '@faker-js/faker';
+import { BaseFactory, FakerHelpers, defineFactory } from './base.factory';
+import { factory, sequences } from './factory.builder';
+
+/**
+ * Example: User entity interface
+ */
+interface User {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  isActive: boolean;
+  role: 'admin' | 'user' | 'guest';
+  createdAt: Date;
+}
+
+/**
+ * Example: Class-based factory
+ */
+export class UserFactory extends BaseFactory<User> {
+  protected getDefaults(): User {
+    return {
+      id: FakerHelpers.id(),
+      email: FakerHelpers.email(),
+      firstName: FakerHelpers.firstName(),
+      lastName: FakerHelpers.lastName(),
+      isActive: true,
+      role: 'user',
+      createdAt: new Date(),
+    };
+  }
+}
+
+/**
+ * Example: Function-based factory using defineFactory
+ */
+export const userFactory = defineFactory<User>(() => ({
+  id: FakerHelpers.id(),
+  email: FakerHelpers.email(),
+  firstName: FakerHelpers.firstName(),
+  lastName: FakerHelpers.lastName(),
+  isActive: true,
+  role: 'user',
+  createdAt: new Date(),
+}));
+
+/**
+ * Example: Advanced factory with traits and sequences
+ */
+export const advancedUserFactory = factory<User>(() => ({
+  id: FakerHelpers.id(),
+  email: FakerHelpers.email(),
+  firstName: FakerHelpers.firstName(),
+  lastName: FakerHelpers.lastName(),
+  isActive: true,
+  role: 'user',
+  createdAt: new Date(),
+}))
+  // Define traits
+  .trait('admin', { role: 'admin', isActive: true })
+  .trait('inactive', { isActive: false })
+  .trait('guest', { role: 'guest' })
+
+  // Define sequences
+  .sequence('email', sequences.uniqueEmail)
+
+  // After build hook
+  .afterBuild((user) => ({
+    ...user,
+    email: user.email.toLowerCase(),
+  }));
+
+/**
+ * Usage examples:
+ *
+ * // Basic usage
+ * const user = new UserFactory().create();
+ * const users = new UserFactory().createMany(5);
+ *
+ * // With overrides
+ * const admin = new UserFactory().create({ role: 'admin' });
+ *
+ * // Using defineFactory
+ * const user = userFactory.create();
+ *
+ * // Using advanced factory with traits
+ * const adminUser = advancedUserFactory.use('admin').build();
+ * const inactiveGuest = advancedUserFactory.use('inactive', 'guest').build();
+ *
+ * // With custom overrides
+ * const customUser = advancedUserFactory
+ *   .use('admin')
+ *   .with({ firstName: 'John' })
+ *   .build();
+ */

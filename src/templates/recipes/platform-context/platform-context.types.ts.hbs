@@ -1,0 +1,54 @@
+export interface PlatformActorContext {
+  subjectId: string;
+  businessId?: string;
+  applicationId?: string;
+  sessionId?: string;
+  tokenId?: string;
+  authenticatedBy: string;
+}
+
+export interface PlatformMachineContext {
+  serviceName: string;
+  clientId?: string;
+  serviceInstanceId?: string;
+  grantId?: string;
+  credentialId?: string;
+}
+
+export interface VerifiedPlatformPrincipal {
+  actor?: PlatformActorContext;
+  machine?: PlatformMachineContext;
+}
+
+export interface PlatformRequestContext extends VerifiedPlatformPrincipal {
+  requestId: string;
+  correlationId: string;
+  causationId?: string;
+  idempotencyKey?: string;
+  receivedAt: string;
+}
+
+export interface PlatformActionContext {
+  service: string;
+  capability: string;
+  action: string;
+  resourceType?: string;
+  resourceId?: string;
+  businessId?: string;
+  applicationId?: string;
+}
+
+export interface PlatformAuthorizationInput {
+  request: PlatformRequestContext;
+  target: PlatformActionContext;
+}
+
+export interface PlatformAccessDecision {
+  authority: "service-access" | "parc" | "owner-service";
+  allowed: boolean;
+  decisionReference: string;
+  decisionId?: string;
+  decidedAt: string;
+  policyVersion?: string;
+  reasonCode?: string;
+}

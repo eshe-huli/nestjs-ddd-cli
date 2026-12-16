@@ -1,0 +1,14 @@
+import { Command } from "@nestjs/cqrs";
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import type { {{e.pascal}}Changes } from "{{a.aggregate.importPath}}";
+
+/** Change fields of {{withArticle e.label}}. */
+export class {{a.updateCommand.className}} extends Command<void> {
+  constructor(
+    readonly {{e.camel}}Id: string,
+    readonly changes: {{e.pascal}}Changes,
+    readonly context: ExecutionContext,
+  ) {
+    super();
+  }
+}

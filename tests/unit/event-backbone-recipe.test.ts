@@ -14,7 +14,7 @@ describe('event backbone recipe', () => {
     await fs.ensureDir(testDir);
     await applyEventBackboneRecipe(testDir);
 
-    const root = path.join(testDir, 'src/shared/event-backbone');
+    const root = path.join(testDir, 'src/platform/event-backbone');
     const types = await fs.readFile(path.join(root, 'event-backbone.types.ts'), 'utf-8');
     const envSchema = await fs.readFile(path.join(root, 'event-backbone.env.ts'), 'utf-8');
     const constants = await fs.readFile(path.join(root, 'event-backbone.constants.ts'), 'utf-8');
@@ -23,7 +23,7 @@ describe('event backbone recipe', () => {
       'utf-8',
     );
     const eventBackboneModule = await fs.readFile(
-      path.join(root, 'event-backbone.module.ts'),
+      path.join(root, 'outbox-backbone.module.ts'),
       'utf-8',
     );
     const outbox = await fs.readFile(path.join(root, 'outbox.service.ts'), 'utf-8');

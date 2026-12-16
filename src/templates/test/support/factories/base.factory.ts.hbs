@@ -1,0 +1,120 @@
+import { faker } from '@faker-js/faker';
+
+/**
+ * Base factory class for generating test data
+ */
+export abstract class BaseFactory<T, CreateInput = Partial<T>> {
+  protected abstract getDefaults(): T;
+
+  /**
+   * Create a single instance
+   */
+  create(overrides?: CreateInput): T {
+    return {
+      ...this.getDefaults(),
+      ...overrides,
+    } as T;
+  }
+
+  /**
+   * Create multiple instances
+   */
+  createMany(count: number, overrides?: CreateInput): T[] {
+    return Array.from({ length: count }, () => this.create(overrides));
+  }
+
+  /**
+   * Create with specific traits
+   */
+  with(traits: Partial<T>): this {
+    const original = this.getDefaults.bind(this);
+    this.getDefaults = () => ({ ...original(), ...traits });
+    return this;
+  }
+
+  /**
+   * Create a builder for fluent interface
+   */
+  builder(): FactoryBuilder<T> {
+    return new FactoryBuilder<T>(this);
+  }
+}
+
+/**
+ * Factory builder for fluent creation
+ */
+export class FactoryBuilder<T> {
+  private traits: Partial<T> = {};
+  private afterCreate: Array<(entity: T) => T | Promise<T>> = [];
+
+  constructor(private factory: BaseFactory<T>) {}
+
+  with(traits: Partial<T>): this {
+    this.traits = { ...this.traits, ...traits };
+    return this;
+  }
+
+  afterCreating(callback: (entity: T) => T | Promise<T>): this {
+    this.afterCreate.push(callback);
+    return this;
+  }
+
+  async create(): Promise<T> {
+    let entity = this.factory.create(this.traits as any);
+    for (const callback of this.afterCreate) {
+      entity = await callback(entity);
+    }
+    return entity;
+  }
+
+  async createMany(count: number): Promise<T[]> {
+    const entities: T[] = [];
+    for (let i = 0; i < count; i++) {
+      entities.push(await this.create());
+    }
+    return entities;
+  }
+}
+
+/**
+ * Faker helpers for common fields
+ */
+export const FakerHelpers = {
+  id: () => faker.string.uuid(),
+  email: () => faker.internet.email(),
+  password: () => faker.internet.password({ length: 12 }),
+  firstName: () => faker.person.firstName(),
+  lastName: () => faker.person.lastName(),
+  fullName: () => faker.person.fullName(),
+  username: () => faker.internet.username(),
+  phone: () => faker.phone.number(),
+  address: () => faker.location.streetAddress(),
+  city: () => faker.location.city(),
+  country: () => faker.location.country(),
+  zipCode: () => faker.location.zipCode(),
+  url: () => faker.internet.url(),
+  imageUrl: () => faker.image.url(),
+  avatarUrl: () => faker.image.avatar(),
+  paragraph: () => faker.lorem.paragraph(),
+  sentence: () => faker.lorem.sentence(),
+  word: () => faker.lorem.word(),
+  date: () => faker.date.past(),
+  futureDate: () => faker.date.future(),
+  recentDate: () => faker.date.recent(),
+  price: () => faker.number.float({ min: 1, max: 1000, fractionDigits: 2 }),
+  quantity: () => faker.number.int({ min: 1, max: 100 }),
+  boolean: () => faker.datatype.boolean(),
+  pick: <T>(arr: T[]) => faker.helpers.arrayElement(arr),
+  json: () => ({ key: faker.lorem.word(), value: faker.lorem.word() }),
+};
+
+/**
+ * Type-safe factory creator
+ */
+export function defineFactory<T>(defaults: () => T): BaseFactory<T> {
+  return new (class extends BaseFactory<T> {
+    protected getDefaults(): T {
+      return defaults();
+    }
+  })();
+}

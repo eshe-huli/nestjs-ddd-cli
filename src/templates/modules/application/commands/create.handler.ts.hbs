@@ -1,0 +1,12 @@
+import { CommandHandler, ICommandHandler } from "@nestjs/cqrs";
+import { {{a.createCommand.className}} } from "{{a.createCommand.importPath}}";
+import { {{a.createUseCase.className}} } from "{{a.createUseCase.importPath}}";
+
+@CommandHandler({{a.createCommand.className}})
+export class {{a.createHandler.className}} implements ICommandHandler<{{a.createCommand.className}}, string> {
+  constructor(private readonly create{{e.pascal}}: {{a.createUseCase.className}}) {}
+
+  execute(command: {{a.createCommand.className}}): Promise<string> {
+    return this.create{{e.pascal}}.execute(command.fields, command.context);
+  }
+}

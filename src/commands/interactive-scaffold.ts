@@ -70,7 +70,7 @@ export async function interactiveScaffold(options: InteractiveOptions) {
   const existingModules = await getExistingModules(basePath);
   const moduleChoices = [
     { name: `Create new module: ${toKebabCase(entityName)}`, value: '__new__' },
-    ...existingModules.map(m => ({ name: `Use existing: ${m}`, value: m })),
+    ...existingModules.map((m) => ({ name: `Use existing: ${m}`, value: m })),
   ];
 
   const { moduleChoice } = await inquirer.prompt([
@@ -101,19 +101,8 @@ export async function interactiveScaffold(options: InteractiveOptions) {
     moduleName = newModuleName;
   }
 
-  // Step 3: ORM choice
-  const { orm } = await inquirer.prompt([
-    {
-      type: 'list',
-      name: 'orm',
-      message: 'Which ORM do you want to use?',
-      choices: [
-        { name: 'TypeORM - Traditional ORM with decorators', value: 'typeorm' },
-        { name: 'Prisma - Modern type-safe database client', value: 'prisma' },
-      ],
-      default: 'typeorm',
-    },
-  ]);
+  // Step 3: persistence is TypeORM in version 4
+  const orm = 'typeorm';
 
   // Step 4: Fields
   const fields: FieldInput[] = [];
@@ -193,7 +182,11 @@ export async function interactiveScaffold(options: InteractiveOptions) {
       modifiers,
     });
 
-    console.log(chalk.green(`  ✓ Added field: ${fieldName}: ${fieldType}${modifiers.length > 0 ? ' [' + modifiers.join(', ') + ']' : ''}`));
+    console.log(
+      chalk.green(
+        `  ✓ Added field: ${fieldName}: ${fieldType}${modifiers.length > 0 ? ' [' + modifiers.join(', ') + ']' : ''}`,
+      ),
+    );
   }
 
   // Step 5: Additional options
@@ -203,10 +196,8 @@ export async function interactiveScaffold(options: InteractiveOptions) {
       name: 'additionalOptions',
       message: 'Additional options:',
       choices: [
-        { name: 'Generate unit tests', value: 'withTests', checked: false },
-        { name: 'Include domain events', value: 'withEvents', checked: false },
-        { name: 'Include query handlers', value: 'withQueries', checked: true },
-        { name: 'Omit generic delete operation', value: 'noDelete', checked: false },
+        { name: 'Add a public ID (UUIDv4) shown outside', value: 'publicId', checked: false },
+        { name: 'Omit the delete operation', value: 'noDelete', checked: false },
         { name: 'Install dependencies', value: 'installDeps', checked: false },
       ],
     },
@@ -216,9 +207,13 @@ export async function interactiveScaffold(options: InteractiveOptions) {
   console.log(chalk.cyan('\n📋 Summary\n'));
   console.log(`  ${chalk.white('Entity:')} ${toPascalCase(entityName)}`);
   console.log(`  ${chalk.white('Module:')} ${toKebabCase(moduleName)}`);
-  console.log(`  ${chalk.white('ORM:')} ${orm === 'prisma' ? 'Prisma' : 'TypeORM'}`);
-  console.log(`  ${chalk.white('Fields:')} ${fields.length > 0 ? fields.map(f => f.name).join(', ') : '(none)'}`);
-  console.log(`  ${chalk.white('Options:')} ${additionalOptions.length > 0 ? additionalOptions.join(', ') : '(none)'}`);
+  console.log(`  ${chalk.white('ORM:')} TypeORM`);
+  console.log(
+    `  ${chalk.white('Fields:')} ${fields.length > 0 ? fields.map((f) => f.name).join(', ') : '(none)'}`,
+  );
+  console.log(
+    `  ${chalk.white('Options:')} ${additionalOptions.length > 0 ? additionalOptions.join(', ') : '(none)'}`,
+  );
 
   const { confirm } = await inquirer.prompt([
     {
@@ -236,7 +231,7 @@ export async function interactiveScaffold(options: InteractiveOptions) {
 
   // Build fields string
   const fieldsString = fields
-    .map(f => {
+    .map((f) => {
       let fieldStr = `${f.name}:${f.type}`;
       if (f.modifiers.length > 0) {
         fieldStr += ':' + f.modifiers.join(':');
@@ -251,12 +246,9 @@ export async function interactiveScaffold(options: InteractiveOptions) {
     path: basePath,
     fields: fieldsString,
     orm,
-    withTests: additionalOptions.includes('withTests'),
-    withEvents: additionalOptions.includes('withEvents'),
-    withQueries: additionalOptions.includes('withQueries'),
+    publicId: additionalOptions.includes('publicId'),
     installDeps: additionalOptions.includes('installDeps'),
     delete: additionalOptions.includes('noDelete') ? false : undefined,
-    complete: true,
   });
 }
 
@@ -268,7 +260,5 @@ async function getExistingModules(basePath: string): Promise<string[]> {
   }
 
   const entries = await fs.readdir(modulesPath, { withFileTypes: true });
-  return entries
-    .filter(entry => entry.isDirectory())
-    .map(entry => entry.name);
+  return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
 }

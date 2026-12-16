@@ -1,0 +1,143 @@
+import { AggregateRoot } from "@shared/domain/aggregates/aggregate-root.base";
+{{#if updateEnabled}}
+import { sameValue } from "@shared/domain/value-objects/value-object.base";
+{{/if}}
+{{#if has.money}}
+import { MoneyValueObject } from "@shared/domain/value-objects/money.value-object";
+import { CurrencyCode } from "@shared/domain/vocabularies/currency-code.vocabulary";
+{{/if}}
+import { {{a.createdEvent.className}} } from "{{a.createdEvent.importPath}}";
+{{#if deleteEnabled}}
+import { {{a.deletedEvent.className}} } from "{{a.deletedEvent.importPath}}";
+{{/if}}
+{{#if updateEnabled}}
+import { {{a.updatedEvent.className}} } from "{{a.updatedEvent.importPath}}";
+{{/if}}
+import { {{a.idVo.className}} } from "{{a.idVo.importPath}}";
+{{#each vocabularies}}
+import { {{this.name}} } from "{{this.importPath}}";
+{{/each}}
+
+/** What {{withArticle e.label}} is made of. */
+export interface {{e.pascal}}Props {
+{{#each fields}}
+  {{this.name}}: {{this.domainType}};
+{{/each}}
+{{#if publicId}}
+  /** UUIDv4 shown outside; the primary key is never shared. */
+  publicId: string;
+{{/if}}
+  createdAt: Date;
+  updatedAt: Date;
+{{#if softDelete}}
+  deletedAt: Date | null;
+{{/if}}
+}
+
+/** {{withArticleCapital e.label}} as its events carry it: plain values only. */
+export interface {{e.pascal}}Snapshot {
+  id: string;
+{{#each fields}}
+  {{this.name}}: {{this.snapshotType}};
+{{/each}}
+{{#if publicId}}
+  publicId: string;
+{{/if}}
+}
+
+/** The fields a new {{e.label}} starts with. */
+export type Create{{e.pascal}}Input = Omit<{{e.pascal}}Props, "createdAt" | "updatedAt"{{#if softDelete}} | "deletedAt"{{/if}}>;
+
+/** What an update may change; a field left out keeps its value. */
+export type {{e.pascal}}Changes = Partial<Pick<{{e.pascal}}Props, {{updatableKeys}}>>;
+
+export class {{a.aggregate.className}} extends AggregateRoot<{{a.idVo.className}}, {{e.pascal}}Props> {
+  private constructor(id: {{a.idVo.className}}, props: {{e.pascal}}Props) {
+    super(id, props);
+  }
+
+  /** A new {{e.label}}. Records {{a.createdEvent.className}}. */
+  static create(id: {{a.idVo.className}}, input: Create{{e.pascal}}Input, now: Date): {{a.aggregate.className}} {
+    const {{e.camel}} = new {{a.aggregate.className}}(id, { ...input, createdAt: now, updatedAt: now{{#if softDelete}}, deletedAt: null{{/if}} });
+    {{e.camel}}.record(new {{a.createdEvent.className}}(id.value, now, {{e.camel}}.toSnapshot()));
+    return {{e.camel}};
+  }
+
+  /** {{withArticleCapital e.label}} read back from storage. Records nothing. */
+  static restore(id: {{a.idVo.className}}, props: {{e.pascal}}Props): {{a.aggregate.className}} {
+    return new {{a.aggregate.className}}(id, props);
+  }
+
+{{#each fields}}
+  get {{this.name}}(): {{this.domainType}} {
+    return this.props.{{this.name}};
+  }
+
+{{/each}}
+{{#if publicId}}
+  get publicId(): string {
+    return this.props.publicId;
+  }
+
+{{/if}}
+  get createdAt(): Date {
+    return this.props.createdAt;
+  }
+
+  get updatedAt(): Date {
+    return this.props.updatedAt;
+  }
+
+{{#if softDelete}}
+  get deletedAt(): Date | null {
+    return this.props.deletedAt;
+  }
+
+{{/if}}
+{{#if tenant}}
+  belongsTo(tenantId: string): boolean {
+    return this.props.tenantId === tenantId;
+  }
+
+{{/if}}
+{{#if updateEnabled}}
+  /** Applies the changes that differ. Records {{a.updatedEvent.className}} naming them; nothing when none differ. */
+  update(changes: {{e.pascal}}Changes, now: Date): void {
+    const changed: Array<keyof {{e.pascal}}Changes> = [];
+{{#each updateFields}}
+    if (changes.{{this.name}} !== undefined && !sameValue(changes.{{this.name}}, this.props.{{this.name}})) {
+      this.props.{{this.name}} = changes.{{this.name}};
+      changed.push("{{this.name}}");
+    }
+{{/each}}
+    if (changed.length === 0) {
+      return;
+    }
+    this.props.updatedAt = now;
+    this.record(new {{a.updatedEvent.className}}(this.id.value, now, { changed, snapshot: this.toSnapshot() }));
+  }
+{{/if}}
+
+{{#if deleteEnabled}}
+  /** {{#if softDelete}}Marks the {{e.label}} deleted; it is no longer found.{{else}}Records the deletion; the repository removes the row.{{/if}} Records {{a.deletedEvent.className}}. */
+  delete(now: Date): void {
+{{#if softDelete}}
+    this.props.deletedAt = now;
+    this.props.updatedAt = now;
+{{/if}}
+    this.record(new {{a.deletedEvent.className}}(this.id.value, now, { id: this.id.value }));
+  }
+
+{{/if}}
+  toSnapshot(): {{e.pascal}}Snapshot {
+    return {
+      id: this.id.value,
+{{#each fields}}
+      {{this.name}}: {{this.toSnapshot}},
+{{/each}}
+{{#if publicId}}
+      publicId: this.props.publicId,
+{{/if}}
+    };
+  }
+}

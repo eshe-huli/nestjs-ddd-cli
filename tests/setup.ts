@@ -15,8 +15,11 @@ global.console = {
   debug: jest.fn(),
 };
 
-// Test helpers
-export const TEST_OUTPUT_DIR = path.join(__dirname, '.test-output');
+// One scratch folder per Jest worker: parallel suites never empty each other's.
+export const TEST_OUTPUT_DIR = path.join(
+  __dirname,
+  `.test-output-${process.env['JEST_WORKER_ID'] ?? '0'}`,
+);
 
 // Clean up test output directory before each test
 beforeEach(async () => {

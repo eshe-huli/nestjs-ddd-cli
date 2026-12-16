@@ -1,0 +1,38 @@
+/** PARC's decision request and answer, in its own words (MODEL). */
+export interface ParcDecisionCheckRequest {
+  readonly subjectId: string;
+  readonly businessId: string;
+  readonly clientAppId: string;
+  readonly service: string;
+  readonly permission: string;
+  readonly action?: string;
+}
+
+export interface ParcDecision {
+  readonly allowed: boolean;
+  /** Recorded with the protected change, in the same transaction (EFFECT). */
+  readonly decisionReference: string;
+  readonly decisionId?: string;
+}
+
+/** Reads PARC's answer where it enters; anything else is no decision (EDGE). */
+export function parseParcDecision(payload: unknown): ParcDecision | null {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    return null;
+  }
+  const record = payload as Record<string, unknown>;
+  const allowed = record["allowed"];
+  const reference = record["decisionReference"];
+  const decisionId = record["decisionId"];
+  if (typeof allowed !== "boolean" || typeof reference !== "string" || reference.trim() === "") {
+    return null;
+  }
+  if (decisionId !== undefined && (typeof decisionId !== "string" || decisionId.trim() === "")) {
+    return null;
+  }
+  return {
+    allowed,
+    decisionReference: reference.trim(),
+    ...(typeof decisionId === "string" ? { decisionId: decisionId.trim() } : {}),
+  };
+}

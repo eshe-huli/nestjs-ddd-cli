@@ -1,0 +1,27 @@
+import { SetMetadata } from "@nestjs/common";
+import { ConsumeOptions } from "../message.types";
+
+export const SUBSCRIBE_METADATA = "message:subscribe";
+
+export interface SubscribeConfig extends Partial<ConsumeOptions> {
+  messageType: string;
+  queue: string;
+  exchange?: string;
+  routingKey?: string;
+}
+
+/**
+ * Decorator to subscribe a method to a message type
+ */
+export function Subscribe(config: SubscribeConfig): MethodDecorator {
+  return SetMetadata(SUBSCRIBE_METADATA, config);
+}
+
+/**
+ * Decorator to mark a class as a message handler
+ */
+export function MessageHandler(): ClassDecorator {
+  return (target) => {
+    Reflect.defineMetadata("message:handler", true, target);
+  };
+}

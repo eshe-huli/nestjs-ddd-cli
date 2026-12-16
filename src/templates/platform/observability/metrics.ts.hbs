@@ -1,0 +1,137 @@
+/**
+ * Metrics Collection
+ * Custom metrics for observability
+ */
+
+import { metrics, Counter, Histogram, UpDownCounter, Gauge } from '@opentelemetry/api';
+
+export interface MetricLabels {
+  [key: string]: string | number;
+}
+
+/**
+ * Metrics registry
+ */
+export class MetricsRegistry {
+  private readonly meter = metrics.getMeter('application');
+  private readonly counters = new Map<string, Counter>();
+  private readonly histograms = new Map<string, Histogram>();
+  private readonly gauges = new Map<string, any>();
+
+  /**
+   * Get or create a counter
+   */
+  counter(name: string, description?: string): Counter {
+    let counter = this.counters.get(name);
+    if (!counter) {
+      counter = this.meter.createCounter(name, { description });
+      this.counters.set(name, counter);
+    }
+    return counter;
+  }
+
+  /**
+   * Get or create a histogram
+   */
+  histogram(name: string, description?: string): Histogram {
+    let histogram = this.histograms.get(name);
+    if (!histogram) {
+      histogram = this.meter.createHistogram(name, { description });
+      this.histograms.set(name, histogram);
+    }
+    return histogram;
+  }
+
+  /**
+   * Increment a counter
+   */
+  increment(name: string, value: number = 1, labels?: MetricLabels): void {
+    this.counter(name).add(value, labels);
+  }
+
+  /**
+   * Record a histogram value
+   */
+  record(name: string, value: number, labels?: MetricLabels): void {
+    this.histogram(name).record(value, labels);
+  }
+
+  /**
+   * Time a function execution
+   */
+  async time<T>(name: string, fn: () => Promise<T>, labels?: MetricLabels): Promise<T> {
+    const start = Date.now();
+    try {
+      return await fn();
+    } finally {
+      this.record(name, Date.now() - start, labels);
+    }
+  }
+}
+
+/**
+ * Default metrics registry
+ */
+export const metricsRegistry = new MetricsRegistry();
+
+/**
+ * Metric decorator
+ */
+export function Metric(name: string, type: 'counter' | 'histogram' = 'histogram'): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    const originalMethod = descriptor.value;
+
+    descriptor.value = async function (...args: any[]) {
+      const labels = {
+        class: target.constructor.name,
+        method: String(propertyKey),
+      };
+
+      if (type === 'counter') {
+        metricsRegistry.increment(name, 1, labels);
+        return originalMethod.apply(this, args);
+      }
+
+      return metricsRegistry.time(`${name}_duration_ms`, () => originalMethod.apply(this, args), labels);
+    };
+
+    return descriptor;
+  };
+}
+
+/**
+ * Common application metrics
+ */
+export const AppMetrics = {
+  httpRequestsTotal: (method: string, path: string, status: number) => {
+    metricsRegistry.increment('http_requests_total', 1, { method, path, status: String(status) });
+  },
+
+  httpRequestDuration: (method: string, path: string, durationMs: number) => {
+    metricsRegistry.record('http_request_duration_ms', durationMs, { method, path });
+  },
+
+  dbQueryDuration: (operation: string, table: string, durationMs: number) => {
+    metricsRegistry.record('db_query_duration_ms', durationMs, { operation, table });
+  },
+
+  externalCallDuration: (service: string, operation: string, durationMs: number) => {
+    metricsRegistry.record('external_call_duration_ms', durationMs, { service, operation });
+  },
+
+  errorCount: (type: string, service: string) => {
+    metricsRegistry.increment('errors_total', 1, { type, service });
+  },
+
+  cacheHit: (cache: string) => {
+    metricsRegistry.increment('cache_hits_total', 1, { cache });
+  },
+
+  cacheMiss: (cache: string) => {
+    metricsRegistry.increment('cache_misses_total', 1, { cache });
+  },
+};

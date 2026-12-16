@@ -13,11 +13,11 @@ describe('emitted internal service credential redaction', () => {
         'Dry-run is currently supported only',
       );
       await expect(
-        readFile(path.join(target, 'src/shared/logging/logger.config.ts'), 'utf8'),
+        readFile(path.join(target, 'src/platform/logging/logger.config.ts'), 'utf8'),
       ).rejects.toMatchObject({ code: 'ENOENT' });
       await applyRecipe('health', { path: target });
       const source = await readFile(
-        path.join(target, 'src/shared/logging/logger.config.ts'),
+        path.join(target, 'src/platform/logging/logger.config.ts'),
         'utf8',
       );
       expect(source).toContain('"req.headers[\'x-internal-api-key\']"');
@@ -37,7 +37,7 @@ describe('emitted internal service credential redaction', () => {
     try {
       await applyRecipe('health', { path: target });
       const source = await readFile(
-        path.join(target, 'src/shared/logging/request-context.ts'),
+        path.join(target, 'src/platform/logging/request-context.ts'),
         'utf8',
       );
       expect(source).toContain('import { randomUUID } from "node:crypto"');

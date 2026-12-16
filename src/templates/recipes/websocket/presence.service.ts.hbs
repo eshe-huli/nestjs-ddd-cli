@@ -1,0 +1,102 @@
+import { Injectable, Logger } from "@nestjs/common";
+import { Server } from "socket.io";
+
+export interface UserPresence {
+  userId: string;
+  status: "online" | "away" | "busy" | "offline";
+  lastSeen: Date;
+  metadata?: Record<string, any>;
+}
+
+@Injectable()
+export class PresenceService {
+  private readonly logger = new Logger(PresenceService.name);
+  private presence: Map<string, UserPresence> = new Map();
+  private server: Server;
+
+  setServer(server: Server) {
+    this.server = server;
+  }
+
+  /**
+   * Set user as online
+   */
+  setOnline(userId: string, metadata?: Record<string, any>) {
+    const presence: UserPresence = {
+      userId,
+      status: "online",
+      lastSeen: new Date(),
+      metadata,
+    };
+    this.presence.set(userId, presence);
+    this.broadcastPresence(userId, presence);
+  }
+
+  /**
+   * Set user as offline
+   */
+  setOffline(userId: string) {
+    const presence = this.presence.get(userId);
+    if (presence) {
+      presence.status = "offline";
+      presence.lastSeen = new Date();
+      this.broadcastPresence(userId, presence);
+    }
+  }
+
+  /**
+   * Update user status
+   */
+  updateStatus(userId: string, status: UserPresence["status"]) {
+    const presence = this.presence.get(userId);
+    if (presence) {
+      presence.status = status;
+      presence.lastSeen = new Date();
+      this.broadcastPresence(userId, presence);
+    }
+  }
+
+  /**
+   * Get user presence
+   */
+  getPresence(userId: string): UserPresence | undefined {
+    return this.presence.get(userId);
+  }
+
+  /**
+   * Get all online users
+   */
+  getOnlineUsers(): UserPresence[] {
+    return Array.from(this.presence.values()).filter(
+      (p) => p.status !== "offline"
+    );
+  }
+
+  /**
+   * Check if user is online
+   */
+  isOnline(userId: string): boolean {
+    const presence = this.presence.get(userId);
+    return presence?.status === "online";
+  }
+
+  /**
+   * Get presence for multiple users
+   */
+  getMultiplePresence(userIds: string[]): Map<string, UserPresence> {
+    const result = new Map<string, UserPresence>();
+    for (const id of userIds) {
+      const presence = this.presence.get(id);
+      if (presence) {
+        result.set(id, presence);
+      }
+    }
+    return result;
+  }
+
+  private broadcastPresence(userId: string, presence: UserPresence) {
+    if (this.server) {
+      this.server.emit("presence_update", { userId, presence });
+    }
+  }
+}

@@ -1,0 +1,123 @@
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+
+interface ConnectionInfo {
+  id: string;
+  userId?: string;
+  connectedAt: Date;
+  subscriptions: Set<string>;
+  metadata: Record<string, any>;
+}
+
+/**
+ * Manages WebSocket connections for GraphQL subscriptions
+ */
+@Injectable()
+export class ConnectionManager implements OnModuleDestroy {
+  private readonly logger = new Logger(ConnectionManager.name);
+  private readonly connections: Map<string, ConnectionInfo> = new Map();
+
+  async onModuleDestroy(): Promise<void> {
+    this.connections.clear();
+  }
+
+  /**
+   * Register a new connection
+   */
+  addConnection(connectionId: string, userId?: string, metadata?: Record<string, any>): void {
+    this.connections.set(connectionId, {
+      id: connectionId,
+      userId,
+      connectedAt: new Date(),
+      subscriptions: new Set(),
+      metadata: metadata || {},
+    });
+
+    this.logger.debug(`Connection added: ${connectionId} (user: ${userId || 'anonymous'})`);
+  }
+
+  /**
+   * Remove a connection
+   */
+  removeConnection(connectionId: string): void {
+    this.connections.delete(connectionId);
+    this.logger.debug(`Connection removed: ${connectionId}`);
+  }
+
+  /**
+   * Add subscription to connection
+   */
+  addSubscription(connectionId: string, subscriptionId: string): void {
+    const connection = this.connections.get(connectionId);
+    if (connection) {
+      connection.subscriptions.add(subscriptionId);
+    }
+  }
+
+  /**
+   * Remove subscription from connection
+   */
+  removeSubscription(connectionId: string, subscriptionId: string): void {
+    const connection = this.connections.get(connectionId);
+    if (connection) {
+      connection.subscriptions.delete(subscriptionId);
+    }
+  }
+
+  /**
+   * Get connection by ID
+   */
+  getConnection(connectionId: string): ConnectionInfo | undefined {
+    return this.connections.get(connectionId);
+  }
+
+  /**
+   * Get all connections for a user
+   */
+  getConnectionsByUserId(userId: string): ConnectionInfo[] {
+    return Array.from(this.connections.values()).filter(
+      (conn) => conn.userId === userId,
+    );
+  }
+
+  /**
+   * Get all active connections
+   */
+  getAllConnections(): ConnectionInfo[] {
+    return Array.from(this.connections.values());
+  }
+
+  /**
+   * Get connection count
+   */
+  getConnectionCount(): number {
+    return this.connections.size;
+  }
+
+  /**
+   * Get connections subscribed to a specific event
+   */
+  getConnectionsBySubscription(subscriptionName: string): ConnectionInfo[] {
+    return Array.from(this.connections.values()).filter(
+      (conn) => conn.subscriptions.has(subscriptionName),
+    );
+  }
+
+  /**
+   * Update connection metadata
+   */
+  updateMetadata(connectionId: string, metadata: Record<string, any>): void {
+    const connection = this.connections.get(connectionId);
+    if (connection) {
+      connection.metadata = { ...connection.metadata, ...metadata };
+    }
+  }
+
+  /**
+   * Check if user has active connection
+   */
+  isUserConnected(userId: string): boolean {
+    return Array.from(this.connections.values()).some(
+      (conn) => conn.userId === userId,
+    );
+  }
+}

@@ -1,0 +1,53 @@
+/**
+ * Feature Decorators
+ * Mark endpoints and methods with feature flag requirements
+ */
+
+import { SetMetadata, applyDecorators, UseGuards } from '@nestjs/common';
+import { FeatureGuard } from './feature.guard';
+
+export const FEATURE_KEY = 'feature_flag_key';
+export const FEATURE_FALLBACK = 'feature_fallback';
+
+/**
+ * Require a feature flag to be enabled
+ */
+export function Feature(key: string, options?: { fallback?: any }) {
+  return applyDecorators(
+    SetMetadata(FEATURE_KEY, key),
+    SetMetadata(FEATURE_FALLBACK, options?.fallback),
+    UseGuards(FeatureGuard),
+  );
+}
+
+/**
+ * Mark as beta feature
+ */
+export function BetaFeature(key: string) {
+  return Feature(`beta:${key}`);
+}
+
+/**
+ * Mark as experimental feature
+ */
+export function ExperimentalFeature(key: string) {
+  return Feature(`experimental:${key}`);
+}
+
+/**
+ * Mark feature with variant requirement
+ */
+export function FeatureVariant(key: string, variant: string) {
+  return applyDecorators(
+    SetMetadata(FEATURE_KEY, key),
+    SetMetadata('feature_variant', variant),
+    UseGuards(FeatureGuard),
+  );
+}
+
+/**
+ * Skip feature flag check (useful for overriding in tests)
+ */
+export function SkipFeatureCheck() {
+  return SetMetadata('skip_feature_check', true);
+}

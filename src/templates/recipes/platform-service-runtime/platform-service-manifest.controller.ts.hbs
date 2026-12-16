@@ -1,0 +1,12 @@
+import { Controller, Get, UseGuards } from "@nestjs/common";
+import { platformServiceManifest } from "./platform-service.manifest";
+import { PlatformManifestGuard } from "./platform-manifest.guard";
+
+@Controller("internal/platform")
+@UseGuards(PlatformManifestGuard)
+export class PlatformServiceManifestController {
+  @Get("manifest")
+  manifest() {
+    return platformServiceManifest;
+  }
+}

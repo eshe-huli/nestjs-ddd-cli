@@ -1,0 +1,174 @@
+import { Controller, Get, HttpCode, HttpStatus, Res } from '@nestjs/common';
+import { Response } from 'express';
+import {
+  HealthCheck,
+  HealthCheckService,
+  HealthCheckResult,
+} from '@nestjs/terminus';
+import {
+  DependencyHealthIndicator,
+  DatabaseHealthIndicator,
+  MemoryHealthIndicator,
+  HealthStatus,
+} from './health-indicators';
+
+interface ProbeResponse {
+  status: HealthStatus;
+  timestamp: string;
+  uptime: number;
+  checks?: Record<string, any>;
+}
+
+/**
+ * Health check controller with Kubernetes probe support
+ */
+@Controller('health')
+export class HealthController {
+  private startTime: Date;
+  private ready: boolean = false;
+
+  constructor(
+    private readonly health: HealthCheckService,
+    private readonly dependencyHealth: DependencyHealthIndicator,
+    private readonly dbHealth: DatabaseHealthIndicator,
+    private readonly memoryHealth: MemoryHealthIndicator,
+  ) {
+    this.startTime = new Date();
+  }
+
+  /**
+   * Liveness probe - Is the application running?
+   * Returns 200 if the process is alive, regardless of dependency health
+   */
+  @Get('live')
+  @HttpCode(HttpStatus.OK)
+  async liveness(@Res() res: Response): Promise<void> {
+    const response: ProbeResponse = {
+      status: 'healthy',
+      timestamp: new Date().toISOString(),
+      uptime: this.getUptimeSeconds(),
+    };
+
+    res.status(HttpStatus.OK).json(response);
+  }
+
+  /**
+   * Readiness probe - Is the application ready to receive traffic?
+   * Returns 200 only if all critical dependencies are healthy
+   */
+  @Get('ready')
+  async readiness(@Res() res: Response): Promise<void> {
+    const checks = this.dependencyHealth.getAllHealthStates();
+    const overallStatus = this.dependencyHealth.getOverallStatus();
+
+    const response: ProbeResponse = {
+      status: overallStatus,
+      timestamp: new Date().toISOString(),
+      uptime: this.getUptimeSeconds(),
+      checks: checks.reduce((acc, check) => {
+        acc[check.name] = {
+          status: check.status,
+          responseTimeMs: check.responseTimeMs,
+          lastCheck: check.lastCheck,
+        };
+        return acc;
+      }, {} as Record<string, any>),
+    };
+
+    const httpStatus = overallStatus === 'unhealthy'
+      ? HttpStatus.SERVICE_UNAVAILABLE
+      : HttpStatus.OK;
+
+    res.status(httpStatus).json(response);
+  }
+
+  /**
+   * Startup probe - Has the application finished initialization?
+   * Kubernetes uses this to know when to start liveness/readiness checks
+   */
+  @Get('startup')
+  async startup(@Res() res: Response): Promise<void> {
+    const response: ProbeResponse = {
+      status: this.ready ? 'healthy' : 'unhealthy',
+      timestamp: new Date().toISOString(),
+      uptime: this.getUptimeSeconds(),
+    };
+
+    const httpStatus = this.ready
+      ? HttpStatus.OK
+      : HttpStatus.SERVICE_UNAVAILABLE;
+
+    res.status(httpStatus).json(response);
+  }
+
+  /**
+   * Mark application as ready (call after initialization)
+   */
+  markReady(): void {
+    this.ready = true;
+  }
+
+  /**
+   * Mark application as not ready (e.g., during graceful shutdown)
+   */
+  markNotReady(): void {
+    this.ready = false;
+  }
+
+  /**
+   * Detailed health check with all indicators
+   */
+  @Get()
+  @HealthCheck()
+  async check(): Promise<HealthCheckResult> {
+    return this.health.check([
+      // Memory check
+      () => this.memoryHealth.check('memory', {
+        heapUsedThreshold: 500, // MB
+        rssThreshold: 1000, // MB
+      }),
+      // Add more checks here
+    ]);
+  }
+
+  /**
+   * Deep health check - checks all dependencies
+   */
+  @Get('deep')
+  async deepCheck(@Res() res: Response): Promise<void> {
+    const startTime = Date.now();
+    const checks = this.dependencyHealth.getAllHealthStates();
+    const overallStatus = this.dependencyHealth.getOverallStatus();
+
+    const response = {
+      status: overallStatus,
+      timestamp: new Date().toISOString(),
+      uptime: this.getUptimeSeconds(),
+      checkDurationMs: Date.now() - startTime,
+      dependencies: checks.map((check) => ({
+        name: check.name,
+        status: check.status,
+        responseTimeMs: check.responseTimeMs,
+        message: check.message,
+        lastCheck: check.lastCheck,
+        consecutiveFailures: check.consecutiveFailures,
+      })),
+      system: {
+        memory: process.memoryUsage(),
+        cpu: process.cpuUsage(),
+        nodeVersion: process.version,
+        pid: process.pid,
+      },
+    };
+
+    const httpStatus = overallStatus === 'unhealthy'
+      ? HttpStatus.SERVICE_UNAVAILABLE
+      : HttpStatus.OK;
+
+    res.status(httpStatus).json(response);
+  }
+
+  private getUptimeSeconds(): number {
+    return Math.floor((Date.now() - this.startTime.getTime()) / 1000);
+  }
+}

@@ -1,0 +1,249 @@
+/**
+ * Schema Validator
+ * Validates data against JSON schemas
+ */
+
+import Ajv, { ValidateFunction } from 'ajv';
+import addFormats from 'ajv-formats';
+
+export interface Schema {
+  $id?: string;
+  type: string;
+  properties?: Record<string, Schema | SchemaRef>;
+  items?: Schema | SchemaRef;
+  required?: string[];
+  additionalProperties?: boolean | Schema;
+  enum?: any[];
+  const?: any;
+  format?: string;
+  pattern?: string;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  minItems?: number;
+  maxItems?: number;
+  uniqueItems?: boolean;
+  oneOf?: (Schema | SchemaRef)[];
+  anyOf?: (Schema | SchemaRef)[];
+  allOf?: (Schema | SchemaRef)[];
+  not?: Schema | SchemaRef;
+  if?: Schema | SchemaRef;
+  then?: Schema | SchemaRef;
+  else?: Schema | SchemaRef;
+}
+
+export interface SchemaRef {
+  $ref: string;
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  errors: ValidationError[];
+}
+
+export interface ValidationError {
+  path: string;
+  message: string;
+  keyword: string;
+  params: Record<string, any>;
+}
+
+/**
+ * Schema Validator
+ */
+export class SchemaValidator {
+  private ajv: Ajv;
+  private schemas: Map<string, ValidateFunction> = new Map();
+
+  constructor() {
+    this.ajv = new Ajv({
+      allErrors: true,
+      strict: false,
+      validateFormats: true,
+    });
+    addFormats(this.ajv);
+  }
+
+  /**
+   * Register a schema
+   */
+  register(id: string, schema: Schema): void {
+    this.ajv.addSchema({ ...schema, $id: id });
+    this.schemas.set(id, this.ajv.compile({ $ref: id }));
+  }
+
+  /**
+   * Validate data against a registered schema
+   */
+  validate(schemaId: string, data: any): ValidationResult {
+    const validator = this.schemas.get(schemaId);
+
+    if (!validator) {
+      return {
+        valid: false,
+        errors: [
+          {
+            path: '',
+            message: `Schema not found: ${schemaId}`,
+            keyword: 'schema',
+            params: { schemaId },
+          },
+        ],
+      };
+    }
+
+    const valid = validator(data);
+
+    if (valid) {
+      return { valid: true, errors: [] };
+    }
+
+    return {
+      valid: false,
+      errors: (validator.errors || []).map(error => ({
+        path: error.instancePath || '/',
+        message: error.message || 'Validation failed',
+        keyword: error.keyword,
+        params: error.params,
+      })),
+    };
+  }
+
+  /**
+   * Validate data against an inline schema
+   */
+  validateInline(schema: Schema, data: any): ValidationResult {
+    const validate = this.ajv.compile(schema);
+    const valid = validate(data);
+
+    if (valid) {
+      return { valid: true, errors: [] };
+    }
+
+    return {
+      valid: false,
+      errors: (validate.errors || []).map(error => ({
+        path: error.instancePath || '/',
+        message: error.message || 'Validation failed',
+        keyword: error.keyword,
+        params: error.params,
+      })),
+    };
+  }
+
+  /**
+   * Check if schema is registered
+   */
+  has(schemaId: string): boolean {
+    return this.schemas.has(schemaId);
+  }
+
+  /**
+   * Remove a schema
+   */
+  remove(schemaId: string): void {
+    this.ajv.removeSchema(schemaId);
+    this.schemas.delete(schemaId);
+  }
+}
+
+/**
+ * Schema builder for fluent API
+ */
+export class SchemaBuilder {
+  private schema: Schema = { type: 'object' };
+
+  type(type: string): this {
+    this.schema.type = type;
+    return this;
+  }
+
+  property(name: string, schema: Schema | SchemaRef): this {
+    if (!this.schema.properties) {
+      this.schema.properties = {};
+    }
+    this.schema.properties[name] = schema;
+    return this;
+  }
+
+  required(...fields: string[]): this {
+    this.schema.required = fields;
+    return this;
+  }
+
+  items(schema: Schema | SchemaRef): this {
+    this.schema.items = schema;
+    return this;
+  }
+
+  enum(...values: any[]): this {
+    this.schema.enum = values;
+    return this;
+  }
+
+  format(format: string): this {
+    this.schema.format = format;
+    return this;
+  }
+
+  pattern(pattern: string): this {
+    this.schema.pattern = pattern;
+    return this;
+  }
+
+  min(value: number): this {
+    this.schema.minimum = value;
+    return this;
+  }
+
+  max(value: number): this {
+    this.schema.maximum = value;
+    return this;
+  }
+
+  build(): Schema {
+    return { ...this.schema };
+  }
+}
+
+/**
+ * Create schema builder
+ */
+export function schema(): SchemaBuilder {
+  return new SchemaBuilder();
+}
+
+/**
+ * Common schema templates
+ */
+export const CommonSchemas = {
+  uuid: { type: 'string', format: 'uuid' } as Schema,
+  email: { type: 'string', format: 'email' } as Schema,
+  date: { type: 'string', format: 'date' } as Schema,
+  dateTime: { type: 'string', format: 'date-time' } as Schema,
+  uri: { type: 'string', format: 'uri' } as Schema,
+  positiveInteger: { type: 'integer', minimum: 1 } as Schema,
+  nonNegativeInteger: { type: 'integer', minimum: 0 } as Schema,
+
+  pagination: {
+    type: 'object',
+    properties: {
+      page: { type: 'integer', minimum: 1 },
+      pageSize: { type: 'integer', minimum: 1, maximum: 100 },
+      total: { type: 'integer', minimum: 0 },
+      totalPages: { type: 'integer', minimum: 0 },
+    },
+    required: ['page', 'pageSize', 'total', 'totalPages'],
+  } as Schema,
+
+  error: {
+    type: 'object',
+    properties: {
+      statusCode: { type: 'integer' },
+      message: { type: 'string' },
+      error: { type: 'string' },
+    },
+    required: ['statusCode', 'message'],
+  } as Schema,
+};

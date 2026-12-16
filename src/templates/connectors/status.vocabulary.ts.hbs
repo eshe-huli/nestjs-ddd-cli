@@ -1,0 +1,15 @@
+/**
+ * {{p.label}}'s status codes as a type (TYPE). List the codes from {{p.label}}'s
+ * documentation. A code not listed is unknown: its outcome is reconciled,
+ * never treated as a failure (EFFECT).
+ */
+export const {{p.pascal}}Status = {} as const;
+
+export type {{p.pascal}}Status = (typeof {{p.pascal}}Status)[keyof typeof {{p.pascal}}Status];
+
+const KNOWN: ReadonlySet<string> = new Set<string>(Object.values({{p.pascal}}Status));
+
+/** The status for a wire code, or null when the code is unknown. */
+export function {{p.camel}}StatusFromWire(code: string): {{p.pascal}}Status | null {
+  return KNOWN.has(code) ? (code as {{p.pascal}}Status) : null;
+}

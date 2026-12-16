@@ -1,0 +1,27 @@
+export interface DatabaseConnectionConfig {
+  name: string;
+  type: 'postgres' | 'mysql' | 'mongodb' | 'sqlite';
+  host?: string;
+  port?: number;
+  username?: string;
+  password?: string;
+  database?: string;
+  url?: string;
+  synchronize?: boolean;
+  logging?: boolean;
+  entities?: string[];
+}
+
+export interface MultiDatabaseConfig {
+  default: string;
+  connections: Record<string, DatabaseConnectionConfig>;
+}
+
+export type ConnectionName = string;
+
+export interface DatabaseHealthStatus {
+  name: string;
+  connected: boolean;
+  latency?: number;
+  error?: string;
+}

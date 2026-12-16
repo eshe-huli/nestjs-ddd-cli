@@ -1,0 +1,60 @@
+import { Injectable, Logger } from "@nestjs/common";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { DataSource, EntityManager } from "typeorm";
+
+interface TransactionScope {
+  readonly manager: EntityManager;
+  readonly afterCommit: Array<() => Promise<void>>;
+}
+
+const scope = new AsyncLocalStorage<TransactionScope>();
+
+/**
+ * The transaction a use case runs in (EFFECT). Repositories, readers and the
+ * outbox take their EntityManager from here, so everything a use case writes
+ * joins its one transaction.
+ */
+@Injectable()
+export class TypeOrmTransactionContext {
+  private readonly logger = new Logger(TypeOrmTransactionContext.name);
+
+  constructor(private readonly dataSource: DataSource) {}
+
+  /** The current transaction's manager, or the default one outside a transaction. */
+  manager(): EntityManager {
+    return scope.getStore()?.manager ?? this.dataSource.manager;
+  }
+
+  isActive(): boolean {
+    return scope.getStore() !== undefined;
+  }
+
+  /** Runs the work in one transaction; joins the current one when there is one. */
+  async run<TResult>(work: () => Promise<TResult>): Promise<TResult> {
+    if (this.isActive()) {
+      return work();
+    }
+    const afterCommit: Array<() => Promise<void>> = [];
+    const result = await this.dataSource.transaction((manager) =>
+      scope.run({ manager, afterCommit }, work),
+    );
+    for (const callback of afterCommit) {
+      try {
+        await callback();
+      } catch (error) {
+        this.logger.error("An after-commit step failed", error instanceof Error ? error.stack : String(error));
+      }
+    }
+    return result;
+  }
+
+  /** Runs the callback once the current transaction commits, or now outside one. */
+  async afterCommit(callback: () => Promise<void>): Promise<void> {
+    const current = scope.getStore();
+    if (current === undefined) {
+      await callback();
+      return;
+    }
+    current.afterCommit.push(callback);
+  }
+}

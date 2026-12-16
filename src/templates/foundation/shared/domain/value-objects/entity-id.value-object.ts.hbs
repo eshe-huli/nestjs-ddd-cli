@@ -1,0 +1,27 @@
+import { isUuid } from "@shared/domain/constants/uuid.constants";
+import { InvalidIdentifierError } from "@shared/domain/errors/invalid-identifier.error";
+import { ValueObject } from "@shared/domain/value-objects/value-object.base";
+
+/**
+ * A typed UUID identity (TYPE). Each aggregate and entity has its own
+ * subclass with a private brand, so a payment ID can never be passed where a
+ * refund ID is expected. The ID itself comes from IdGeneratorPort, never
+ * from the domain.
+ */
+export abstract class EntityIdValueObject extends ValueObject<{ value: string }> {
+  protected constructor(value: string) {
+    const normalized = value.toLowerCase();
+    if (!isUuid(normalized)) {
+      throw new InvalidIdentifierError();
+    }
+    super({ value: normalized });
+  }
+
+  get value(): string {
+    return this.props.value;
+  }
+
+  override toString(): string {
+    return this.props.value;
+  }
+}

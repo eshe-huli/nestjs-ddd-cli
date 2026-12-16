@@ -1,0 +1,168 @@
+/**
+ * Secure Cookie Configuration
+ * OWASP A07:2021 - Authentication best practices
+ */
+
+import { CookieOptions } from 'express';
+import { Logger } from '@nestjs/common';
+
+const logger = new Logger('CookieConfig');
+
+export interface SecureCookieOptions {
+  name: string;
+  isProduction?: boolean;
+  domain?: string;
+  maxAgeSeconds?: number;
+}
+
+/**
+ * Create secure cookie options
+ * - HttpOnly to prevent XSS access
+ * - Secure flag for HTTPS-only
+ * - SameSite to prevent CSRF
+ * - Proper path and domain scoping
+ */
+export function createSecureCookieOptions(options: SecureCookieOptions): CookieOptions {
+  const {
+    isProduction = process.env.NODE_ENV === 'production',
+    domain,
+    maxAgeSeconds = 3600, // 1 hour default
+  } = options;
+
+  return {
+    // Prevent JavaScript access (XSS protection)
+    httpOnly: true,
+
+    // Only send over HTTPS in production
+    secure: isProduction,
+
+    // Strict SameSite prevents CSRF
+    // Use 'lax' if you need cross-site GET requests (e.g., OAuth redirects)
+    sameSite: 'strict',
+
+    // Scope to specific path
+    path: '/',
+
+    // Domain scoping (omit to use current domain only)
+    domain: domain,
+
+    // Set explicit expiry
+    maxAge: maxAgeSeconds * 1000, // Express uses milliseconds
+
+    // Signed cookies for integrity (requires cookie-parser with secret)
+    signed: true,
+  };
+}
+
+/**
+ * Session cookie configuration
+ */
+export function createSessionCookieOptions(options: {
+  isProduction?: boolean;
+  sessionMaxAgeHours?: number;
+}): CookieOptions {
+  const {
+    isProduction = process.env.NODE_ENV === 'production',
+    sessionMaxAgeHours = 24,
+  } = options;
+
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: 'strict',
+    path: '/',
+    maxAge: sessionMaxAgeHours * 60 * 60 * 1000,
+    signed: true,
+  };
+}
+
+/**
+ * Authentication token cookie options
+ * More restrictive for auth tokens
+ */
+export function createAuthCookieOptions(options: {
+  isProduction?: boolean;
+  tokenMaxAgeMinutes?: number;
+  domain?: string;
+}): CookieOptions {
+  const {
+    isProduction = process.env.NODE_ENV === 'production',
+    tokenMaxAgeMinutes = 15, // Short-lived for security
+    domain,
+  } = options;
+
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: 'strict',
+    path: '/',
+    domain,
+    maxAge: tokenMaxAgeMinutes * 60 * 1000,
+    signed: true,
+  };
+}
+
+/**
+ * Refresh token cookie options
+ * Longer lived but more restricted
+ */
+export function createRefreshTokenCookieOptions(options: {
+  isProduction?: boolean;
+  maxAgeDays?: number;
+  domain?: string;
+}): CookieOptions {
+  const {
+    isProduction = process.env.NODE_ENV === 'production',
+    maxAgeDays = 7,
+    domain,
+  } = options;
+
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: 'strict',
+    // Restrict refresh token to specific path
+    path: '/auth/refresh',
+    domain,
+    maxAge: maxAgeDays * 24 * 60 * 60 * 1000,
+    signed: true,
+  };
+}
+
+/**
+ * Clear cookie securely
+ */
+export function clearCookieOptions(isProduction: boolean = process.env.NODE_ENV === 'production'): CookieOptions {
+  return {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: 'strict',
+    path: '/',
+    maxAge: 0,
+    expires: new Date(0),
+  };
+}
+
+/**
+ * Cookie name constants with prefix for clarity
+ */
+export const CookieNames = {
+  SESSION: '__Host-session',      // __Host- prefix requires Secure and Path=/
+  ACCESS_TOKEN: '__Host-access',
+  REFRESH_TOKEN: '__Host-refresh',
+  CSRF: '__Host-csrf',
+} as const;
+
+/**
+ * Validate cookie name follows security best practices
+ * __Host- prefix ensures Secure, no Domain, Path=/
+ * __Secure- prefix ensures Secure
+ */
+export function validateCookieName(name: string, isProduction: boolean): void {
+  if (isProduction) {
+    if (name.startsWith('__Host-') || name.startsWith('__Secure-')) {
+      return; // Valid secure prefix
+    }
+    logger.warn(`Cookie "${name}" should use __Host- or __Secure- prefix in production`);
+  }
+}

@@ -1,0 +1,24 @@
+import { Entity } from "@shared/domain/entities/entity.base";
+import { DomainEvent } from "@shared/domain/events/domain-event.base";
+import { EntityIdValueObject } from "@shared/domain/value-objects/entity-id.value-object";
+
+/**
+ * The entry to a consistency boundary (MODEL). Only an aggregate root has a
+ * repository. Every state change records a named event (EVENT) that the use
+ * case publishes with the change.
+ */
+export abstract class AggregateRoot<
+  TId extends EntityIdValueObject,
+  TProps extends object,
+> extends Entity<TId, TProps> {
+  private readonly recordedEvents: DomainEvent[] = [];
+
+  /** Hands the recorded facts to the use case once; a second call returns none. */
+  pullEvents(): readonly DomainEvent[] {
+    return this.recordedEvents.splice(0, this.recordedEvents.length);
+  }
+
+  protected record(event: DomainEvent): void {
+    this.recordedEvents.push(event);
+  }
+}

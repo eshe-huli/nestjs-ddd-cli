@@ -1,0 +1,10 @@
+import { Query } from "@nestjs/cqrs";
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import type { {{a.readModel.className}} } from "{{a.readModel.importPath}}";
+
+/** {{sentence}}. */
+export class {{a.query.className}} extends Query<{{a.readModel.className}}> {
+  constructor(readonly context: ExecutionContext) {
+    super();
+  }
+}

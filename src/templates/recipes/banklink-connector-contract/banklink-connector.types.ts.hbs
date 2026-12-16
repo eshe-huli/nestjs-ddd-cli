@@ -1,0 +1,51 @@
+export type BankConnectorRuntime = "nestjs" | "go-sidecar" | "external";
+
+export type BankConnectorCapability =
+  | "client_lookup"
+  | "account_statement"
+  | "rib_download"
+  | "iban_validation"
+  | "virtual_accounts"
+  | "single_transfer"
+  | "bulk_transfers"
+  | "transfer_status"
+  | "webhook_receiver";
+
+export type BankConnectorHealthStatus = "healthy" | "degraded" | "down" | "unknown";
+
+export interface BankConnectorDescriptor {
+  code: string;
+  displayName: string;
+  country: string;
+  runtime: BankConnectorRuntime;
+  capabilities: BankConnectorCapability[];
+  requiresVpn: boolean;
+  requiresMutualTls: boolean;
+  requiredEnv: string[];
+  healthPath: string;
+}
+
+export interface BankConnectorHealth {
+  connectorCode: string;
+  status: BankConnectorHealthStatus;
+  checkedAt: string;
+  latencyMs?: number;
+  message?: string;
+}
+
+export interface BankConnectorRequestContext {
+  requestId: string;
+  tenantId?: string;
+  businessEntityId?: string;
+  idempotencyKey: string;
+  initiatedBy: string;
+}
+
+export interface BankConnectorResult<TPayload> {
+  success: boolean;
+  payload?: TPayload;
+  providerReference?: string;
+  retryable?: boolean;
+  errorCode?: string;
+  errorMessage?: string;
+}

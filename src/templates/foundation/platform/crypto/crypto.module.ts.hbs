@@ -1,0 +1,15 @@
+import { Global, Module } from "@nestjs/common";
+import { OPERATION_KEY_FACTORY } from "@shared/application/ports/operation-key-factory.port";
+import { SECRET_GENERATOR } from "@shared/application/ports/secret-generator.port";
+import { OperationKeyFactoryAdapter } from "@platform/crypto/operation-key-factory.adapter";
+import { SecretGeneratorAdapter } from "@platform/crypto/secret-generator.adapter";
+
+@Global()
+@Module({
+  providers: [
+    { provide: SECRET_GENERATOR, useClass: SecretGeneratorAdapter },
+    { provide: OPERATION_KEY_FACTORY, useClass: OperationKeyFactoryAdapter },
+  ],
+  exports: [SECRET_GENERATOR, OPERATION_KEY_FACTORY],
+})
+export class CryptoModule {}

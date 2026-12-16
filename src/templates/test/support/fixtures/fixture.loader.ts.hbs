@@ -1,0 +1,186 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as yaml from 'yaml';
+
+export interface Fixture<T = any> {
+  name: string;
+  entity: string;
+  data: T[];
+}
+
+/**
+ * Load and manage test fixtures
+ */
+export class FixtureLoader {
+  private fixtures: Map<string, Fixture> = new Map();
+  private basePath: string;
+
+  constructor(basePath?: string) {
+    this.basePath = basePath || path.join(process.cwd(), 'test/fixtures');
+  }
+
+  /**
+   * Load a fixture file (JSON or YAML)
+   */
+  load<T = any>(name: string): Fixture<T> {
+    if (this.fixtures.has(name)) {
+      return this.fixtures.get(name)! as Fixture<T>;
+    }
+
+    const jsonPath = path.join(this.basePath, `${name}.json`);
+    const yamlPath = path.join(this.basePath, `${name}.yaml`);
+    const ymlPath = path.join(this.basePath, `${name}.yml`);
+
+    let data: any;
+
+    if (fs.existsSync(jsonPath)) {
+      data = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
+    } else if (fs.existsSync(yamlPath)) {
+      data = yaml.parse(fs.readFileSync(yamlPath, 'utf-8'));
+    } else if (fs.existsSync(ymlPath)) {
+      data = yaml.parse(fs.readFileSync(ymlPath, 'utf-8'));
+    } else {
+      throw new Error(`Fixture not found: ${name}`);
+    }
+
+    const fixture: Fixture<T> = {
+      name,
+      entity: data.entity || name,
+      data: Array.isArray(data) ? data : data.data || [],
+    };
+
+    this.fixtures.set(name, fixture);
+    return fixture;
+  }
+
+  /**
+   * Load all fixtures from directory
+   */
+  loadAll(): Map<string, Fixture> {
+    if (!fs.existsSync(this.basePath)) {
+      return this.fixtures;
+    }
+
+    const files = fs.readdirSync(this.basePath);
+
+    for (const file of files) {
+      const ext = path.extname(file);
+      if (['.json', '.yaml', '.yml'].includes(ext)) {
+        const name = path.basename(file, ext);
+        this.load(name);
+      }
+    }
+
+    return this.fixtures;
+  }
+
+  /**
+   * Get fixture data by name
+   */
+  get<T = any>(name: string): T[] {
+    return this.load<T>(name).data;
+  }
+
+  /**
+   * Get first item from fixture
+   */
+  first<T = any>(name: string): T | undefined {
+    return this.get<T>(name)[0];
+  }
+
+  /**
+   * Get random item from fixture
+   */
+  random<T = any>(name: string): T | undefined {
+    const data = this.get<T>(name);
+    return data[Math.floor(Math.random() * data.length)];
+  }
+
+  /**
+   * Get item by index
+   */
+  at<T = any>(name: string, index: number): T | undefined {
+    return this.get<T>(name)[index];
+  }
+
+  /**
+   * Filter fixture data
+   */
+  filter<T = any>(name: string, predicate: (item: T) => boolean): T[] {
+    return this.get<T>(name).filter(predicate);
+  }
+
+  /**
+   * Find item in fixture
+   */
+  find<T = any>(name: string, predicate: (item: T) => boolean): T | undefined {
+    return this.get<T>(name).find(predicate);
+  }
+
+  /**
+   * Clear cached fixtures
+   */
+  clear(): void {
+    this.fixtures.clear();
+  }
+
+  /**
+   * Create fixtures from factory
+   */
+  static createFixture<T>(
+    name: string,
+    entity: string,
+    factory: () => T,
+    count: number = 10
+  ): Fixture<T> {
+    return {
+      name,
+      entity,
+      data: Array.from({ length: count }, factory),
+    };
+  }
+
+  /**
+   * Save fixture to file
+   */
+  async save<T>(name: string, fixture: Fixture<T>, format: 'json' | 'yaml' = 'json'): Promise<void> {
+    const filePath = path.join(this.basePath, `${name}.${format}`);
+
+    if (!fs.existsSync(this.basePath)) {
+      fs.mkdirSync(this.basePath, { recursive: true });
+    }
+
+    const content = format === 'json'
+      ? JSON.stringify(fixture, null, 2)
+      : yaml.stringify(fixture);
+
+    fs.writeFileSync(filePath, content);
+  }
+}
+
+/**
+ * Create a fixture loader
+ */
+export function createFixtureLoader(basePath?: string): FixtureLoader {
+  return new FixtureLoader(basePath);
+}
+
+/**
+ * Fixture reference for lazy loading
+ */
+export class FixtureRef<T = any> {
+  constructor(
+    private loader: FixtureLoader,
+    private name: string,
+    private selector?: (data: T[]) => T
+  ) {}
+
+  get(): T | undefined {
+    const data = this.loader.get<T>(this.name);
+    return this.selector ? this.selector(data) : data[0];
+  }
+
+  all(): T[] {
+    return this.loader.get<T>(this.name);
+  }
+}

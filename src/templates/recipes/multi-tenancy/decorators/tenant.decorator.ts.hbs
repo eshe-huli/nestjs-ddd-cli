@@ -1,0 +1,38 @@
+import { createParamDecorator, ExecutionContext, SetMetadata } from "@nestjs/common";
+import { getCurrentTenant, TenantContext } from "../tenant.context";
+
+/**
+ * Get current tenant from request
+ */
+export const CurrentTenant = createParamDecorator(
+  (data: keyof TenantContext | undefined, ctx: ExecutionContext) => {
+    const request = ctx.switchToHttp().getRequest();
+    const tenant = request.tenant || getCurrentTenant();
+
+    if (!tenant) return null;
+    return data ? tenant[data] : tenant;
+  }
+);
+
+/**
+ * Get current tenant ID
+ */
+export const TenantId = createParamDecorator(
+  (_data: unknown, ctx: ExecutionContext) => {
+    const request = ctx.switchToHttp().getRequest();
+    return request.tenantId || getCurrentTenant()?.tenantId;
+  }
+);
+
+/**
+ * Mark endpoint as requiring specific tenant features
+ */
+export const TENANT_FEATURES = "tenant:features";
+export const RequireTenantFeatures = (...features: string[]) =>
+  SetMetadata(TENANT_FEATURES, features);
+
+/**
+ * Mark endpoint as tenant-isolated
+ */
+export const TENANT_ISOLATED = "tenant:isolated";
+export const TenantIsolated = () => SetMetadata(TENANT_ISOLATED, true);

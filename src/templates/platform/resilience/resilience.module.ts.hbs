@@ -1,0 +1,40 @@
+import { Module, Global, DynamicModule } from '@nestjs/common';
+import { CircuitBreakerRegistry } from './circuit-breaker';
+import { BulkheadRegistry } from './bulkhead';
+
+export interface ResilienceModuleOptions {
+  circuitBreaker?: {
+    defaultFailureThreshold?: number;
+    defaultSuccessThreshold?: number;
+    defaultTimeout?: number;
+  };
+  bulkhead?: {
+    defaultMaxConcurrent?: number;
+    defaultMaxQueue?: number;
+  };
+}
+
+@Global()
+@Module({})
+export class ResilienceModule {
+  static forRoot(options: ResilienceModuleOptions = {}): DynamicModule {
+    return {
+      module: ResilienceModule,
+      providers: [
+        {
+          provide: 'RESILIENCE_OPTIONS',
+          useValue: options,
+        },
+        {
+          provide: CircuitBreakerRegistry,
+          useFactory: () => new CircuitBreakerRegistry(),
+        },
+        {
+          provide: BulkheadRegistry,
+          useFactory: () => new BulkheadRegistry(),
+        },
+      ],
+      exports: [CircuitBreakerRegistry, BulkheadRegistry],
+    };
+  }
+}

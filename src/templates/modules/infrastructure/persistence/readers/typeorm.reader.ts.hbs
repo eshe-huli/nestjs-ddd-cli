@@ -1,0 +1,58 @@
+import { Injectable } from "@nestjs/common";
+import { {{#if softDelete}}IsNull, {{/if}}Repository } from "typeorm";
+import { type Page, pageOf } from "@shared/application/pagination/page";
+import { offsetOf, type PageRequest } from "@shared/application/pagination/page-request";
+{{#if has.money}}
+import { MoneyValueObject } from "@shared/domain/value-objects/money.value-object";
+import { toCurrencyCode } from "@shared/domain/vocabularies/currency-code.vocabulary";
+{{/if}}
+import { TypeOrmTransactionContext } from "@platform/database/typeorm-transaction.context";
+import type { {{a.readerPort.className}} } from "{{a.readerPort.importPath}}";
+import { type {{a.readModel.className}}, {{e.pascal}}SortField } from "{{a.readModel.importPath}}";
+{{#each readVocabularies}}
+import { to{{this.name}} } from "{{this.importPath}}";
+{{/each}}
+import { {{a.ormEntity.className}} } from "{{a.ormEntity.importPath}}";
+
+/** Answers queries from the {{table}} table, keyed for how lists are read (DATA). */
+@Injectable()
+export class {{a.reader.className}} implements {{a.readerPort.className}} {
+  constructor(private readonly transaction: TypeOrmTransactionContext) {}
+
+  async findById({{e.camel}}Id: string{{#if tenant}}, tenantId: string{{/if}}): Promise<{{a.readModel.className}} | null> {
+    const row = await this.rows().findOneBy({ {{externalColumn}}: {{e.camel}}Id{{#if tenant}}, tenantId{{/if}}{{#if softDelete}}, deletedAt: IsNull(){{/if}} });
+    return row === null ? null : toReadModel(row);
+  }
+
+  async findPage(request: PageRequest<{{e.pascal}}SortField>{{#if tenant}}, tenantId: string{{/if}}): Promise<Page<{{a.readModel.className}}>> {
+    const query = this.rows().createQueryBuilder("{{e.camel}}");
+{{#if softDelete}}
+    query.where("{{e.camel}}.deletedAt IS NULL");
+{{/if}}
+{{#if tenant}}
+    query.andWhere("{{e.camel}}.tenantId = :tenantId", { tenantId });
+{{/if}}
+    const [rows, total] = await query
+      .orderBy(`{{e.camel}}.${request.sortBy}`, request.sortDirection)
+      .addOrderBy("{{e.camel}}.id", request.sortDirection)
+      .skip(offsetOf(request))
+      .take(request.pageSize)
+      .getManyAndCount();
+    return pageOf(rows.map(toReadModel), request, total);
+  }
+
+  private rows(): Repository<{{a.ormEntity.className}}> {
+    return this.transaction.manager().getRepository({{a.ormEntity.className}});
+  }
+}
+
+function toReadModel(row: {{a.ormEntity.className}}): {{a.readModel.className}} {
+  return {
+    id: row.{{externalColumn}},
+{{#each readFields}}
+    {{this.name}}: {{this.rowToRead}},
+{{/each}}
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}

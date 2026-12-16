@@ -14,7 +14,7 @@ describe('platform context recipe', () => {
     await fs.ensureDir(testDir);
     await applyPlatformContextRecipe(testDir);
 
-    const root = path.join(testDir, 'src/shared/platform-context');
+    const root = path.join(testDir, 'src/platform/platform-context');
     const types = await fs.readFile(path.join(root, 'platform-context.types.ts'), 'utf-8');
     const factory = await fs.readFile(path.join(root, 'platform-context.factory.ts'), 'utf-8');
     const service = await fs.readFile(path.join(root, 'platform-context.service.ts'), 'utf-8');

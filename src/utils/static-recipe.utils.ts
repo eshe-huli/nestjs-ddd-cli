@@ -1,3 +1,4 @@
+import { layoutPath } from '../layout/layout';
 import * as path from 'node:path';
 import * as fs from 'fs-extra';
 import { readTemplate } from './file.utils';
@@ -36,7 +37,7 @@ export async function applyStaticRecipePlan(
   const root = path.resolve(basePath);
   const planned = await Promise.all(
     files.map(async (file) => ({
-      target: path.join(root, file.destination),
+      target: layoutPath(root, file.destination),
       content: await readTemplate(file.template),
     })),
   );

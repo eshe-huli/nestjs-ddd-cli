@@ -1,0 +1,35 @@
+import { Inject, Injectable } from "@nestjs/common";
+import { EventBus } from "@nestjs/cqrs";
+import { attachEventMetadata } from "@shared/application/context/event-metadata";
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import type { EventBusPort } from "@shared/application/ports/event-bus.port";
+import { ID_GENERATOR, type IdGeneratorPort } from "@shared/application/ports/id-generator.port";
+import { DomainEvent } from "@shared/domain/events/domain-event.base";
+import { TypeOrmTransactionContext } from "@platform/database/typeorm-transaction.context";
+
+/**
+ * Hands each event to the module's event handlers once the transaction
+ * commits, with its ID, correlation and causation (EVENT). Events for other
+ * services go through the outbox in the same unit of work (ddd recipe
+ * event-backbone adds the Postgres outbox and its relay).
+ */
+@Injectable()
+export class InProcessEventBusAdapter implements EventBusPort {
+  constructor(
+    private readonly eventBus: EventBus,
+    private readonly transaction: TypeOrmTransactionContext,
+    @Inject(ID_GENERATOR) private readonly ids: IdGeneratorPort,
+  ) {}
+
+  async publish(events: readonly DomainEvent[], context: ExecutionContext): Promise<void> {
+    if (events.length === 0) {
+      return;
+    }
+    for (const event of events) {
+      attachEventMetadata(event, { eventId: this.ids.newEventId(), publishedIn: context });
+    }
+    await this.transaction.afterCommit(async () => {
+      this.eventBus.publishAll([...events]);
+    });
+  }
+}

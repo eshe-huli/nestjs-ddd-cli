@@ -2,14 +2,17 @@ import * as path from 'node:path';
 import { applyStaticRecipePlan } from '../../utils/static-recipe.utils';
 
 const files = [
-  ['client.ts.hbs', 'src/shared/oidc-bff/oidc-bff.client.ts'],
-  ['client.test.ts.hbs', 'src/shared/oidc-bff/oidc-bff.client.test.ts'],
-  ['store.ts.hbs', 'src/shared/oidc-bff/opaque-session-store.ts'],
-  ['store.test.ts.hbs', 'src/shared/oidc-bff/opaque-session-store.test.ts'],
-  ['store.integration.test.ts.hbs', 'src/shared/oidc-bff/opaque-session-store.integration.test.ts'],
-  ['valkey.ts.hbs', 'src/shared/oidc-bff/valkey-session-store.ts'],
-  ['valkey.test.ts.hbs', 'src/shared/oidc-bff/valkey-session-store.test.ts'],
-  ['index.ts.hbs', 'src/shared/oidc-bff/index.ts'],
+  ['client.ts.hbs', 'src/platform/oidc-bff/oidc-bff.client.ts'],
+  ['client.test.ts.hbs', 'src/platform/oidc-bff/oidc-bff.client.test.ts'],
+  ['store.ts.hbs', 'src/platform/oidc-bff/opaque-session-store.ts'],
+  ['store.test.ts.hbs', 'src/platform/oidc-bff/opaque-session-store.test.ts'],
+  [
+    'store.integration.test.ts.hbs',
+    'src/platform/oidc-bff/opaque-session-store.integration.test.ts',
+  ],
+  ['valkey.ts.hbs', 'src/platform/oidc-bff/valkey-session-store.ts'],
+  ['valkey.test.ts.hbs', 'src/platform/oidc-bff/valkey-session-store.test.ts'],
+  ['index.ts.hbs', 'src/platform/oidc-bff/index.ts'],
   ['README.md.hbs', 'docs/auth/oidc-bff-session.md'],
 ] as const;
 

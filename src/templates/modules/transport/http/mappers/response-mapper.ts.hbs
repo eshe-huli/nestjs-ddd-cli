@@ -1,0 +1,26 @@
+import type { Page } from "@shared/application/pagination/page";
+import type { {{a.readModel.className}} } from "{{a.readModel.importPath}}";
+import { {{e.pascal}}PageResponseDto, {{a.response.className}} } from "{{a.response.importPath}}";
+
+/** From read models to the API contract (MODEL). */
+export class {{a.responseMapper.className}} {
+  static toResponse(model: {{a.readModel.className}}): {{a.response.className}} {
+    return {
+      id: model.id,
+{{#each readFields}}
+      {{this.name}}: {{this.readToResponse}},
+{{/each}}
+      createdAt: model.createdAt.toISOString(),
+      updatedAt: model.updatedAt.toISOString(),
+    };
+  }
+
+  static toPageResponse(page: Page<{{a.readModel.className}}>): {{e.pascal}}PageResponseDto {
+    return {
+      items: page.items.map((model) => {{a.responseMapper.className}}.toResponse(model)),
+      page: page.page,
+      pageSize: page.pageSize,
+      total: page.total,
+    };
+  }
+}

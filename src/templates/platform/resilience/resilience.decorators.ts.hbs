@@ -1,0 +1,117 @@
+/**
+ * Combined Resilience Decorators
+ * Apply multiple resilience patterns at once
+ */
+
+import { CircuitBreaker, CircuitBreakerOptions } from './circuit-breaker';
+import { RetryStrategy, RetryOptions } from './retry.strategy';
+import { TimeoutHandler, TimeoutOptions } from './timeout.handler';
+import { FallbackHandler, FallbackOptions } from './fallback.decorator';
+import { Bulkhead, BulkheadOptions } from './bulkhead';
+
+export interface ResilientOptions {
+  circuitBreaker?: Partial<CircuitBreakerOptions>;
+  retry?: Partial<RetryOptions>;
+  timeout?: number;
+  fallback?: any;
+  bulkhead?: Partial<BulkheadOptions>;
+}
+
+/**
+ * Combined resilience decorator
+ * Applies circuit breaker, retry, timeout, fallback, and bulkhead
+ */
+export function Resilient(options: ResilientOptions): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    const originalMethod = descriptor.value;
+    const methodName = String(propertyKey);
+
+    // Create handlers
+    const circuitBreaker = options.circuitBreaker
+      ? new CircuitBreaker({
+          name: `${target.constructor.name}.${methodName}`,
+          failureThreshold: options.circuitBreaker.failureThreshold || 5,
+          successThreshold: options.circuitBreaker.successThreshold || 2,
+          timeout: options.circuitBreaker.timeout || 30000,
+          ...options.circuitBreaker,
+        })
+      : null;
+
+    const retry = options.retry ? new RetryStrategy(options.retry) : null;
+    const timeout = options.timeout ? new TimeoutHandler() : null;
+    const fallback = options.fallback !== undefined
+      ? new FallbackHandler({ fallback: options.fallback })
+      : null;
+    const bulkhead = options.bulkhead
+      ? new Bulkhead({
+          name: `${target.constructor.name}.${methodName}`,
+          maxConcurrent: options.bulkhead.maxConcurrent || 10,
+          ...options.bulkhead,
+        })
+      : null;
+
+    descriptor.value = async function (...args: any[]) {
+      let fn = () => originalMethod.apply(this, args);
+
+      // Apply patterns in order: bulkhead -> circuit breaker -> retry -> timeout -> fallback
+      if (bulkhead) {
+        const innerFn = fn;
+        fn = () => bulkhead.execute(innerFn);
+      }
+
+      if (circuitBreaker) {
+        const innerFn = fn;
+        fn = () => circuitBreaker.execute(innerFn);
+      }
+
+      if (retry) {
+        const innerFn = fn;
+        fn = () => retry.execute(innerFn);
+      }
+
+      if (timeout) {
+        const innerFn = fn;
+        fn = () => timeout.execute(innerFn, { timeout: options.timeout! });
+      }
+
+      if (fallback) {
+        const innerFn = fn;
+        fn = () => fallback.execute(innerFn);
+      }
+
+      return fn();
+    };
+
+    return descriptor;
+  };
+}
+
+/**
+ * Apply circuit breaker to a class method
+ */
+export function WithCircuitBreaker(options: Partial<CircuitBreakerOptions> = {}): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    const originalMethod = descriptor.value;
+    const breaker = new CircuitBreaker({
+      name: `${target.constructor.name}.${String(propertyKey)}`,
+      failureThreshold: 5,
+      successThreshold: 2,
+      timeout: 30000,
+      ...options,
+    });
+
+    descriptor.value = async function (...args: any[]) {
+      return breaker.execute(() => originalMethod.apply(this, args));
+    };
+
+    return descriptor;
+  };
+}

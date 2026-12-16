@@ -1,0 +1,35 @@
+import { TenantRequiredError } from "@shared/domain/errors/tenant-required.error";
+import { ProcessingMode } from "@shared/domain/vocabularies/processing-mode.vocabulary";
+
+/**
+ * Who is acting, for whom, in which mode and as part of what (INTENT, EVENT).
+ * The platform builds it at the edge from verified credentials; commands and
+ * queries carry it next to their fields, never inside a request body.
+ */
+export interface ExecutionContext {
+  /** Verified subject of the caller: a user, a service account or "system". */
+  readonly principalId: string;
+  /** Tenant the call acts for, from verified credentials; null for platform-level calls. */
+  readonly tenantId: string | null;
+  /** Client application the caller came through, from verified credentials; null when they name none. */
+  readonly applicationId: string | null;
+  readonly mode: ProcessingMode;
+  readonly correlationId: string;
+  /** The permission decision that let this call in, for the audit record; null when the decider gave none. */
+  readonly authorizationReference: string | null;
+  /** ID of the message that caused this call; null when it started at the edge. */
+  readonly causationId: string | null;
+}
+
+/** The context of work caused by a message from outside, such as a consumed event. */
+export function causedBy(context: ExecutionContext, messageId: string): ExecutionContext {
+  return { ...context, causationId: messageId };
+}
+
+/** The tenant the call acts for; refuses a call that acts for none. */
+export function requireTenantId(context: ExecutionContext): string {
+  if (context.tenantId === null) {
+    throw new TenantRequiredError();
+  }
+  return context.tenantId;
+}

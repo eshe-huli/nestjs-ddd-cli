@@ -1,0 +1,10 @@
+import { RuleViolationError } from "@shared/domain/errors/domain.error";
+
+/** The call must act for a tenant, and the verified context names none. */
+export class TenantRequiredError extends RuleViolationError {
+  override readonly code = "context.tenant_required";
+
+  constructor() {
+    super("This operation must be made on behalf of a tenant");
+  }
+}

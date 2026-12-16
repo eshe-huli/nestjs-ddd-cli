@@ -1,0 +1,172 @@
+/**
+ * Base filter types for query DSL
+ */
+
+export type FilterOperator =
+  | 'eq'        // equals
+  | 'ne'        // not equals
+  | 'gt'        // greater than
+  | 'gte'       // greater than or equal
+  | 'lt'        // less than
+  | 'lte'       // less than or equal
+  | 'in'        // in array
+  | 'nin'       // not in array
+  | 'like'      // LIKE pattern
+  | 'ilike'     // case-insensitive LIKE
+  | 'between'   // between two values
+  | 'isNull'    // is null
+  | 'isNotNull' // is not null
+  | 'contains'  // contains substring
+  | 'startsWith'// starts with
+  | 'endsWith'; // ends with
+
+export type SortDirection = 'ASC' | 'DESC';
+
+export interface FilterCondition<T = any> {
+  field: string;
+  operator: FilterOperator;
+  value: T;
+}
+
+export interface SortCondition {
+  field: string;
+  direction: SortDirection;
+  nulls?: 'first' | 'last';
+}
+
+export interface PaginationOptions {
+  page: number;
+  limit: number;
+  offset?: number;
+}
+
+export interface FilterQuery {
+  conditions: FilterCondition[];
+  sort?: SortCondition[];
+  pagination?: PaginationOptions;
+  search?: SearchOptions;
+  include?: string[];
+  select?: string[];
+}
+
+export interface SearchOptions {
+  query: string;
+  fields: string[];
+  mode?: 'any' | 'all' | 'phrase';
+  fuzzy?: boolean;
+}
+
+export interface FilterResult<T> {
+  data: T[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrev: boolean;
+}
+
+export interface FilterGroup {
+  type: 'and' | 'or';
+  conditions: (FilterCondition | FilterGroup)[];
+}
+
+/**
+ * Type-safe filter definition for an entity
+ */
+export type EntityFilter<T> = {
+  [K in keyof T]?: FilterValue<T[K]>;
+};
+
+export type FilterValue<T> =
+  | T
+  | { eq: T }
+  | { ne: T }
+  | { gt: T }
+  | { gte: T }
+  | { lt: T }
+  | { lte: T }
+  | { in: T[] }
+  | { nin: T[] }
+  | { like: string }
+  | { ilike: string }
+  | { between: [T, T] }
+  | { isNull: boolean }
+  | { contains: string }
+  | { startsWith: string }
+  | { endsWith: string };
+
+/**
+ * Range filter for numeric/date fields
+ */
+export interface RangeFilter<T = number | Date> {
+  from?: T;
+  to?: T;
+  inclusive?: boolean;
+}
+
+/**
+ * Date range presets
+ */
+export type DateRangePreset =
+  | 'today'
+  | 'yesterday'
+  | 'thisWeek'
+  | 'lastWeek'
+  | 'thisMonth'
+  | 'lastMonth'
+  | 'thisYear'
+  | 'lastYear'
+  | 'last7Days'
+  | 'last30Days'
+  | 'last90Days';
+
+export function getDateRange(preset: DateRangePreset): { from: Date; to: Date } {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  switch (preset) {
+    case 'today':
+      return { from: today, to: now };
+    case 'yesterday':
+      const yesterday = new Date(today);
+      yesterday.setDate(yesterday.getDate() - 1);
+      return { from: yesterday, to: today };
+    case 'thisWeek':
+      const weekStart = new Date(today);
+      weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+      return { from: weekStart, to: now };
+    case 'lastWeek':
+      const lastWeekEnd = new Date(today);
+      lastWeekEnd.setDate(lastWeekEnd.getDate() - lastWeekEnd.getDay());
+      const lastWeekStart = new Date(lastWeekEnd);
+      lastWeekStart.setDate(lastWeekStart.getDate() - 7);
+      return { from: lastWeekStart, to: lastWeekEnd };
+    case 'thisMonth':
+      return { from: new Date(now.getFullYear(), now.getMonth(), 1), to: now };
+    case 'lastMonth':
+      return {
+        from: new Date(now.getFullYear(), now.getMonth() - 1, 1),
+        to: new Date(now.getFullYear(), now.getMonth(), 0),
+      };
+    case 'thisYear':
+      return { from: new Date(now.getFullYear(), 0, 1), to: now };
+    case 'lastYear':
+      return {
+        from: new Date(now.getFullYear() - 1, 0, 1),
+        to: new Date(now.getFullYear() - 1, 11, 31),
+      };
+    case 'last7Days':
+      const week = new Date(today);
+      week.setDate(week.getDate() - 7);
+      return { from: week, to: now };
+    case 'last30Days':
+      const month = new Date(today);
+      month.setDate(month.getDate() - 30);
+      return { from: month, to: now };
+    case 'last90Days':
+      const quarter = new Date(today);
+      quarter.setDate(quarter.getDate() - 90);
+      return { from: quarter, to: now };
+  }
+}

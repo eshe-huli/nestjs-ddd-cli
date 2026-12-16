@@ -1,0 +1,30 @@
+import { Module } from "@nestjs/common";
+import { ENVIRONMENT_SOURCE, type EnvironmentSource, validateSettings } from "@platform/config/validate-settings";
+import { {{p.pascal}}Client } from "@connectors/{{p.kebab}}/{{p.kebab}}.client";
+import { {{p.constant}}_CONFIG, {{p.pascal}}Settings, type {{p.pascal}}Config, to{{p.pascal}}Config } from "@connectors/{{p.kebab}}/{{p.kebab}}.config";
+import { {{p.pascal}}CredentialsResolver } from "@connectors/{{p.kebab}}/{{p.kebab}}-credentials.resolver";
+import { {{p.pascal}}RateLimitPolicy } from "@connectors/{{p.kebab}}/{{p.kebab}}-rate-limit.policy";
+import { {{p.pascal}}RequestSigner } from "@connectors/{{p.kebab}}/{{p.kebab}}-request.signer";
+import { {{p.pascal}}WebhookVerifier } from "@connectors/{{p.kebab}}/{{p.kebab}}-webhook.verifier";
+
+/**
+ * {{p.label}} once for every module (PORT): one client, one credential set per
+ * account and mode, one rate limit. Modules import it and keep a thin adapter.
+ */
+@Module({
+  providers: [
+    {
+      provide: {{p.constant}}_CONFIG,
+      inject: [ENVIRONMENT_SOURCE],
+      useFactory: (source: EnvironmentSource): {{p.pascal}}Config =>
+        to{{p.pascal}}Config(validateSettings({{p.pascal}}Settings, source, "{{p.label}}")),
+    },
+    {{p.pascal}}CredentialsResolver,
+    {{p.pascal}}RateLimitPolicy,
+    {{p.pascal}}RequestSigner,
+    {{p.pascal}}WebhookVerifier,
+    {{p.pascal}}Client,
+  ],
+  exports: [{{p.pascal}}Client, {{p.pascal}}WebhookVerifier],
+})
+export class {{p.pascal}}ConnectorModule {}

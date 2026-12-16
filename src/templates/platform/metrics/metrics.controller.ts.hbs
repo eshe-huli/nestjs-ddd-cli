@@ -1,0 +1,29 @@
+import { Controller, Get, Res, Header } from '@nestjs/common';
+import { Response } from 'express';
+import { MetricsRegistry } from './metrics-registry';
+
+/**
+ * Prometheus metrics endpoint
+ */
+@Controller('metrics')
+export class MetricsController {
+  constructor(private readonly metricsRegistry: MetricsRegistry) {}
+
+  /**
+   * Get metrics in Prometheus format
+   */
+  @Get()
+  @Header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
+  async getMetrics(@Res() res: Response): Promise<void> {
+    const metrics = await this.metricsRegistry.getMetrics();
+    res.send(metrics);
+  }
+
+  /**
+   * Get metrics as JSON (for debugging)
+   */
+  @Get('json')
+  async getMetricsJson(): Promise<object> {
+    return this.metricsRegistry.getMetricsAsJson();
+  }
+}

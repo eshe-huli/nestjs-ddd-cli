@@ -1,0 +1,11 @@
+
+    await queryRunner.createForeignKey(
+      "{{name}}",
+      new TableForeignKey({
+        name: "{{fkName}}",
+        columnNames: ["{{name2}}"],
+        referencedColumnNames: ["{{column}}"],
+        referencedTableName: "{{table}}",
+        onDelete: "SET NULL",
+      })
+    );

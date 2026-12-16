@@ -1,0 +1,120 @@
+import { Injectable } from "@nestjs/common";
+import { DataSource, EntityManager, Not } from "typeorm";
+import {
+  OutboxEventStatus,
+  OutboxHandoffInput,
+  OutboxPublishInput,
+  OutboxReceipt,
+} from "./event-backbone.types";
+import { OutboxTransactionRequiredError } from "./event-backbone.errors";
+import { OutboxEventOrmEntity } from "./entities/outbox-event.orm-entity";
+
+interface ReceiptExpectation {
+  receiver: string;
+  receiptWithinSeconds: number;
+}
+
+@Injectable()
+export class OutboxService {
+  constructor(private readonly dataSource: DataSource) {}
+
+  /**
+   * Records a fact in the command's transaction. It is done once the
+   * transport accepts it.
+   */
+  async enqueue(
+    input: OutboxPublishInput,
+    manager: EntityManager,
+  ): Promise<OutboxEventOrmEntity> {
+    return this.saveRow(input, null, manager);
+  }
+
+  /**
+   * Records a handoff in the command's transaction. The row stays open until
+   * recordReceipt() confirms the receiver applied it (EFFECT).
+   */
+  async enqueueHandoff(
+    input: OutboxHandoffInput,
+    manager: EntityManager,
+  ): Promise<OutboxEventOrmEntity> {
+    return this.saveRow(
+      input,
+      { receiver: input.receiver, receiptWithinSeconds: input.receiptWithinSeconds },
+      manager,
+    );
+  }
+
+  /**
+   * Closes a handoff once the receiver confirms it applied the effect, from its
+   * receipt event or from the answer to the direct HTTP call. Returns false for
+   * an unknown event id or a receipt already recorded.
+   */
+  async recordReceipt(
+    eventId: string,
+    receipt: OutboxReceipt,
+    manager: EntityManager,
+  ): Promise<boolean> {
+    const result = await manager.getRepository(OutboxEventOrmEntity).update(
+      { id: eventId, receiver: receipt.receiver, status: Not(OutboxEventStatus.Received) },
+      {
+        status: OutboxEventStatus.Received,
+        receivedAt: receipt.appliedAt,
+        receipt: {
+          receiver: receipt.receiver,
+          receiptReference: receipt.receiptReference,
+          appliedAt: receipt.appliedAt.toISOString(),
+        },
+        lastError: null,
+      },
+    );
+    return (result.affected ?? 0) > 0;
+  }
+
+  private async saveRow(
+    input: OutboxPublishInput,
+    expectation: ReceiptExpectation | null,
+    manager: EntityManager,
+  ): Promise<OutboxEventOrmEntity> {
+    if (!manager.queryRunner?.isTransactionActive) {
+      throw new OutboxTransactionRequiredError();
+    }
+
+    const now = new Date();
+    const repository = manager.getRepository(OutboxEventOrmEntity);
+    const event = repository.create({
+      id: input.eventId,
+      reference: input.reference ?? null,
+      eventType: input.type,
+      source: input.source,
+      aggregateType: input.aggregateType,
+      aggregateId: input.aggregateId,
+      streamId: input.streamId,
+      version: input.version,
+      subject: input.subject ?? null,
+      payload: input.payload,
+      metadata: input.metadata ?? {},
+      status: OutboxEventStatus.Pending,
+      attempts: 0,
+      availableAt: now,
+      occurredAt: input.occurredAt ?? now,
+      publishedAt: null,
+      receiver: expectation?.receiver ?? null,
+      receiptWithinSeconds: expectation?.receiptWithinSeconds ?? null,
+      receivedAt: null,
+      receipt: null,
+      lastError: null,
+    });
+
+    return repository.save(event);
+  }
+
+  async enqueueInTransaction<T>(
+    work: (manager: EntityManager) => Promise<{ result: T; event: OutboxPublishInput }>,
+  ): Promise<T> {
+    return this.dataSource.transaction(async (manager) => {
+      const { result, event } = await work(manager);
+      await this.enqueue(event, manager);
+      return result;
+    });
+  }
+}

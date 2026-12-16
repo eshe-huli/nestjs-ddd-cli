@@ -1,0 +1,48 @@
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  ManyToOne,
+  JoinColumn,
+} from "typeorm";
+import { WebhookEntity } from "./webhook.entity";
+
+export type DeliveryStatus = "pending" | "success" | "failed" | "retrying";
+
+@Entity("webhook_deliveries")
+export class WebhookDeliveryEntity {
+  @PrimaryGeneratedColumn("uuid")
+  id: string;
+
+  @ManyToOne(() => WebhookEntity)
+  @JoinColumn({ name: "webhook_id" })
+  webhook: WebhookEntity;
+
+  @Column()
+  webhookId: string;
+
+  @Column()
+  event: string;
+
+  @Column({ type: "jsonb" })
+  payload: Record<string, any>;
+
+  @Column({ default: "pending" })
+  status: DeliveryStatus;
+
+  @Column({ nullable: true })
+  responseStatus?: number;
+
+  @Column({ type: "text", nullable: true })
+  responseBody?: string;
+
+  @Column({ default: 0 })
+  attempts: number;
+
+  @Column({ type: "timestamp", nullable: true })
+  nextRetryAt?: Date;
+
+  @CreateDateColumn()
+  createdAt: Date;
+}

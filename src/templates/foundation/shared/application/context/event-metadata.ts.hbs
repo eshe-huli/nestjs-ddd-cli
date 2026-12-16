@@ -1,0 +1,33 @@
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import { DomainEvent } from "@shared/domain/events/domain-event.base";
+
+/**
+ * What the platform knows about a published event (EVENT): its ID and the
+ * context it was published in. Domain events stay plain facts; the event bus
+ * attaches this when it publishes, and a handler reads it to act in the
+ * event's correlation with the event as its cause.
+ */
+export interface EventMetadata {
+  readonly eventId: string;
+  readonly publishedIn: ExecutionContext;
+}
+
+const metadataByEvent = new WeakMap<DomainEvent, EventMetadata>();
+
+export function attachEventMetadata(event: DomainEvent, metadata: EventMetadata): void {
+  metadataByEvent.set(event, metadata);
+}
+
+export function eventMetadataOf(event: DomainEvent): EventMetadata {
+  const metadata = metadataByEvent.get(event);
+  if (metadata === undefined) {
+    throw new Error(`${event.name} was not published through EventBusPort`);
+  }
+  return metadata;
+}
+
+/** The context for work an event causes: same caller and correlation, the event as cause. */
+export function contextCausedBy(event: DomainEvent): ExecutionContext {
+  const { eventId, publishedIn } = eventMetadataOf(event);
+  return { ...publishedIn, causationId: eventId };
+}

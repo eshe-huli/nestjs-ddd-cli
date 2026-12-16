@@ -1,0 +1,79 @@
+export interface SearchQuery {
+  query: string;
+  fields?: string[];
+  filters?: SearchFilter[];
+  sort?: SearchSort[];
+  pagination?: SearchPagination;
+  highlight?: boolean;
+  fuzzy?: boolean;
+  fuzziness?: number | "AUTO";
+}
+
+export interface SearchFilter {
+  field: string;
+  operator: "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "range" | "exists";
+  value: any;
+}
+
+export interface SearchSort {
+  field: string;
+  order: "asc" | "desc";
+}
+
+export interface SearchPagination {
+  page: number;
+  limit: number;
+}
+
+export interface SearchResult<T> {
+  hits: SearchHit<T>[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  aggregations?: Record<string, any>;
+}
+
+export interface SearchHit<T> {
+  id: string;
+  score: number;
+  source: T;
+  highlight?: Record<string, string[]>;
+}
+
+export interface IndexConfig {
+  index: string;
+  settings?: {
+    numberOfShards?: number;
+    numberOfReplicas?: number;
+    refreshInterval?: string;
+    analysis?: {
+      analyzer?: Record<string, any>;
+      tokenizer?: Record<string, any>;
+      filter?: Record<string, any>;
+    };
+  };
+  mappings?: {
+    properties: Record<string, MappingProperty>;
+  };
+}
+
+export interface MappingProperty {
+  type: "text" | "keyword" | "long" | "integer" | "double" | "boolean" | "date" | "nested" | "object";
+  analyzer?: string;
+  searchAnalyzer?: string;
+  fields?: Record<string, MappingProperty>;
+  properties?: Record<string, MappingProperty>;
+  index?: boolean;
+}
+
+export interface AutocompleteQuery {
+  query: string;
+  field: string;
+  size?: number;
+  filters?: SearchFilter[];
+}
+
+export interface AutocompleteResult {
+  suggestions: string[];
+}

@@ -1,0 +1,174 @@
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  DomainEvent,
+  StoredEvent,
+  EventStream,
+  AppendResult,
+  ReadOptions,
+  serializeEvent,
+  deserializeEvent,
+} from '../event.types';
+
+export interface IEventStore {
+  append(aggregateId: string, events: DomainEvent[], expectedVersion: number): Promise<AppendResult>;
+  getEvents(aggregateId: string, options?: ReadOptions): Promise<StoredEvent[]>;
+  getEventStream(aggregateId: string): Promise<EventStream | null>;
+  getAllEvents(options?: { fromPosition?: number; limit?: number }): Promise<StoredEvent[]>;
+}
+
+/**
+ * In-memory event store (for development/testing)
+ */
+@Injectable()
+export class InMemoryEventStore implements IEventStore {
+  private readonly logger = new Logger(InMemoryEventStore.name);
+  private events: Map<string, StoredEvent[]> = new Map();
+  private allEvents: StoredEvent[] = [];
+  private sequence: number = 0;
+
+  async append(
+    aggregateId: string,
+    events: DomainEvent[],
+    expectedVersion: number
+  ): Promise<AppendResult> {
+    const existingEvents = this.events.get(aggregateId) || [];
+    const currentVersion = existingEvents.length > 0
+      ? existingEvents[existingEvents.length - 1].version
+      : 0;
+
+    // Optimistic concurrency check
+    if (currentVersion !== expectedVersion) {
+      throw new Error(
+        `Concurrency conflict: expected version ${expectedVersion}, but found ${currentVersion}`
+      );
+    }
+
+    const storedEvents: StoredEvent[] = events.map((event, index) => ({
+      ...event,
+      id: `${aggregateId}_${currentVersion + index + 1}`,
+      version: currentVersion + index + 1,
+      sequence: ++this.sequence,
+      createdAt: new Date(),
+    }));
+
+    this.events.set(aggregateId, [...existingEvents, ...storedEvents]);
+    this.allEvents.push(...storedEvents);
+
+    this.logger.debug(`Appended ${events.length} events to aggregate ${aggregateId}`);
+
+    return {
+      success: true,
+      nextVersion: currentVersion + events.length,
+      position: this.sequence,
+    };
+  }
+
+  async getEvents(aggregateId: string, options?: ReadOptions): Promise<StoredEvent[]> {
+    let events = this.events.get(aggregateId) || [];
+
+    if (options?.fromVersion !== undefined) {
+      events = events.filter(e => e.version >= options.fromVersion!);
+    }
+
+    if (options?.toVersion !== undefined) {
+      events = events.filter(e => e.version <= options.toVersion!);
+    }
+
+    if (options?.limit !== undefined) {
+      events = events.slice(0, options.limit);
+    }
+
+    return events;
+  }
+
+  async getEventStream(aggregateId: string): Promise<EventStream | null> {
+    const events = this.events.get(aggregateId);
+    if (!events || events.length === 0) return null;
+
+    return {
+      aggregateId,
+      aggregateType: events[0].aggregateType,
+      version: events[events.length - 1].version,
+      events,
+    };
+  }
+
+  async getAllEvents(options?: { fromPosition?: number; limit?: number }): Promise<StoredEvent[]> {
+    let events = [...this.allEvents];
+
+    if (options?.fromPosition !== undefined) {
+      events = events.filter(e => e.sequence > options.fromPosition!);
+    }
+
+    if (options?.limit !== undefined) {
+      events = events.slice(0, options.limit);
+    }
+
+    return events;
+  }
+
+  // For testing
+  clear(): void {
+    this.events.clear();
+    this.allEvents = [];
+    this.sequence = 0;
+  }
+}
+
+/**
+ * PostgreSQL event store implementation
+ */
+@Injectable()
+export class PostgresEventStore implements IEventStore {
+  private readonly logger = new Logger(PostgresEventStore.name);
+
+  constructor(
+    // Inject your database connection/repository here
+    // private readonly eventRepository: Repository<EventEntity>
+  ) {}
+
+  async append(
+    aggregateId: string,
+    events: DomainEvent[],
+    expectedVersion: number
+  ): Promise<AppendResult> {
+    // Implementation would use a database transaction with optimistic locking
+    // Example SQL:
+    // BEGIN;
+    // SELECT version FROM event_streams WHERE aggregate_id = $1 FOR UPDATE;
+    // -- Check version matches expectedVersion
+    // INSERT INTO events (aggregate_id, event_type, payload, version, ...)
+    // UPDATE event_streams SET version = $newVersion WHERE aggregate_id = $1;
+    // COMMIT;
+
+    throw new Error('PostgresEventStore not fully implemented - inject your database connection');
+  }
+
+  async getEvents(aggregateId: string, options?: ReadOptions): Promise<StoredEvent[]> {
+    throw new Error('PostgresEventStore not fully implemented');
+  }
+
+  async getEventStream(aggregateId: string): Promise<EventStream | null> {
+    throw new Error('PostgresEventStore not fully implemented');
+  }
+
+  async getAllEvents(options?: { fromPosition?: number; limit?: number }): Promise<StoredEvent[]> {
+    throw new Error('PostgresEventStore not fully implemented');
+  }
+}
+
+/**
+ * Event store factory
+ */
+export const EVENT_STORE = Symbol('EVENT_STORE');
+
+export function createEventStore(type: 'memory' | 'postgres' | 'mongodb' = 'memory'): IEventStore {
+  switch (type) {
+    case 'memory':
+      return new InMemoryEventStore();
+    case 'postgres':
+      return new PostgresEventStore();
+    default:
+      return new InMemoryEventStore();
+  }
+}

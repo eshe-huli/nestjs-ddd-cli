@@ -1,0 +1,89 @@
+/**
+ * Sample Contract Test
+ * Example of consumer-driven contract testing
+ */
+
+import { consumerContract, ConsumerTestRunner } from '@platform/contracts/consumer-test.helpers';
+import { createVerifier } from '@platform/contracts/provider-test.helpers';
+import { ContractValidator } from '@platform/contracts/contract.validator';
+
+describe('User API Contract', () => {
+  describe('Consumer Contract', () => {
+    it('should define user creation contract', () => {
+      const pact = consumerContract('web-app', 'user-service')
+        .given('user creation')
+        .uponReceiving('POST', '/api/users')
+        .withHeaders({ 'Content-Type': 'application/json' })
+        .withBody({
+          email: 'test@example.com',
+          name: 'Test User',
+        })
+        .willRespondWith(201)
+        .withResponseBody({
+          id: expect.any(String),
+          email: 'test@example.com',
+          name: 'Test User',
+          createdAt: expect.any(String),
+        })
+        .given('get user by id')
+        .uponReceiving('GET', '/api/users/123')
+        .willRespondWith(200)
+        .withResponseBody({
+          id: '123',
+          email: 'test@example.com',
+          name: 'Test User',
+        })
+        .build();
+
+      expect(pact.consumer).toBe('web-app');
+      expect(pact.provider).toBe('user-service');
+      expect(pact.interactions).toHaveLength(2);
+    });
+  });
+
+  describe('Schema Validation', () => {
+    it('should validate user response schema', () => {
+      const validator = new ContractValidator();
+
+      validator.registerContract({
+        name: 'user-api',
+        version: '1.0.0',
+        provider: 'user-service',
+        endpoints: [
+          {
+            method: 'GET',
+            path: '/api/users/:id',
+            response: {
+              statusCode: 200,
+              body: {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  email: { type: 'string', format: 'email' },
+                  name: { type: 'string', minLength: 1 },
+                },
+                required: ['id', 'email', 'name'],
+              },
+            },
+          },
+        ],
+      });
+
+      const validResult = validator.validateResponse('GET', '/api/users/:id', 200, {
+        id: '123',
+        email: 'test@example.com',
+        name: 'Test User',
+      });
+
+      expect(validResult.valid).toBe(true);
+
+      const invalidResult = validator.validateResponse('GET', '/api/users/:id', 200, {
+        id: '123',
+        email: 'invalid-email',
+        name: '',
+      });
+
+      expect(invalidResult.valid).toBe(false);
+    });
+  });
+});

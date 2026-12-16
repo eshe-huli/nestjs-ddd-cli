@@ -1,0 +1,18 @@
+/**
+ * Live money or the customer sandbox (EDGE, EFFECT). The platform sets it at
+ * the edge from the caller's verified credentials, never from a request
+ * body. Live and sandbox never share credentials, operation keys or
+ * reconciliation.
+ */
+export const ProcessingMode = {
+  Live: "live",
+  Sandbox: "sandbox",
+} as const;
+
+export type ProcessingMode = (typeof ProcessingMode)[keyof typeof ProcessingMode];
+
+export const PROCESSING_MODES: readonly ProcessingMode[] = Object.values(ProcessingMode);
+
+export function isProcessingMode(value: string): value is ProcessingMode {
+  return (PROCESSING_MODES as readonly string[]).includes(value);
+}

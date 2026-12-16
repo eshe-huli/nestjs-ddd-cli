@@ -140,9 +140,9 @@ async function createPlan(
     throw new Error('external-projection-worker supports only PostgreSQL with TypeORM');
   }
 
-  const sharedPath = resolveOwnedPath(root, config.paths.shared, 'shared');
+  const platformFolder = resolveOwnedPath(root, config.paths.platform, 'platform');
   const migrationsPath = resolveOwnedPath(root, config.paths.migrations, 'migrations');
-  const workerPath = path.join(sharedPath, 'external-projection-worker');
+  const workerPath = path.join(platformFolder, 'external-projection-worker');
   const migrationTarget = path.join(migrationsPath, `${timestamp}-${migrationSuffix}`);
   const templateRoot = path.join(__dirname, '../../templates/recipes/external-projection-worker');
 

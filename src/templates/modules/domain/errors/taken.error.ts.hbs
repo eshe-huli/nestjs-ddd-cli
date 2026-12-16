@@ -1,0 +1,9 @@
+import { ConflictError } from "@shared/domain/errors/domain.error";
+
+export class {{u.errorClass}} extends ConflictError {
+  override readonly code = "{{e.codePrefix}}_{{u.snake}}_taken";
+
+  constructor() {
+    super("Another {{e.label}} already has this {{u.label}}");
+  }
+}

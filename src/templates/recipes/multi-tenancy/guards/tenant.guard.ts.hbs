@@ -1,0 +1,63 @@
+import {
+  Injectable,
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+} from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
+import { getCurrentTenant, hasFeature } from "../tenant.context";
+
+export const TENANT_FEATURE_KEY = "tenant_feature";
+export const RequireFeature = (...features: string[]) =>
+  Reflect.metadata(TENANT_FEATURE_KEY, features);
+
+@Injectable()
+export class TenantFeatureGuard implements CanActivate {
+  constructor(private reflector: Reflector) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const requiredFeatures = this.reflector.getAllAndOverride<string[]>(
+      TENANT_FEATURE_KEY,
+      [context.getHandler(), context.getClass()]
+    );
+
+    if (!requiredFeatures || requiredFeatures.length === 0) {
+      return true;
+    }
+
+    const tenant = getCurrentTenant();
+    if (!tenant) {
+      throw new ForbiddenException("No tenant context");
+    }
+
+    for (const feature of requiredFeatures) {
+      if (!hasFeature(feature)) {
+        throw new ForbiddenException(
+          `Feature '${feature}' is not enabled for this tenant`
+        );
+      }
+    }
+
+    return true;
+  }
+}
+
+@Injectable()
+export class TenantIsolationGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    const request = context.switchToHttp().getRequest();
+    const tenant = getCurrentTenant();
+    const user = request.user;
+
+    if (!tenant) {
+      throw new ForbiddenException("No tenant context");
+    }
+
+    // Ensure user belongs to current tenant
+    if (user && user.tenantId !== tenant.tenantId) {
+      throw new ForbiddenException("Access denied: tenant mismatch");
+    }
+
+    return true;
+  }
+}

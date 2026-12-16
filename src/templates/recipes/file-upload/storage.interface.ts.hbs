@@ -1,0 +1,19 @@
+export interface StorageProvider {
+  upload(file: Express.Multer.File, path?: string): Promise<UploadResult>;
+  delete(fileKey: string): Promise<void>;
+  getSignedUrl(fileKey: string, expiresIn?: number): Promise<string>;
+}
+
+export interface UploadResult {
+  key: string;
+  url: string;
+  size: number;
+  mimeType: string;
+  originalName: string;
+}
+
+export interface UploadOptions {
+  maxSize?: number; // bytes
+  allowedMimeTypes?: string[];
+  path?: string;
+}

@@ -1,0 +1,79 @@
+import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { EventBackboneEnvelope, EventBackbonePublisher } from "../event-backbone.types";
+import { EVENT_BACKBONE_ENV } from "../event-backbone.constants";
+
+type PulsarModule = typeof import("pulsar-client");
+type PulsarClient = import("pulsar-client").Client;
+type PulsarProducer = import("pulsar-client").Producer;
+
+@Injectable()
+export class PulsarEventPublisher implements EventBackbonePublisher, OnModuleDestroy {
+  private readonly logger = new Logger(PulsarEventPublisher.name);
+  private pulsar?: PulsarModule;
+  private client?: PulsarClient;
+  private readonly producers = new Map<string, PulsarProducer>();
+
+  constructor(private readonly configService: ConfigService) {}
+
+  async publish(envelope: EventBackboneEnvelope): Promise<void> {
+    const producer = await this.producerFor(envelope);
+    await producer.send({
+      data: Buffer.from(JSON.stringify(envelope)),
+      eventTimestamp: Date.parse(envelope.occurredAt),
+      properties: {
+        event_id: envelope.id,
+        event_type: envelope.type,
+        aggregate_type: envelope.aggregateType,
+        aggregate_id: envelope.aggregateId,
+        reference: envelope.reference ?? "",
+      },
+    });
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    for (const producer of this.producers.values()) {
+      await producer.close();
+    }
+    this.producers.clear();
+    await this.client?.close();
+  }
+
+  private async producerFor(envelope: EventBackboneEnvelope): Promise<PulsarProducer> {
+    const topic = this.topicFor(envelope);
+    const cached = this.producers.get(topic);
+    if (cached) {
+      return cached;
+    }
+
+    const client = await this.getClient();
+    const producer = await client.createProducer({ topic });
+    this.producers.set(topic, producer);
+    return producer;
+  }
+
+  private async getClient(): Promise<PulsarClient> {
+    if (this.client) {
+      return this.client;
+    }
+
+    this.pulsar = await import("pulsar-client");
+    const serviceUrl =
+      this.configService.get<string>(EVENT_BACKBONE_ENV.pulsarServiceUrl) ??
+      "pulsar://localhost:6650";
+
+    this.logger.log("Connecting event backbone to Pulsar at " + serviceUrl);
+    this.client = new this.pulsar.Client({ serviceUrl });
+    return this.client;
+  }
+
+  private topicFor(envelope: EventBackboneEnvelope): string {
+    const tenant = this.configService.get<string>(EVENT_BACKBONE_ENV.pulsarTenant) ?? "public";
+    const namespace =
+      this.configService.get<string>(EVENT_BACKBONE_ENV.pulsarNamespace) ?? "default";
+    const prefix = this.configService.get<string>(EVENT_BACKBONE_ENV.pulsarTopicPrefix) ?? "";
+    const eventType = envelope.type.replace(/[^a-zA-Z0-9._-]/g, ".").toLowerCase();
+
+    return "persistent://" + tenant + "/" + namespace + "/" + prefix + eventType;
+  }
+}

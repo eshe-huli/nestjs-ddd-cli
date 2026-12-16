@@ -1,0 +1,31 @@
+import { PlatformServiceManifest } from "./platform-service.types";
+
+export const platformServiceManifest: PlatformServiceManifest = {
+  serviceName: process.env.APP_NAME ?? "replace-me-service",
+  serviceSlug: process.env.APP_SERVICE_SLUG ?? "replace-me-service",
+  displayName: process.env.APP_DISPLAY_NAME ?? "Replace Me Service",
+  description: process.env.APP_DESCRIPTION,
+  productGroup: "platform-core",
+  runtime: "nestjs",
+  criticality: "product",
+  capabilities: [],
+  endpoints: [
+    {
+      name: "api",
+      urlEnv: "PUBLIC_API_URL",
+      healthPath: "/api/v1/health",
+      docsPath: "/api/v1/docs",
+    },
+  ],
+  actions: [],
+  eventsProduced: [],
+  eventsConsumed: [],
+  dependencies: [],
+  requiredEnv: ["NODE_ENV", "DATABASE_URL", "INTERNAL_API_KEY"],
+  optionalEnv: ["SERVICE_ACCESS_URL", "LOG_LEVEL", "CORS_ORIGINS"],
+  health: {
+    livePath: "/api/v1/health/live",
+    readyPath: "/api/v1/health/ready",
+    metricsPath: "/metrics",
+  },
+};

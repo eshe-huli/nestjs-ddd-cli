@@ -1,0 +1,214 @@
+/**
+ * Comprehensive Security Headers Configuration
+ * OWASP A05:2021 - Security Misconfiguration prevention
+ */
+
+import { Response } from 'express';
+
+export interface SecurityHeadersOptions {
+  isProduction?: boolean;
+  contentSecurityPolicy?: ContentSecurityPolicyOptions;
+  permissionsPolicy?: PermissionsPolicyOptions;
+  reportUri?: string;
+}
+
+export interface ContentSecurityPolicyOptions {
+  defaultSrc?: string[];
+  scriptSrc?: string[];
+  styleSrc?: string[];
+  imgSrc?: string[];
+  fontSrc?: string[];
+  connectSrc?: string[];
+  frameSrc?: string[];
+  objectSrc?: string[];
+  mediaSrc?: string[];
+  workerSrc?: string[];
+  frameAncestors?: string[];
+  formAction?: string[];
+  baseUri?: string[];
+  upgradeInsecureRequests?: boolean;
+  blockAllMixedContent?: boolean;
+  reportUri?: string;
+}
+
+export interface PermissionsPolicyOptions {
+  accelerometer?: string;
+  camera?: string;
+  geolocation?: string;
+  gyroscope?: string;
+  magnetometer?: string;
+  microphone?: string;
+  payment?: string;
+  usb?: string;
+  fullscreen?: string;
+  [key: string]: string | undefined;
+}
+
+/**
+ * Set all security headers on a response
+ */
+export function setSecurityHeaders(res: Response, options: SecurityHeadersOptions = {}): void {
+  const isProduction = options.isProduction ?? process.env.NODE_ENV === 'production';
+
+  // Clickjacking protection
+  res.setHeader('X-Frame-Options', 'DENY');
+
+  // XSS protection (legacy but still useful)
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+
+  // Prevent MIME type sniffing
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  // HTTPS strict transport
+  if (isProduction) {
+    // 2 years, include subdomains, allow preloading
+    res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+  }
+
+  // Referrer policy - strict for security, relaxed for internal analytics
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+  // Content Security Policy
+  const csp = buildContentSecurityPolicy(options.contentSecurityPolicy);
+  if (isProduction) {
+    res.setHeader('Content-Security-Policy', csp);
+  } else {
+    // Report-only in development for debugging
+    res.setHeader('Content-Security-Policy-Report-Only', csp);
+  }
+
+  // Permissions Policy (formerly Feature-Policy)
+  res.setHeader('Permissions-Policy', buildPermissionsPolicy(options.permissionsPolicy));
+
+  // Cross-Origin policies
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
+
+  // Prevent Adobe products from cross-domain requests
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+
+  // Prevent caching of sensitive data
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.setHeader('Surrogate-Control', 'no-store');
+
+  // Clear site data on logout (set this header on logout endpoint)
+  // res.setHeader('Clear-Site-Data', '"cache", "cookies", "storage"');
+}
+
+/**
+ * Build Content Security Policy header value
+ */
+function buildContentSecurityPolicy(options: ContentSecurityPolicyOptions = {}): string {
+  const directives: string[] = [];
+
+  const addDirective = (name: string, values: string[] | undefined, defaultValue: string[]) => {
+    const finalValues = values ?? defaultValue;
+    if (finalValues.length > 0) {
+      directives.push(`${name} ${finalValues.join(' ')}`);
+    }
+  };
+
+  // Restrictive defaults
+  addDirective('default-src', options.defaultSrc, ["'self'"]);
+  addDirective('script-src', options.scriptSrc, ["'self'"]);
+  addDirective('style-src', options.styleSrc, ["'self'"]);
+  addDirective('img-src', options.imgSrc, ["'self'", 'data:', 'https:']);
+  addDirective('font-src', options.fontSrc, ["'self'"]);
+  addDirective('connect-src', options.connectSrc, ["'self'"]);
+  addDirective('frame-src', options.frameSrc, ["'none'"]);
+  addDirective('object-src', options.objectSrc, ["'none'"]);
+  addDirective('media-src', options.mediaSrc, ["'self'"]);
+  addDirective('worker-src', options.workerSrc, ["'self'"]);
+  addDirective('frame-ancestors', options.frameAncestors, ["'none'"]);
+  addDirective('form-action', options.formAction, ["'self'"]);
+  addDirective('base-uri', options.baseUri, ["'self'"]);
+
+  if (options.upgradeInsecureRequests !== false) {
+    directives.push('upgrade-insecure-requests');
+  }
+
+  if (options.blockAllMixedContent !== false) {
+    directives.push('block-all-mixed-content');
+  }
+
+  if (options.reportUri) {
+    directives.push(`report-uri ${options.reportUri}`);
+  }
+
+  return directives.join('; ');
+}
+
+/**
+ * Build Permissions Policy header value
+ */
+function buildPermissionsPolicy(options: PermissionsPolicyOptions = {}): string {
+  const defaultPolicy: PermissionsPolicyOptions = {
+    accelerometer: '()',
+    camera: '()',
+    geolocation: '()',
+    gyroscope: '()',
+    magnetometer: '()',
+    microphone: '()',
+    payment: '()',
+    usb: '()',
+    fullscreen: '(self)',
+    ...options,
+  };
+
+  return Object.entries(defaultPolicy)
+    .filter(([_, value]) => value !== undefined)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(', ');
+}
+
+/**
+ * Security headers for API responses (less restrictive CSP)
+ */
+export function setApiSecurityHeaders(res: Response, options: SecurityHeadersOptions = {}): void {
+  const isProduction = options.isProduction ?? process.env.NODE_ENV === 'production';
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+
+  if (isProduction) {
+    res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
+  }
+
+  // API-specific: prevent caching by default
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Pragma', 'no-cache');
+
+  // Prevent embedding
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+}
+
+/**
+ * Headers to set on logout for session cleanup
+ */
+export function setLogoutHeaders(res: Response): void {
+  // Clear all site data
+  res.setHeader('Clear-Site-Data', '"cache", "cookies", "storage"');
+}
+
+/**
+ * Security headers middleware factory
+ */
+export function securityHeadersMiddleware(options: SecurityHeadersOptions = {}) {
+  return (req: any, res: Response, next: () => void) => {
+    setSecurityHeaders(res, options);
+    next();
+  };
+}
+
+/**
+ * API security headers middleware factory
+ */
+export function apiSecurityHeadersMiddleware(options: SecurityHeadersOptions = {}) {
+  return (req: any, res: Response, next: () => void) => {
+    setApiSecurityHeaders(res, options);
+    next();
+  };
+}

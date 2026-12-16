@@ -1,0 +1,53 @@
+export interface OidcDashboardAccessMappingInput {
+  subject: string;
+  email?: string;
+  claims: Record<string, unknown>;
+  roleClaim: string;
+  groupClaim: string;
+}
+
+export interface OidcDashboardAccessMapping {
+  roles: string[];
+  groups: string[];
+}
+
+export type OidcDashboardAccessMappingHook = (
+  input: OidcDashboardAccessMappingInput,
+) => OidcDashboardAccessMapping | Promise<OidcDashboardAccessMapping>;
+
+export const defaultOidcDashboardAccessMapping: OidcDashboardAccessMappingHook = (
+  input,
+) => ({
+  roles: oidcClaimValues(input.claims, input.roleClaim),
+  groups: oidcClaimValues(input.claims, input.groupClaim),
+});
+
+export function oidcClaimValues(
+  claims: Record<string, unknown>,
+  claimName: string,
+): string[] {
+  const value = claims[claimName];
+  return uniqueStringList(stringListFromClaimValue(value));
+}
+
+function stringListFromClaimValue(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === "string");
+  }
+
+  if (typeof value === "string") {
+    return value.split(/[\s,]+/);
+  }
+
+  if (value && typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>)
+      .filter(([, nestedValue]) => Boolean(nestedValue))
+      .map(([key]) => key);
+  }
+
+  return [];
+}
+
+function uniqueStringList(values: string[]): string[] {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+}

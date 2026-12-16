@@ -1,0 +1,24 @@
+import { SetMetadata } from '@nestjs/common';
+
+export const METRICS_KEY = 'metrics';
+
+export interface MetricsOptions {
+  name?: string;
+  labels?: Record<string, string>;
+  recordDuration?: boolean;
+  recordPayloadSize?: boolean;
+}
+
+/**
+ * Decorator to automatically record metrics for a method
+ */
+export function RecordMetrics(options: MetricsOptions = {}): MethodDecorator {
+  return SetMetadata(METRICS_KEY, options);
+}
+
+/**
+ * Decorator to skip metrics recording
+ */
+export function SkipMetrics(): MethodDecorator {
+  return SetMetadata(METRICS_KEY, { skip: true });
+}

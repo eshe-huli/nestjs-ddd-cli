@@ -1,0 +1,12 @@
+import { Command } from "@nestjs/cqrs";
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+
+/** Delete {{withArticle e.label}}. */
+export class {{a.deleteCommand.className}} extends Command<void> {
+  constructor(
+    readonly {{e.camel}}Id: string,
+    readonly context: ExecutionContext,
+  ) {
+    super();
+  }
+}

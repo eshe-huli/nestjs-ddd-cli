@@ -1,0 +1,11 @@
+import { IQueryHandler, QueryHandler } from "@nestjs/cqrs";
+import { {{a.query.className}} } from "{{a.query.importPath}}";
+import type { {{a.readModel.className}} } from "{{a.readModel.importPath}}";
+
+/** Answers {{a.query.className}} through a reader port; never writes (INTENT). */
+@QueryHandler({{a.query.className}})
+export class {{a.handler.className}} implements IQueryHandler<{{a.query.className}}, {{a.readModel.className}}> {
+  async execute(_query: {{a.query.className}}): Promise<{{a.readModel.className}}> {
+    throw new Error("{{a.handler.className}} is not implemented yet: read through a reader port in application/ports");
+  }
+}

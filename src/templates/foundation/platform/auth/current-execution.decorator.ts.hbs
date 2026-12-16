@@ -1,0 +1,15 @@
+import { createParamDecorator, ExecutionContext as NestExecutionContext, UnauthorizedException } from "@nestjs/common";
+import type { Request } from "express";
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import { executionContextOf } from "@platform/auth/execution-context";
+
+/** Hands a controller the verified execution context to put on its command or query. */
+export const CurrentExecution = createParamDecorator(
+  (_data: unknown, context: NestExecutionContext): ExecutionContext => {
+    const execution = executionContextOf(context.switchToHttp().getRequest<Request>());
+    if (execution === null) {
+      throw new UnauthorizedException();
+    }
+    return execution;
+  },
+);

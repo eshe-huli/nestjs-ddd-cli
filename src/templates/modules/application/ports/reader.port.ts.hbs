@@ -1,0 +1,11 @@
+import type { Page } from "@shared/application/pagination/page";
+import type { PageRequest } from "@shared/application/pagination/page-request";
+import { type {{a.readModel.className}}, {{e.pascal}}SortField } from "{{a.readModel.importPath}}";
+
+export const {{a.readerPort.token}} = Symbol("{{a.readerPort.token}}");
+
+/** Reads {{e.labelPlural}} for queries; never writes (INTENT, DATA). */
+export interface {{a.readerPort.className}} {
+  findById({{e.camel}}Id: string{{#if tenant}}, tenantId: string{{/if}}): Promise<{{a.readModel.className}} | null>;
+  findPage(request: PageRequest<{{e.pascal}}SortField>{{#if tenant}}, tenantId: string{{/if}}): Promise<Page<{{a.readModel.className}}>>;
+}

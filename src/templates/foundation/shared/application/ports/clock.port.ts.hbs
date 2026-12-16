@@ -1,0 +1,6 @@
+/** The current time (EDGE). Code asks the clock, never new Date(), so time is one dependency tests can fix. */
+export const CLOCK = Symbol("CLOCK");
+
+export interface ClockPort {
+  now(): Date;
+}

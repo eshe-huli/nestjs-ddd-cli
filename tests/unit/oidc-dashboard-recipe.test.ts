@@ -18,7 +18,7 @@ describe('OIDC dashboard recipe', () => {
   it('writes a generic OIDC contract with framework guidance and mapping hooks', async () => {
     await applyOidcDashboardRecipe(testDir);
 
-    const authPath = path.join(testDir, 'src/shared/auth/oidc-dashboard');
+    const authPath = path.join(testDir, 'src/platform/auth/oidc-dashboard');
     const config = await fs.readFile(path.join(authPath, 'oidc-dashboard.config.ts'), 'utf-8');
     const principal = await fs.readFile(path.join(authPath, 'oidc-principal.ts'), 'utf-8');
     const mapping = await fs.readFile(path.join(authPath, 'oidc-access-mapping.ts'), 'utf-8');

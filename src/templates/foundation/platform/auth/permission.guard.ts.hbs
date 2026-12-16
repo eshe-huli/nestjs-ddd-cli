@@ -1,0 +1,53 @@
+import {
+  CanActivate,
+  ExecutionContext as NestExecutionContext,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
+import type { Request } from "express";
+import { PERMISSION_CHECKER, type PermissionCheckerPort } from "@shared/application/ports/permission-checker.port";
+import { executionContextOf } from "@platform/auth/execution-context";
+import { requestScopeOf } from "@platform/http/request-scope";
+import { IS_PUBLIC } from "@platform/auth/public.decorator";
+import { REQUIRED_PERMISSION } from "@platform/auth/require-permission.decorator";
+
+/**
+ * Every route is closed unless it is @Public() or names a permission the
+ * caller holds (INTENT). The checker behind PermissionCheckerPort decides;
+ * any doubt is a refusal.
+ */
+@Injectable()
+export class PermissionGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    @Inject(PERMISSION_CHECKER) private readonly permissions: PermissionCheckerPort,
+  ) {}
+
+  async canActivate(context: NestExecutionContext): Promise<boolean> {
+    const targets = [context.getHandler(), context.getClass()];
+    if (this.reflector.getAllAndOverride<boolean | undefined>(IS_PUBLIC, targets) === true) {
+      return true;
+    }
+    if (context.getType() !== "http") {
+      return false;
+    }
+    const request = context.switchToHttp().getRequest<Request>();
+    const execution = executionContextOf(request);
+    if (execution === null) {
+      throw new UnauthorizedException();
+    }
+    const permission = this.reflector.getAllAndOverride<string | undefined>(REQUIRED_PERMISSION, targets);
+    if (permission === undefined) {
+      throw new ForbiddenException();
+    }
+    const decision = await this.permissions.check(execution, permission);
+    if (!decision.allowed) {
+      throw new ForbiddenException();
+    }
+    requestScopeOf(request).authorizationReference = decision.reference;
+    return true;
+  }
+}

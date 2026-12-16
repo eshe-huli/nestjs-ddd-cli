@@ -1,0 +1,74 @@
+export type PlatformRuntimeKind = "nestjs" | "go-sidecar" | "laravel" | "rust" | "external";
+
+export const PLATFORM_SERVICE_MANIFEST = Symbol("PLATFORM_SERVICE_MANIFEST");
+
+export type PlatformServiceCriticality = "system" | "money" | "identity" | "compliance" | "ops" | "product";
+
+export interface PlatformServiceEndpoint {
+  name: string;
+  urlEnv: string;
+  healthPath?: string;
+  docsPath?: string;
+  internalOnly?: boolean;
+}
+
+export interface PlatformServiceAction {
+  name: string;
+  description: string;
+  owner: string;
+  requestContract?: string;
+  responseContract?: string;
+  idempotencyRequired?: boolean;
+  authRequired?: boolean;
+  timeoutMs?: number;
+}
+
+export interface PlatformServiceEvent {
+  name: string;
+  description: string;
+  schema?: string;
+  mandatoryForSubscribers?: boolean;
+  durable?: boolean;
+}
+
+export interface PlatformServiceDependency {
+  service: string;
+  reason: string;
+  required: boolean;
+  accessGrant?: string;
+  timeoutMs?: number;
+}
+
+export interface PlatformServiceManifest {
+  serviceName: string;
+  serviceSlug: string;
+  displayName: string;
+  description?: string;
+  companyName?: string;
+  productGroup: string;
+  runtime: PlatformRuntimeKind;
+  criticality: PlatformServiceCriticality;
+  ownerTeam?: string;
+  capabilities: string[];
+  endpoints: PlatformServiceEndpoint[];
+  actions: PlatformServiceAction[];
+  eventsProduced: PlatformServiceEvent[];
+  eventsConsumed: PlatformServiceEvent[];
+  dependencies: PlatformServiceDependency[];
+  requiredEnv: string[];
+  optionalEnv?: string[];
+  health: {
+    livePath: string;
+    readyPath: string;
+    metricsPath?: string;
+  };
+}
+
+export type PlatformRegistrationStatus = "registered" | "skipped" | "failed";
+
+export interface PlatformRegistrationResult {
+  status: PlatformRegistrationStatus;
+  serviceId?: string;
+  reason?: string;
+  correlationId: string;
+}

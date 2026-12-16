@@ -7,7 +7,7 @@ import { applyOAuth2TokenIntrospectionRecipe } from '../../src/commands/recipes/
 describe('OAuth2 token introspection recipe', () => {
   let target: string;
   const clientPath =
-    'src/shared/auth/oauth2-token-introspection/oauth2-token-introspection.client.ts';
+    'src/platform/auth/oauth2-token-introspection/oauth2-token-introspection.client.ts';
   beforeEach(async () => {
     target = await fs.mkdtemp(path.join(__dirname, '.introspection-'));
   });
@@ -120,7 +120,7 @@ describe('OAuth2 token introspection recipe', () => {
 
   it('strict-compiles generated output and executes emitted introspection and bounded PUT behavior', async () => {
     await applyOAuth2TokenIntrospectionRecipe(target);
-    const sourceDir = path.join(target, 'src/shared/auth/oauth2-token-introspection');
+    const sourceDir = path.join(target, 'src/platform/auth/oauth2-token-introspection');
     const files = (await fs.readdir(sourceDir)).filter((file) => file.endsWith('.ts'));
     const compilerOptions: ts.CompilerOptions = {
       module: ts.ModuleKind.CommonJS,

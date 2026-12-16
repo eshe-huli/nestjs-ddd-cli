@@ -1,0 +1,76 @@
+import { Injectable, UnauthorizedException } from "@nestjs/common";
+import { createRemoteJWKSet, jwtVerify } from "jose";
+import { defaultOidcDashboardAccessMapping } from "./oidc-access-mapping";
+import {
+  OidcDashboardConfig,
+  oidcDashboardConfigFromEnv,
+} from "./oidc-dashboard.config";
+import { OidcDashboardPrincipal } from "./oidc-principal";
+
+@Injectable()
+export class OidcTokenVerifierService {
+  private readonly config: OidcDashboardConfig;
+  private readonly jwks: ReturnType<typeof createRemoteJWKSet>;
+
+  constructor() {
+    this.config = oidcDashboardConfigFromEnv();
+    this.jwks = createRemoteJWKSet(
+      new URL(this.config.jwksUrl ?? this.config.issuerUrl + "/oauth/v2/keys"),
+    );
+  }
+
+  async verifyBearerToken(token: string): Promise<OidcDashboardPrincipal> {
+    try {
+      const { payload } = await jwtVerify(token, this.jwks, {
+        issuer: this.config.issuerUrl,
+        audience: this.config.audience,
+      });
+
+      const subject = String(payload.sub);
+      const email = typeof payload.email === "string" ? payload.email : undefined;
+      const claims = payload as Record<string, unknown>;
+      const access = await defaultOidcDashboardAccessMapping({
+        subject,
+        email,
+        claims,
+        roleClaim: this.config.roleClaim,
+        groupClaim: this.config.groupClaim,
+      });
+
+      if (email && !this.emailAllowed(email)) {
+        throw new UnauthorizedException("OIDC email domain is not allowed");
+      }
+
+      return {
+        subject,
+        email,
+        emailVerified:
+          typeof payload.email_verified === "boolean"
+            ? payload.email_verified
+            : undefined,
+        name: typeof payload.name === "string" ? payload.name : undefined,
+        roles: access.roles,
+        groups: access.groups,
+        claims,
+      };
+    } catch (error) {
+      if (error instanceof UnauthorizedException) {
+        throw error;
+      }
+      throw new UnauthorizedException("Invalid OIDC bearer token");
+    }
+  }
+
+  private emailAllowed(email: string): boolean {
+    if (this.config.adminEmails.includes(email.toLowerCase())) {
+      return true;
+    }
+
+    if (this.config.allowedEmailDomains.length === 0) {
+      return true;
+    }
+
+    const domain = email.split("@").pop()?.toLowerCase();
+    return Boolean(domain && this.config.allowedEmailDomains.includes(domain));
+  }
+}

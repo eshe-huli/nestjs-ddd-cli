@@ -1,0 +1,65 @@
+import { Module, Global, DynamicModule } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { RateLimiterService } from './rate-limiter.service';
+import { RateLimitGuard } from './rate-limit.guard';
+import { QuotaManager } from './quota-manager';
+import { MetricsCollector } from './metrics.collector';
+
+export interface RateLimitingModuleOptions {
+  strategy: 'token-bucket' | 'sliding-window' | 'fixed-window';
+  storage: 'memory' | 'redis';
+  redis?: {
+    host: string;
+    port: number;
+    password?: string;
+  };
+  defaults: {
+    ttl: number;
+    limit: number;
+  };
+  skipIf?: (context: any) => boolean;
+  keyGenerator?: (context: any) => string;
+}
+
+@Global()
+@Module({})
+export class RateLimitingModule {
+  static forRoot(options: RateLimitingModuleOptions): DynamicModule {
+    return {
+      module: RateLimitingModule,
+      providers: [
+        {
+          provide: 'RATE_LIMITING_OPTIONS',
+          useValue: options,
+        },
+        RateLimiterService,
+        QuotaManager,
+        MetricsCollector,
+        {
+          provide: APP_GUARD,
+          useClass: RateLimitGuard,
+        },
+      ],
+      exports: [RateLimiterService, QuotaManager, MetricsCollector],
+    };
+  }
+
+  static forFeature(config: FeatureRateLimitConfig): DynamicModule {
+    return {
+      module: RateLimitingModule,
+      providers: [
+        {
+          provide: 'FEATURE_RATE_LIMIT_CONFIG',
+          useValue: config,
+        },
+      ],
+    };
+  }
+}
+
+export interface FeatureRateLimitConfig {
+  name: string;
+  ttl: number;
+  limit: number;
+  keyPrefix?: string;
+}

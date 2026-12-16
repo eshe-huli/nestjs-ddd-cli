@@ -1,0 +1,82 @@
+/**
+ * Trace Interceptor
+ * Automatically trace all HTTP requests
+ */
+
+import {
+  Injectable,
+  NestInterceptor,
+  ExecutionContext,
+  CallHandler,
+} from '@nestjs/common';
+import { Observable } from 'rxjs';
+import { tap } from 'rxjs/operators';
+import { trace, SpanKind, SpanStatusCode, context } from '@opentelemetry/api';
+
+@Injectable()
+export class TraceInterceptor implements NestInterceptor {
+  intercept(ctx: ExecutionContext, next: CallHandler): Observable<any> {
+    const request = ctx.switchToHttp().getRequest();
+    const response = ctx.switchToHttp().getResponse();
+    const tracer = trace.getTracer('http');
+
+    const span = tracer.startSpan(`HTTP ${request.method} ${request.route?.path || request.path}`, {
+      kind: SpanKind.SERVER,
+      attributes: {
+        'http.method': request.method,
+        'http.url': request.url,
+        'http.route': request.route?.path,
+        'http.user_agent': request.headers['user-agent'],
+        'http.client_ip': request.ip,
+      },
+    });
+
+    // Add trace headers for propagation
+    const traceId = span.spanContext().traceId;
+    const spanId = span.spanContext().spanId;
+    response.setHeader('X-Trace-Id', traceId);
+    response.setHeader('X-Span-Id', spanId);
+
+    return context.with(trace.setSpan(context.active(), span), () => {
+      return next.handle().pipe(
+        tap({
+          next: () => {
+            span.setAttribute('http.status_code', response.statusCode);
+            span.setStatus({ code: SpanStatusCode.OK });
+          },
+          error: (error) => {
+            span.setAttribute('http.status_code', error.status || 500);
+            span.setStatus({
+              code: SpanStatusCode.ERROR,
+              message: error.message,
+            });
+            span.recordException(error);
+          },
+          complete: () => {
+            span.end();
+          },
+        }),
+      );
+    });
+  }
+}
+
+/**
+ * Trace context middleware
+ */
+export function traceContextMiddleware(req: any, res: any, next: () => void): void {
+  const tracer = trace.getTracer('http');
+  const span = tracer.startSpan(`${req.method} ${req.path}`, {
+    kind: SpanKind.SERVER,
+  });
+
+  req.span = span;
+  req.traceId = span.spanContext().traceId;
+
+  res.on('finish', () => {
+    span.setAttribute('http.status_code', res.statusCode);
+    span.end();
+  });
+
+  context.with(trace.setSpan(context.active(), span), next);
+}

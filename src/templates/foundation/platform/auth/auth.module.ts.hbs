@@ -1,0 +1,23 @@
+import { Global, Module } from "@nestjs/common";
+import { APP_GUARD } from "@nestjs/core";
+import { PERMISSION_CHECKER } from "@shared/application/ports/permission-checker.port";
+import { DenyAllPermissionCheckerAdapter } from "@platform/auth/deny-all-permission-checker.adapter";
+import { PermissionGuard } from "@platform/auth/permission.guard";
+
+/**
+ * Authorization for every route. Authentication sets the principal on the
+ * request scope (ddd recipe oidc-resource-server); until it does, every
+ * route but the @Public() ones answers 401. Until a checker such as PARC
+ * (ddd recipe platform-parc-authorization) replaces the deny-all one, every
+ * authenticated call answers 403.
+ */
+@Global()
+@Module({
+  imports: [],
+  providers: [
+    { provide: PERMISSION_CHECKER, useClass: DenyAllPermissionCheckerAdapter },
+    { provide: APP_GUARD, useClass: PermissionGuard },
+  ],
+  exports: [PERMISSION_CHECKER],
+})
+export class AuthModule {}

@@ -1,0 +1,61 @@
+export interface BusinessReferenceInput {
+  /**
+   * Short service prefix, for example PSW, KOR, VHQ, CRH.
+   */
+  service: string;
+
+  /**
+   * Short record type, for example SET, FXQ, KYC, LVN, INV.
+   */
+  type: string;
+
+  /**
+   * ISO 3166 alpha-2 country code when market context matters.
+   */
+  country?: string;
+
+  /**
+   * ISO 4217 currency code when a single currency matters.
+   */
+  currency?: string;
+
+  /**
+   * Currency pair without separator, for example XOFUSD.
+   */
+  currencyPair?: string;
+
+  /**
+   * Optional rail or provider hint when it materially helps operations.
+   */
+  rail?: string;
+
+  /**
+   * Defaults to the creation time.
+   */
+  occurredAt?: Date;
+
+  /**
+   * Include epoch seconds for partner file reconciliation or chronological sorting outside the DB.
+   */
+  includeEpoch?: boolean;
+
+  /**
+   * Random Crockford/base36 suffix length. Defaults to 6.
+   */
+  randomLength?: number;
+}
+
+export interface BusinessReferenceParts {
+  service: string;
+  type: string;
+  country?: string;
+  currencyOrPair?: string;
+  rail?: string;
+  timestamp: string;
+  epoch?: string;
+  random: string;
+}
+
+export interface BusinessReferenceGeneratorPort {
+  generate(input: BusinessReferenceInput): string;
+}

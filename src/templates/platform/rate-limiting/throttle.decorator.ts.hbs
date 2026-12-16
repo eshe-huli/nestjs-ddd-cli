@@ -1,0 +1,74 @@
+import { SetMetadata, applyDecorators } from '@nestjs/common';
+
+/**
+ * Rate limit decorator
+ */
+export function RateLimit(options: { limit: number; ttl: number }) {
+  return SetMetadata('rateLimit', options);
+}
+
+/**
+ * Skip rate limiting decorator
+ */
+export function SkipRateLimit() {
+  return SetMetadata('skipRateLimit', true);
+}
+
+/**
+ * Throttle decorator (alias for RateLimit)
+ */
+export function Throttle(limit: number, ttl: number) {
+  return RateLimit({ limit, ttl });
+}
+
+/**
+ * Throttle by user
+ */
+export function ThrottleByUser(limit: number, ttl: number) {
+  return applyDecorators(
+    SetMetadata('rateLimit', { limit, ttl }),
+    SetMetadata('rateLimitKeyType', 'user'),
+  );
+}
+
+/**
+ * Throttle by IP
+ */
+export function ThrottleByIP(limit: number, ttl: number) {
+  return applyDecorators(
+    SetMetadata('rateLimit', { limit, ttl }),
+    SetMetadata('rateLimitKeyType', 'ip'),
+  );
+}
+
+/**
+ * Throttle by API key
+ */
+export function ThrottleByApiKey(limit: number, ttl: number) {
+  return applyDecorators(
+    SetMetadata('rateLimit', { limit, ttl }),
+    SetMetadata('rateLimitKeyType', 'apiKey'),
+  );
+}
+
+/**
+ * Burst limit decorator
+ * Allows bursts up to burstLimit, then throttles
+ */
+export function BurstLimit(options: {
+  burstLimit: number;
+  sustainedLimit: number;
+  ttl: number;
+}) {
+  return SetMetadata('burstLimit', options);
+}
+
+/**
+ * Dynamic rate limit
+ * Uses a function to determine the limit
+ */
+export function DynamicRateLimit(
+  limiter: (context: any) => { limit: number; ttl: number },
+) {
+  return SetMetadata('dynamicRateLimit', limiter);
+}

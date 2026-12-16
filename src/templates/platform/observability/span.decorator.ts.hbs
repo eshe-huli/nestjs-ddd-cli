@@ -1,0 +1,100 @@
+/**
+ * Span Decorator
+ * Automatically create spans for methods
+ */
+
+import { trace, SpanKind, SpanStatusCode, context } from '@opentelemetry/api';
+
+export interface SpanOptions {
+  name?: string;
+  kind?: SpanKind;
+  attributes?: Record<string, string | number | boolean>;
+  recordArgs?: boolean;
+  recordResult?: boolean;
+}
+
+/**
+ * Span decorator for automatic span creation
+ */
+export function Span(options: SpanOptions = {}): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    const originalMethod = descriptor.value;
+    const className = target.constructor.name;
+    const methodName = String(propertyKey);
+    const spanName = options.name || `${className}.${methodName}`;
+
+    descriptor.value = async function (...args: any[]) {
+      const tracer = trace.getTracer('application');
+      const span = tracer.startSpan(spanName, {
+        kind: options.kind || SpanKind.INTERNAL,
+        attributes: {
+          'code.function': methodName,
+          'code.namespace': className,
+          ...options.attributes,
+        },
+      });
+
+      if (options.recordArgs) {
+        try {
+          span.setAttribute('args', JSON.stringify(args));
+        } catch {
+          // Ignore serialization errors
+        }
+      }
+
+      try {
+        const result = await context.with(
+          trace.setSpan(context.active(), span),
+          () => originalMethod.apply(this, args),
+        );
+
+        if (options.recordResult) {
+          try {
+            span.setAttribute('result', JSON.stringify(result));
+          } catch {
+            // Ignore serialization errors
+          }
+        }
+
+        span.setStatus({ code: SpanStatusCode.OK });
+        return result;
+      } catch (error) {
+        span.setStatus({
+          code: SpanStatusCode.ERROR,
+          message: (error as Error).message,
+        });
+        span.recordException(error as Error);
+        throw error;
+      } finally {
+        span.end();
+      }
+    };
+
+    return descriptor;
+  };
+}
+
+/**
+ * Trace incoming requests
+ */
+export function TraceIncoming(options: SpanOptions = {}): MethodDecorator {
+  return Span({ ...options, kind: SpanKind.SERVER });
+}
+
+/**
+ * Trace outgoing requests
+ */
+export function TraceOutgoing(options: SpanOptions = {}): MethodDecorator {
+  return Span({ ...options, kind: SpanKind.CLIENT });
+}
+
+/**
+ * Trace internal operations
+ */
+export function TraceInternal(options: SpanOptions = {}): MethodDecorator {
+  return Span({ ...options, kind: SpanKind.INTERNAL });
+}

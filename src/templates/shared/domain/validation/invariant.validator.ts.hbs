@@ -1,0 +1,197 @@
+/**
+ * Invariant Validator
+ * Validates aggregate invariants and business rules
+ */
+
+export interface InvariantRule<T> {
+  name: string;
+  description?: string;
+  check: (aggregate: T) => boolean;
+  message: string | ((aggregate: T) => string);
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  violations: string[];
+  warnings: string[];
+}
+
+/**
+ * Invariant Validator
+ */
+export class InvariantValidator<T> {
+  private rules: InvariantRule<T>[] = [];
+  private warningRules: InvariantRule<T>[] = [];
+
+  /**
+   * Add invariant rule
+   */
+  addRule(rule: InvariantRule<T>): this {
+    this.rules.push(rule);
+    return this;
+  }
+
+  /**
+   * Add warning rule (doesn't fail validation)
+   */
+  addWarning(rule: InvariantRule<T>): this {
+    this.warningRules.push(rule);
+    return this;
+  }
+
+  /**
+   * Validate aggregate against all rules
+   */
+  validate(aggregate: T): ValidationResult {
+    const violations: string[] = [];
+    const warnings: string[] = [];
+
+    // Check invariant rules
+    for (const rule of this.rules) {
+      if (!rule.check(aggregate)) {
+        const message = typeof rule.message === 'function'
+          ? rule.message(aggregate)
+          : rule.message;
+        violations.push(`[${rule.name}] ${message}`);
+      }
+    }
+
+    // Check warning rules
+    for (const rule of this.warningRules) {
+      if (!rule.check(aggregate)) {
+        const message = typeof rule.message === 'function'
+          ? rule.message(aggregate)
+          : rule.message;
+        warnings.push(`[${rule.name}] ${message}`);
+      }
+    }
+
+    return {
+      valid: violations.length === 0,
+      violations,
+      warnings,
+    };
+  }
+
+  /**
+   * Validate and throw on violation
+   */
+  validateOrThrow(aggregate: T): void {
+    const result = this.validate(aggregate);
+    if (!result.valid) {
+      throw new InvariantError(result.violations);
+    }
+  }
+}
+
+/**
+ * Invariant error
+ */
+export class InvariantError extends Error {
+  constructor(public readonly violations: string[]) {
+    super(violations.join('; '));
+    this.name = 'InvariantError';
+  }
+}
+
+/**
+ * Invariant builder for fluent API
+ */
+export class InvariantBuilder<T> {
+  private rule: Partial<InvariantRule<T>> = {};
+
+  named(name: string): this {
+    this.rule.name = name;
+    return this;
+  }
+
+  describedAs(description: string): this {
+    this.rule.description = description;
+    return this;
+  }
+
+  check(predicate: (aggregate: T) => boolean): this {
+    this.rule.check = predicate;
+    return this;
+  }
+
+  withMessage(message: string | ((aggregate: T) => string)): this {
+    this.rule.message = message;
+    return this;
+  }
+
+  build(): InvariantRule<T> {
+    if (!this.rule.name || !this.rule.check || !this.rule.message) {
+      throw new Error('Invariant rule is incomplete');
+    }
+    return this.rule as InvariantRule<T>;
+  }
+}
+
+/**
+ * Create invariant builder
+ */
+export function invariant<T>(): InvariantBuilder<T> {
+  return new InvariantBuilder<T>();
+}
+
+/**
+ * Common invariant rules factory
+ */
+export const CommonInvariants = {
+  notNull<T, K extends keyof T>(field: K): InvariantRule<T> {
+    return {
+      name: `${String(field)}-not-null`,
+      check: (aggregate) => aggregate[field] !== null && aggregate[field] !== undefined,
+      message: `${String(field)} cannot be null`,
+    };
+  },
+
+  notEmpty<T, K extends keyof T>(field: K): InvariantRule<T> {
+    return {
+      name: `${String(field)}-not-empty`,
+      check: (aggregate) => {
+        const value = aggregate[field];
+        if (typeof value === 'string') return value.length > 0;
+        if (Array.isArray(value)) return value.length > 0;
+        return value !== null && value !== undefined;
+      },
+      message: `${String(field)} cannot be empty`,
+    };
+  },
+
+  positive<T, K extends keyof T>(field: K): InvariantRule<T> {
+    return {
+      name: `${String(field)}-positive`,
+      check: (aggregate) => (aggregate[field] as unknown as number) > 0,
+      message: `${String(field)} must be positive`,
+    };
+  },
+
+  nonNegative<T, K extends keyof T>(field: K): InvariantRule<T> {
+    return {
+      name: `${String(field)}-non-negative`,
+      check: (aggregate) => (aggregate[field] as unknown as number) >= 0,
+      message: `${String(field)} cannot be negative`,
+    };
+  },
+
+  inRange<T, K extends keyof T>(field: K, min: number, max: number): InvariantRule<T> {
+    return {
+      name: `${String(field)}-in-range`,
+      check: (aggregate) => {
+        const value = aggregate[field] as unknown as number;
+        return value >= min && value <= max;
+      },
+      message: `${String(field)} must be between ${min} and ${max}`,
+    };
+  },
+
+  validState<T>(validStates: string[], stateField: keyof T): InvariantRule<T> {
+    return {
+      name: 'valid-state',
+      check: (aggregate) => validStates.includes(String(aggregate[stateField])),
+      message: (aggregate) => `Invalid state: ${aggregate[stateField]}. Valid states: ${validStates.join(', ')}`,
+    };
+  },
+};

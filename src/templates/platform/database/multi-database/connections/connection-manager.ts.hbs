@@ -1,0 +1,171 @@
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { DataSource, DataSourceOptions } from 'typeorm';
+import { DatabaseConnectionConfig, DatabaseHealthStatus } from './database.types';
+
+@Injectable()
+export class ConnectionManager implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(ConnectionManager.name);
+  private connections: Map<string, DataSource> = new Map();
+  private defaultConnection: string = 'default';
+
+  async onModuleInit() {
+    // Connections are lazy-loaded
+    this.logger.log('ConnectionManager initialized');
+  }
+
+  async onModuleDestroy() {
+    await this.closeAll();
+  }
+
+  /**
+   * Get or create a connection
+   */
+  async getConnection(name: string = 'default'): Promise<DataSource> {
+    if (this.connections.has(name)) {
+      const conn = this.connections.get(name)!;
+      if (conn.isInitialized) {
+        return conn;
+      }
+    }
+
+    throw new Error(`Connection "${name}" not found. Register it first.`);
+  }
+
+  /**
+   * Register a new connection
+   */
+  async registerConnection(config: DatabaseConnectionConfig): Promise<DataSource> {
+    if (this.connections.has(config.name)) {
+      return this.connections.get(config.name)!;
+    }
+
+    const options = this.buildDataSourceOptions(config);
+    const dataSource = new DataSource(options);
+
+    await dataSource.initialize();
+    this.connections.set(config.name, dataSource);
+
+    this.logger.log(`Connected to database: ${config.name} (${config.type})`);
+    return dataSource;
+  }
+
+  /**
+   * Close a specific connection
+   */
+  async closeConnection(name: string): Promise<void> {
+    const conn = this.connections.get(name);
+    if (conn?.isInitialized) {
+      await conn.destroy();
+      this.connections.delete(name);
+      this.logger.log(`Closed connection: ${name}`);
+    }
+  }
+
+  /**
+   * Close all connections
+   */
+  async closeAll(): Promise<void> {
+    for (const [name, conn] of this.connections) {
+      if (conn.isInitialized) {
+        await conn.destroy();
+        this.logger.log(`Closed connection: ${name}`);
+      }
+    }
+    this.connections.clear();
+  }
+
+  /**
+   * Check health of all connections
+   */
+  async healthCheck(): Promise<DatabaseHealthStatus[]> {
+    const statuses: DatabaseHealthStatus[] = [];
+
+    for (const [name, conn] of this.connections) {
+      const status: DatabaseHealthStatus = { name, connected: false };
+
+      try {
+        const start = Date.now();
+        await conn.query('SELECT 1');
+        status.connected = true;
+        status.latency = Date.now() - start;
+      } catch (error) {
+        status.error = (error as Error).message;
+      }
+
+      statuses.push(status);
+    }
+
+    return statuses;
+  }
+
+  /**
+   * Get list of registered connections
+   */
+  getConnectionNames(): string[] {
+    return Array.from(this.connections.keys());
+  }
+
+  /**
+   * Set default connection
+   */
+  setDefaultConnection(name: string): void {
+    if (!this.connections.has(name)) {
+      throw new Error(`Connection "${name}" not found`);
+    }
+    this.defaultConnection = name;
+  }
+
+  private buildDataSourceOptions(config: DatabaseConnectionConfig): DataSourceOptions {
+    const base: Partial<DataSourceOptions> = {
+      synchronize: config.synchronize ?? false,
+      logging: config.logging ?? false,
+    };
+
+    switch (config.type) {
+      case 'postgres':
+        return {
+          ...base,
+          type: 'postgres',
+          host: config.host || 'localhost',
+          port: config.port || 5432,
+          username: config.username,
+          password: config.password,
+          database: config.database,
+          entities: config.entities || [],
+        } as DataSourceOptions;
+
+      case 'mysql':
+        return {
+          ...base,
+          type: 'mysql',
+          host: config.host || 'localhost',
+          port: config.port || 3306,
+          username: config.username,
+          password: config.password,
+          database: config.database,
+          entities: config.entities || [],
+        } as DataSourceOptions;
+
+      case 'mongodb':
+        return {
+          ...base,
+          type: 'mongodb',
+          url: config.url || `mongodb://${config.host}:${config.port}/${config.database}`,
+          useNewUrlParser: true,
+          useUnifiedTopology: true,
+          entities: config.entities || [],
+        } as DataSourceOptions;
+
+      case 'sqlite':
+        return {
+          ...base,
+          type: 'sqlite',
+          database: config.database || ':memory:',
+          entities: config.entities || [],
+        } as DataSourceOptions;
+
+      default:
+        throw new Error(`Unsupported database type: ${config.type}`);
+    }
+  }
+}

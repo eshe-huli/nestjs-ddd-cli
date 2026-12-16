@@ -1,0 +1,16 @@
+import { Command } from "@nestjs/cqrs";
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import type { Create{{e.pascal}}Input } from "{{a.aggregate.importPath}}";
+
+/** The fields a client chooses for a new {{e.label}}; the server sets the rest. */
+export type Create{{e.pascal}}Fields = {{createFieldsType}};
+
+/** Create {{withArticle e.label}}. Answers its {{externalIdLabel}}. */
+export class {{a.createCommand.className}} extends Command<string> {
+  constructor(
+    readonly fields: Create{{e.pascal}}Fields,
+    readonly context: ExecutionContext,
+  ) {
+    super();
+  }
+}

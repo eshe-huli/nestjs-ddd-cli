@@ -1,0 +1,15 @@
+import { Global, Module } from "@nestjs/common";
+import { CLOCK } from "@shared/application/ports/clock.port";
+import { ID_GENERATOR } from "@shared/application/ports/id-generator.port";
+import { IdGeneratorAdapter } from "@platform/system/id-generator.adapter";
+import { SystemClockAdapter } from "@platform/system/system-clock.adapter";
+
+@Global()
+@Module({
+  providers: [
+    { provide: CLOCK, useClass: SystemClockAdapter },
+    { provide: ID_GENERATOR, useClass: IdGeneratorAdapter },
+  ],
+  exports: [CLOCK, ID_GENERATOR],
+})
+export class SystemModule {}

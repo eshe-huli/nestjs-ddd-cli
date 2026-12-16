@@ -1,0 +1,26 @@
+import { Column, Entity{{#if ormIndexes.length}}, Index{{/if}} } from "typeorm";
+import { BaseOrmEntity } from "@platform/database/base.orm-entity";
+
+/** The {{table}} row. Only the persistence mapper turns it into {{withArticle a.aggregate.className}} (MODEL). */
+@Entity({ name: "{{table}}" })
+{{#each ormIndexes}}
+@Index("{{this.name}}", [{{this.properties}}], { unique: {{this.unique}}{{#if this.where}}, where: '{{this.where}}'{{/if}} })
+{{/each}}
+export class {{a.ormEntity.className}} extends BaseOrmEntity {
+{{#each fields}}
+{{#each this.ormColumns}}
+  {{this.decorator}}
+  {{this.property}}!: {{this.type}};
+
+{{/each}}
+{{/each}}
+{{#if publicId}}
+  @Column({ name: "public_id", type: "uuid" })
+  publicId!: string;
+
+{{/if}}
+{{#if softDelete}}
+  @Column({ name: "deleted_at", type: "timestamptz", nullable: true })
+  deletedAt!: Date | null;
+{{/if}}
+}

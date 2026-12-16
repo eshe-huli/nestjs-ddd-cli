@@ -1,0 +1,38 @@
+import { Inject, Injectable, type NestMiddleware, UnauthorizedException } from "@nestjs/common";
+import type { NextFunction, Request, Response } from "express";
+import { requestScopeOf } from "@platform/http/request-scope";
+import { OidcAccessTokenVerifier } from "@platform/auth/oidc-resource-server/oidc-access-token-verifier";
+import { OIDC_PRINCIPAL_MAPPING, type OidcPrincipalMapping, toPrincipal } from "@platform/auth/oidc-principal.mapping";
+
+/**
+ * Verifies the bearer token and sets the request's principal (EDGE). Without
+ * a token the route's guard decides (401 unless @Public()); a token that does
+ * not verify is a 401 at once.
+ */
+@Injectable()
+export class OidcAuthenticationMiddleware implements NestMiddleware {
+  constructor(
+    private readonly verifier: OidcAccessTokenVerifier,
+    @Inject(OIDC_PRINCIPAL_MAPPING) private readonly mapping: OidcPrincipalMapping,
+  ) {}
+
+  async use(request: Request, _response: Response, next: NextFunction): Promise<void> {
+    const header = request.headers.authorization;
+    if (header === undefined) {
+      next();
+      return;
+    }
+    const token = /^Bearer ([^\s]+)$/.exec(header)?.[1];
+    if (token === undefined) {
+      next(new UnauthorizedException());
+      return;
+    }
+    try {
+      requestScopeOf(request).principal = toPrincipal(await this.verifier.verify(token), this.mapping);
+    } catch {
+      next(new UnauthorizedException());
+      return;
+    }
+    next();
+  }
+}

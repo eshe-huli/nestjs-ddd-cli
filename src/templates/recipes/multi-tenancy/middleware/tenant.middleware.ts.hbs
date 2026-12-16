@@ -1,0 +1,108 @@
+import { Injectable, NestMiddleware, NotFoundException } from "@nestjs/common";
+import { Request, Response, NextFunction } from "express";
+import { tenantStorage, TenantContext } from "../tenant.context";
+
+export interface TenantResolver {
+  resolve(req: Request): Promise<TenantContext | null>;
+}
+
+/**
+ * Resolve tenant from subdomain: tenant1.example.com
+ */
+@Injectable()
+export class SubdomainTenantResolver implements TenantResolver {
+  async resolve(req: Request): Promise<TenantContext | null> {
+    const host = req.hostname;
+    const parts = host.split(".");
+
+    if (parts.length < 2) return null;
+
+    const subdomain = parts[0];
+    if (subdomain === "www" || subdomain === "api") return null;
+
+    // Look up tenant by subdomain (implement your own lookup)
+    return this.lookupTenant(subdomain);
+  }
+
+  private async lookupTenant(slug: string): Promise<TenantContext | null> {
+    // TODO: Implement actual tenant lookup from database
+    // This is a placeholder
+    return {
+      tenantId: slug,
+      tenantSlug: slug,
+      tenantName: slug,
+    };
+  }
+}
+
+/**
+ * Resolve tenant from header: X-Tenant-ID
+ */
+@Injectable()
+export class HeaderTenantResolver implements TenantResolver {
+  async resolve(req: Request): Promise<TenantContext | null> {
+    const tenantId = req.headers["x-tenant-id"] as string;
+    if (!tenantId) return null;
+
+    return {
+      tenantId,
+      tenantSlug: tenantId,
+    };
+  }
+}
+
+/**
+ * Resolve tenant from URL path: /tenant/:tenantId/...
+ */
+@Injectable()
+export class PathTenantResolver implements TenantResolver {
+  async resolve(req: Request): Promise<TenantContext | null> {
+    const match = req.path.match(/^\/tenant\/([^/]+)/);
+    if (!match) return null;
+
+    const tenantId = match[1];
+    return {
+      tenantId,
+      tenantSlug: tenantId,
+    };
+  }
+}
+
+/**
+ * Resolve tenant from JWT token
+ */
+@Injectable()
+export class JwtTenantResolver implements TenantResolver {
+  async resolve(req: Request): Promise<TenantContext | null> {
+    const user = (req as any).user;
+    if (!user?.tenantId) return null;
+
+    return {
+      tenantId: user.tenantId,
+      tenantSlug: user.tenantSlug,
+    };
+  }
+}
+
+/**
+ * Main tenant middleware
+ */
+@Injectable()
+export class TenantMiddleware implements NestMiddleware {
+  constructor(private resolver: TenantResolver) {}
+
+  async use(req: Request, res: Response, next: NextFunction) {
+    const tenant = await this.resolver.resolve(req);
+
+    if (!tenant) {
+      throw new NotFoundException("Tenant not found");
+    }
+
+    // Attach tenant to request
+    (req as any).tenant = tenant;
+    (req as any).tenantId = tenant.tenantId;
+
+    // Run remaining middleware in tenant context
+    tenantStorage.run(tenant, () => next());
+  }
+}

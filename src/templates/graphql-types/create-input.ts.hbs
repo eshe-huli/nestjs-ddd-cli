@@ -1,0 +1,8 @@
+import { InputType, Field, ID } from "@nestjs/graphql";
+import { IsString, IsNumber, IsBoolean, IsOptional, IsUUID, IsNotEmpty } from "class-validator";
+
+@InputType()
+export class Create{{name}}Input {
+{{fields}}
+{{relationFieldsText}}
+}

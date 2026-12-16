@@ -1,0 +1,26 @@
+import { ObjectType, Field, Int } from "@nestjs/graphql";
+import { {{name}}Type } from "./{{kebabName}}.type";
+
+@ObjectType()
+export class {{name}}PaginatedResponse {
+  @Field(() => [{{name}}Type])
+  items: {{name}}Type[];
+
+  @Field(() => Int)
+  total: number;
+
+  @Field(() => Int)
+  page: number;
+
+  @Field(() => Int)
+  limit: number;
+
+  @Field(() => Int)
+  totalPages: number;
+
+  @Field(() => Boolean)
+  hasNextPage: boolean;
+
+  @Field(() => Boolean)
+  hasPreviousPage: boolean;
+}

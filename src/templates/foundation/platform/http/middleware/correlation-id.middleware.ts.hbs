@@ -1,0 +1,21 @@
+import { Inject, Injectable, NestMiddleware } from "@nestjs/common";
+import type { NextFunction, Request, Response } from "express";
+import { ID_GENERATOR, type IdGeneratorPort } from "@shared/application/ports/id-generator.port";
+import { isUuid } from "@shared/domain/constants/uuid.constants";
+import { requestScopeOf } from "@platform/http/request-scope";
+
+export const CORRELATION_ID_HEADER = "x-correlation-id";
+
+/** Keeps the caller's correlation ID when it is a UUID, or starts a new one (EVENT). */
+@Injectable()
+export class CorrelationIdMiddleware implements NestMiddleware {
+  constructor(@Inject(ID_GENERATOR) private readonly ids: IdGeneratorPort) {}
+
+  use(request: Request, response: Response, next: NextFunction): void {
+    const received = request.header(CORRELATION_ID_HEADER)?.toLowerCase();
+    const correlationId = received !== undefined && isUuid(received) ? received : this.ids.newCorrelationId();
+    requestScopeOf(request).correlationId = correlationId;
+    response.setHeader(CORRELATION_ID_HEADER, correlationId);
+    next();
+  }
+}

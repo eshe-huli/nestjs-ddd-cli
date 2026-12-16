@@ -6,8 +6,8 @@ export async function applyOAuth2ClientCredentialsRecipe(
   dryRun = false,
 ): Promise<void> {
   const root = path.join(__dirname, '../../templates/recipes');
-  const own = 'src/shared/auth/oauth2-client-credentials';
-  const transport = 'src/shared/auth/oauth2-token-introspection';
+  const own = 'src/platform/auth/oauth2-client-credentials';
+  const transport = 'src/platform/auth/oauth2-token-introspection';
   const files = [
     ['oauth2-client-credentials/client.ts.hbs', own + '/oauth2-client-credentials.client.ts'],
     [

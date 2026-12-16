@@ -1,0 +1,109 @@
+import { Injectable, Logger } from '@nestjs/common';
+
+export interface RateLimitMetrics {
+  totalRequests: number;
+  allowedRequests: number;
+  blockedRequests: number;
+  uniqueKeys: number;
+  topBlockedKeys: { key: string; count: number }[];
+  requestsPerMinute: number;
+  blockRate: number;
+}
+
+@Injectable()
+export class MetricsCollector {
+  private readonly logger = new Logger(MetricsCollector.name);
+  private readonly metrics: MetricEntry[] = [];
+  private readonly keyStats = new Map<string, KeyStats>();
+  private readonly maxEntries = 10000;
+
+  /**
+   * Record a rate limit check
+   */
+  recordRateLimitHit(key: string, allowed: boolean): void {
+    const now = Date.now();
+
+    this.metrics.push({
+      timestamp: now,
+      key,
+      allowed,
+    });
+
+    // Update key stats
+    const stats = this.keyStats.get(key) || { allowed: 0, blocked: 0 };
+    if (allowed) {
+      stats.allowed++;
+    } else {
+      stats.blocked++;
+    }
+    this.keyStats.set(key, stats);
+
+    // Cleanup old entries
+    this.cleanup();
+  }
+
+  /**
+   * Get current metrics
+   */
+  getMetrics(windowMinutes: number = 5): RateLimitMetrics {
+    const windowStart = Date.now() - (windowMinutes * 60 * 1000);
+    const recentMetrics = this.metrics.filter(m => m.timestamp > windowStart);
+
+    const allowed = recentMetrics.filter(m => m.allowed).length;
+    const blocked = recentMetrics.filter(m => !m.allowed).length;
+    const total = recentMetrics.length;
+
+    // Get top blocked keys
+    const blockedByKey = new Map<string, number>();
+    for (const metric of recentMetrics.filter(m => !m.allowed)) {
+      blockedByKey.set(metric.key, (blockedByKey.get(metric.key) || 0) + 1);
+    }
+
+    const topBlockedKeys = Array.from(blockedByKey.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([key, count]) => ({ key, count }));
+
+    return {
+      totalRequests: total,
+      allowedRequests: allowed,
+      blockedRequests: blocked,
+      uniqueKeys: new Set(recentMetrics.map(m => m.key)).size,
+      topBlockedKeys,
+      requestsPerMinute: total / windowMinutes,
+      blockRate: total > 0 ? (blocked / total) * 100 : 0,
+    };
+  }
+
+  /**
+   * Get stats for a specific key
+   */
+  getKeyStats(key: string): KeyStats | null {
+    return this.keyStats.get(key) || null;
+  }
+
+  /**
+   * Reset metrics
+   */
+  reset(): void {
+    this.metrics.length = 0;
+    this.keyStats.clear();
+  }
+
+  private cleanup(): void {
+    if (this.metrics.length > this.maxEntries) {
+      this.metrics.splice(0, this.metrics.length - this.maxEntries);
+    }
+  }
+}
+
+interface MetricEntry {
+  timestamp: number;
+  key: string;
+  allowed: boolean;
+}
+
+interface KeyStats {
+  allowed: number;
+  blocked: number;
+}

@@ -1,0 +1,14 @@
+import { EntityIdValueObject } from "@shared/domain/value-objects/entity-id.value-object";
+
+/** {{withArticleCapital e.label}}'s identity: a UUIDv7 from IdGeneratorPort, never mixed up with another kind of ID (TYPE). */
+export class {{a.idVo.className}} extends EntityIdValueObject {
+  private declare readonly brand: "{{a.idVo.className}}";
+
+  private constructor(value: string) {
+    super(value);
+  }
+
+  static fromString(value: string): {{a.idVo.className}} {
+    return new {{a.idVo.className}}(value);
+  }
+}

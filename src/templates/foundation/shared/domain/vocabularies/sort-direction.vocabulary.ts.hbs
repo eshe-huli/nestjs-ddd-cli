@@ -1,0 +1,12 @@
+export const SortDirection = {
+  Ascending: "ASC",
+  Descending: "DESC",
+} as const;
+
+export type SortDirection = (typeof SortDirection)[keyof typeof SortDirection];
+
+const SORT_DIRECTIONS: ReadonlySet<string> = new Set<string>(Object.values(SortDirection));
+
+export function isSortDirection(value: string): value is SortDirection {
+  return SORT_DIRECTIONS.has(value);
+}

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
@@ -42,7 +43,7 @@ class TransactionManager {
       throw new Error('Transaction already in progress. Commit or rollback first.');
     }
 
-    const id = `txn_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    const id = `txn_${randomUUID()}`;
 
     this.currentTransaction = {
       id,
@@ -71,7 +72,7 @@ class TransactionManager {
 
     // Check if we already recorded this file
     const existing = this.currentTransaction.operations.find(
-      op => op.path === filePath && op.type === 'modify'
+      (op) => op.path === filePath && op.type === 'modify',
     );
 
     if (!existing) {
@@ -162,7 +163,11 @@ class TransactionManager {
     this.currentTransaction.status = 'rolled_back';
     this.transactionHistory.push(this.currentTransaction);
 
-    console.log(chalk.yellow(`   Rolled back ${rolledBack} operations${failed > 0 ? `, ${failed} failed` : ''}`));
+    console.log(
+      chalk.yellow(
+        `   Rolled back ${rolledBack} operations${failed > 0 ? `, ${failed} failed` : ''}`,
+      ),
+    );
 
     this.currentTransaction = null;
   }
@@ -200,13 +205,19 @@ class TransactionManager {
     console.log(chalk.bold.blue('\n📜 Transaction History\n'));
 
     for (const txn of this.transactionHistory.slice(-10)) {
-      const statusIcon = txn.status === 'committed' ? '✓' :
-                         txn.status === 'rolled_back' ? '↩' : '✗';
-      const statusColor = txn.status === 'committed' ? chalk.green :
-                          txn.status === 'rolled_back' ? chalk.yellow : chalk.red;
+      const statusIcon =
+        txn.status === 'committed' ? '✓' : txn.status === 'rolled_back' ? '↩' : '✗';
+      const statusColor =
+        txn.status === 'committed'
+          ? chalk.green
+          : txn.status === 'rolled_back'
+            ? chalk.yellow
+            : chalk.red;
 
       console.log(statusColor(`  ${statusIcon} ${txn.name}`));
-      console.log(chalk.gray(`    ${txn.operations.length} operations at ${txn.startedAt.toISOString()}`));
+      console.log(
+        chalk.gray(`    ${txn.operations.length} operations at ${txn.startedAt.toISOString()}`),
+      );
     }
   }
 }
@@ -215,10 +226,7 @@ class TransactionManager {
 export const txn = new TransactionManager();
 
 // Wrapper for file operations with automatic rollback support
-export async function withTransaction<T>(
-  name: string,
-  fn: () => Promise<T>
-): Promise<T> {
+export async function withTransaction<T>(name: string, fn: () => Promise<T>): Promise<T> {
   txn.begin(name);
 
   try {
@@ -268,7 +276,11 @@ export interface RecoveryPoint {
   files: Array<{ path: string; content: string }>;
 }
 
-export function createRecoveryPoint(basePath: string, name: string, patterns: string[]): RecoveryPoint {
+export function createRecoveryPoint(
+  basePath: string,
+  name: string,
+  patterns: string[],
+): RecoveryPoint {
   const point: RecoveryPoint = {
     id: `rp_${Date.now()}`,
     name,
@@ -288,7 +300,7 @@ export function createRecoveryPoint(basePath: string, name: string, patterns: st
           scanDir(fullPath);
         }
       } else {
-        const matches = patterns.some(p => {
+        const matches = patterns.some((p) => {
           const regex = new RegExp(p.replace(/\*/g, '.*'));
           return regex.test(fullPath);
         });

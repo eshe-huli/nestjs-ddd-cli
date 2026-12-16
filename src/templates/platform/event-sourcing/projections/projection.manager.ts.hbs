@@ -1,0 +1,176 @@
+import { Injectable, Logger, Type, OnModuleInit } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { DomainEvent, StoredEvent } from '../event.types';
+import { IEventStore, EVENT_STORE } from '../stores/event.store';
+import { Inject } from '@nestjs/common';
+
+export interface IProjection {
+  name: string;
+  handle(event: DomainEvent): Promise<void> | void;
+  getPosition(): Promise<number>;
+  setPosition(position: number): Promise<void>;
+  rebuild?(): Promise<void>;
+}
+
+/**
+ * Base projection class
+ */
+export abstract class BaseProjection implements IProjection {
+  abstract name: string;
+  protected position: number = 0;
+
+  abstract handle(event: DomainEvent): Promise<void> | void;
+
+  async getPosition(): Promise<number> {
+    return this.position;
+  }
+
+  async setPosition(position: number): Promise<void> {
+    this.position = position;
+  }
+
+  async rebuild(): Promise<void> {
+    this.position = 0;
+    // Override in subclass to clear projection state
+  }
+}
+
+/**
+ * Manages projections and keeps them up to date
+ */
+@Injectable()
+export class ProjectionManager implements OnModuleInit {
+  private readonly logger = new Logger(ProjectionManager.name);
+  private projections: Map<string, IProjection> = new Map();
+  private running: boolean = false;
+  private pollInterval: number = 1000;
+
+  constructor(
+    @Inject(EVENT_STORE) private readonly eventStore: IEventStore,
+    private readonly moduleRef: ModuleRef
+  ) {}
+
+  async onModuleInit() {
+    // Auto-discover and register projections
+    // In practice, you'd scan for classes decorated with @Projection
+  }
+
+  /**
+   * Register a projection
+   */
+  register(projection: IProjection): void {
+    this.projections.set(projection.name, projection);
+    this.logger.log(`Registered projection: ${projection.name}`);
+  }
+
+  /**
+   * Start processing events for all projections
+   */
+  async start(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    this.logger.log('Starting projection manager');
+    this.poll();
+  }
+
+  /**
+   * Stop processing events
+   */
+  stop(): void {
+    this.running = false;
+    this.logger.log('Stopped projection manager');
+  }
+
+  /**
+   * Rebuild a specific projection
+   */
+  async rebuild(projectionName: string): Promise<void> {
+    const projection = this.projections.get(projectionName);
+    if (!projection) {
+      throw new Error(`Projection not found: ${projectionName}`);
+    }
+
+    this.logger.log(`Rebuilding projection: ${projectionName}`);
+
+    await projection.rebuild?.();
+    await this.catchUp(projection);
+
+    this.logger.log(`Rebuilt projection: ${projectionName}`);
+  }
+
+  /**
+   * Rebuild all projections
+   */
+  async rebuildAll(): Promise<void> {
+    for (const [name, projection] of this.projections) {
+      await this.rebuild(name);
+    }
+  }
+
+  /**
+   * Poll for new events and process them
+   */
+  private async poll(): Promise<void> {
+    while (this.running) {
+      try {
+        for (const [name, projection] of this.projections) {
+          await this.catchUp(projection);
+        }
+      } catch (error) {
+        this.logger.error(`Error polling events: ${(error as Error).message}`);
+      }
+
+      await this.delay(this.pollInterval);
+    }
+  }
+
+  /**
+   * Catch up a projection to current position
+   */
+  private async catchUp(projection: IProjection): Promise<void> {
+    const currentPosition = await projection.getPosition();
+    const events = await this.eventStore.getAllEvents({
+      fromPosition: currentPosition,
+      limit: 100,
+    });
+
+    for (const event of events) {
+      try {
+        await projection.handle(event);
+        await projection.setPosition(event.sequence);
+      } catch (error) {
+        this.logger.error(
+          `Error processing event ${event.eventId} in projection ${projection.name}: ${(error as Error).message}`
+        );
+        throw error;
+      }
+    }
+  }
+
+  private delay(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+}
+
+/**
+ * Decorator to mark a class as a projection
+ */
+export function Projection(name: string): ClassDecorator {
+  return (target) => {
+    Reflect.defineMetadata('projection:name', name, target);
+  };
+}
+
+/**
+ * Decorator to mark a method as handling specific event types
+ */
+export function Handles(...eventTypes: string[]): MethodDecorator {
+  return (target, propertyKey, descriptor) => {
+    const existing = Reflect.getMetadata('projection:handles', target.constructor) || new Map();
+    for (const eventType of eventTypes) {
+      existing.set(eventType, propertyKey);
+    }
+    Reflect.defineMetadata('projection:handles', existing, target.constructor);
+    return descriptor;
+  };
+}

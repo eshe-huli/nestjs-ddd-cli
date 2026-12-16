@@ -1,0 +1,135 @@
+import { Logger } from "@nestjs/common";
+import { EventStore } from "../store/event.store";
+import { SnapshotStore } from "../store/snapshot.store";
+import { AggregateRoot } from "./aggregate-root";
+import { DomainEvent, EventMetadata, Snapshot } from "../event-sourcing.types";
+
+export interface AggregateRepositoryConfig {
+  snapshotFrequency?: number;
+}
+
+export abstract class AggregateRepository<T extends AggregateRoot> {
+  protected readonly logger = new Logger(this.constructor.name);
+  protected config: AggregateRepositoryConfig = {
+    snapshotFrequency: 10,
+  };
+
+  constructor(
+    protected readonly eventStore: EventStore,
+    protected readonly snapshotStore: SnapshotStore
+  ) {}
+
+  /**
+   * Get the aggregate type
+   */
+  protected abstract getAggregateType(): string;
+
+  /**
+   * Create a new aggregate instance
+   */
+  protected abstract createAggregate(): T;
+
+  /**
+   * Get stream ID for an aggregate
+   */
+  protected getStreamId(aggregateId: string): string {
+    return `${this.getAggregateType()}-${aggregateId}`;
+  }
+
+  /**
+   * Load an aggregate by ID
+   */
+  async load(aggregateId: string): Promise<T | null> {
+    const streamId = this.getStreamId(aggregateId);
+    const exists = await this.eventStore.streamExists(streamId);
+
+    if (!exists) {
+      return null;
+    }
+
+    const aggregate = this.createAggregate();
+    (aggregate as any)._id = aggregateId;
+
+    // Try to load from snapshot
+    const snapshot = await this.snapshotStore.getLatest(
+      this.getAggregateType(),
+      aggregateId
+    );
+
+    let fromVersion = 0;
+    if (snapshot) {
+      (aggregate as any)._state = snapshot.state;
+      (aggregate as any)._version = snapshot.version;
+      fromVersion = snapshot.version;
+    }
+
+    // Load events after snapshot
+    const { events } = await this.eventStore.readStream(streamId, fromVersion);
+
+    if (snapshot) {
+      aggregate.loadFromSnapshot(snapshot.state, snapshot.version, events);
+    } else {
+      aggregate.loadFromHistory(events);
+    }
+
+    return aggregate;
+  }
+
+  /**
+   * Save an aggregate
+   */
+  async save(aggregate: T, metadata: EventMetadata = {}): Promise<void> {
+    const uncommittedEvents = aggregate.getUncommittedEvents();
+
+    if (uncommittedEvents.length === 0) {
+      return;
+    }
+
+    const streamId = this.getStreamId(aggregate.id);
+    const expectedVersion = aggregate.version - uncommittedEvents.length;
+
+    await this.eventStore.append(
+      streamId,
+      uncommittedEvents,
+      expectedVersion,
+      metadata
+    );
+
+    aggregate.clearUncommittedEvents();
+
+    // Create snapshot if needed
+    const newVersion = aggregate.version;
+    if (
+      this.config.snapshotFrequency &&
+      newVersion % this.config.snapshotFrequency === 0
+    ) {
+      await this.createSnapshot(aggregate);
+    }
+  }
+
+  /**
+   * Create a snapshot of the aggregate
+   */
+  protected async createSnapshot(aggregate: T): Promise<void> {
+    const { state, version } = aggregate.createSnapshot();
+
+    const snapshot: Snapshot = {
+      aggregateId: aggregate.id,
+      aggregateType: this.getAggregateType(),
+      version,
+      state,
+      timestamp: new Date(),
+    };
+
+    await this.snapshotStore.save(snapshot);
+    this.logger.debug(`Created snapshot for ${aggregate.id} at version ${version}`);
+  }
+
+  /**
+   * Check if aggregate exists
+   */
+  async exists(aggregateId: string): Promise<boolean> {
+    const streamId = this.getStreamId(aggregateId);
+    return this.eventStore.streamExists(streamId);
+  }
+}

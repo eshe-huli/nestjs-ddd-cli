@@ -1,7 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { migrationsDir } from '../layout/layout';
 import chalk from 'chalk';
 import { ensureDir, writeGeneratedFile } from '../utils/file.utils';
+import { renderTemplateSync } from '../generation/render';
 
 export interface MigrationOptions {
   name: string;
@@ -98,60 +100,14 @@ async function createTypeOrmMigration(
   const migrationsPath = resolveMigrationOutputPath(
     basePath,
     customPath,
-    'src/database/migrations',
+    path.relative(path.resolve(basePath), migrationsDir(basePath)),
   );
   if (!dryRun) await ensureDir(migrationsPath);
 
   const className = `${toPascalCase(name)}${timestamp}`;
   const fileName = `${timestamp}-${name}.ts`;
 
-  const content = `import { MigrationInterface, QueryRunner, Table, TableIndex, TableForeignKey } from "typeorm";
-
-export class ${className} implements MigrationInterface {
-  name = '${className}';
-
-  public async up(queryRunner: QueryRunner): Promise<void> {
-    // TODO: Add your migration logic here
-    // Examples:
-
-    // Create table
-    // await queryRunner.createTable(
-    //   new Table({
-    //     name: "example",
-    //     columns: [
-    //       { name: "id", type: "uuid", isPrimary: true, generationStrategy: "uuid", default: "uuid_generate_v4()" },
-    //       { name: "name", type: "varchar", length: "255" },
-    //       { name: "created_at", type: "timestamp", default: "CURRENT_TIMESTAMP" },
-    //       { name: "updated_at", type: "timestamp", default: "CURRENT_TIMESTAMP" },
-    //     ],
-    //   }),
-    //   true
-    // );
-
-    // Add column
-    // await queryRunner.query(\`ALTER TABLE "example" ADD COLUMN "new_column" varchar(255)\`);
-
-    // Create index
-    // await queryRunner.createIndex("example", new TableIndex({ columnNames: ["name"] }));
-
-    // Add foreign key
-    // await queryRunner.createForeignKey(
-    //   "example",
-    //   new TableForeignKey({
-    //     columnNames: ["user_id"],
-    //     referencedColumnNames: ["id"],
-    //     referencedTableName: "users",
-    //     onDelete: "CASCADE",
-    //   })
-    // );
-  }
-
-  public async down(queryRunner: QueryRunner): Promise<void> {
-    // TODO: Add your rollback logic here (reverse of up)
-    // await queryRunner.dropTable("example");
-  }
-}
-`;
+  const content = renderTemplateSync('migrations/migration.ts.hbs', { className });
 
   await writeGeneratedFile(path.join(migrationsPath, fileName), content, dryRun);
   console.log(chalk.green(`✓ ${dryRun ? 'Would create' : 'Created'} migration: ${fileName}`));
@@ -170,32 +126,10 @@ async function createPrismaMigration(
 
   if (!dryRun) await ensureDir(migrationDir);
 
-  const content = `-- Migration: ${name}
--- Created at: ${new Date(timestamp).toISOString()}
-
--- TODO: Add your SQL migration here
--- Examples:
-
--- Create table
--- CREATE TABLE "example" (
---   "id" UUID PRIMARY KEY DEFAULT gen_random_uuid(),
---   "name" VARCHAR(255) NOT NULL,
---   "created_at" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
---   "updated_at" TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
--- );
-
--- Add column
--- ALTER TABLE "example" ADD COLUMN "new_column" VARCHAR(255);
-
--- Create index
--- CREATE INDEX "example_name_idx" ON "example"("name");
-
--- Add foreign key
--- ALTER TABLE "example"
---   ADD CONSTRAINT "example_user_id_fkey"
---   FOREIGN KEY ("user_id") REFERENCES "users"("id")
---   ON DELETE CASCADE;
-`;
+  const content = renderTemplateSync('migrations/migration.sql.hbs', {
+    name,
+    generatedAt: new Date(timestamp).toISOString(),
+  });
 
   await writeGeneratedFile(path.join(migrationDir, 'migration.sql'), content, dryRun);
   console.log(
@@ -444,7 +378,7 @@ async function generateTypeOrmMigration(
   const migrationsPath = resolveMigrationOutputPath(
     basePath,
     customPath,
-    'src/database/migrations',
+    path.relative(path.resolve(basePath), migrationsDir(basePath)),
   );
   if (!dryRun) await ensureDir(migrationsPath);
 
@@ -484,71 +418,43 @@ async function generateTypeOrmMigration(
       return def;
     });
 
-    upStatements += `
-    // Create ${table.name} table
-    await queryRunner.createTable(
-      new Table({
-        name: "${table.name}",
-        columns: [
-          ${columnDefs.join(',\n          ')},
-        ],
-      }),
-      true
-    );
-`;
+    upStatements += renderTemplateSync('migrations/schema/create-table.fragment.hbs', {
+      name: table.name,
+      columnDefsLines: columnDefs.join(',\n          '),
+    });
 
     // Generate indexes
     for (const index of table.indexes) {
       const indexName = `IDX_${table.name}_${index.columns.join('_')}`;
-      upStatements += `
-    await queryRunner.createIndex(
-      "${table.name}",
-      new TableIndex({
-        name: "${indexName}",
-        columnNames: [${index.columns.map((c) => `"${c}"`).join(', ')}],
-        ${index.unique ? 'isUnique: true,' : ''}
-      })
-    );
-`;
+      upStatements += renderTemplateSync('migrations/schema/create-index.fragment.hbs', {
+        name: table.name,
+        indexName,
+        columnsLines: index.columns.map((c) => `"${c}"`).join(', '),
+        uniqueText: index.unique ? 'isUnique: true,' : '',
+      });
     }
 
     // Generate foreign keys
     for (const col of table.columns.filter((c) => c.references)) {
       const fkName = `FK_${table.name}_${col.name}`;
-      upStatements += `
-    await queryRunner.createForeignKey(
-      "${table.name}",
-      new TableForeignKey({
-        name: "${fkName}",
-        columnNames: ["${col.name}"],
-        referencedColumnNames: ["${col.references!.column}"],
-        referencedTableName: "${col.references!.table}",
-        onDelete: "SET NULL",
-      })
-    );
-`;
+      upStatements += renderTemplateSync('migrations/schema/create-foreign-key.fragment.hbs', {
+        name: table.name,
+        fkName,
+        name2: col.name,
+        column: col.references!.column,
+        table: col.references!.table,
+      });
     }
 
     // Generate DROP TABLE for down
     downStatements = `await queryRunner.dropTable("${table.name}", true);\n    ` + downStatements;
   }
 
-  const content = `import { MigrationInterface, QueryRunner, Table, TableIndex, TableForeignKey } from "typeorm";
-
-export class ${className} implements MigrationInterface {
-  name = '${className}';
-
-  public async up(queryRunner: QueryRunner): Promise<void> {
-    // Enable UUID extension
-    await queryRunner.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
-${upStatements}
-  }
-
-  public async down(queryRunner: QueryRunner): Promise<void> {
-    ${downStatements}
-  }
-}
-`;
+  const content = renderTemplateSync('migrations/schema/schema.migration.ts.hbs', {
+    className,
+    upStatements,
+    downStatements,
+  });
 
   await writeGeneratedFile(path.join(migrationsPath, fileName), content, dryRun);
   console.log(chalk.green(`✓ ${dryRun ? 'Would generate' : 'Generated'} migration: ${fileName}`));

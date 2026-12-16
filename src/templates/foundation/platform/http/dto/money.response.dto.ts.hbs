@@ -1,0 +1,10 @@
+import { ApiProperty } from "@nestjs/swagger";
+import { CurrencyCode } from "@shared/domain/vocabularies/currency-code.vocabulary";
+
+export class MoneyResponseDto {
+  @ApiProperty({ example: "1500", description: "Exact decimal text" })
+  amount!: string;
+
+  @ApiProperty({ enum: Object.values(CurrencyCode), example: CurrencyCode.XOF })
+  currency!: CurrencyCode;
+}

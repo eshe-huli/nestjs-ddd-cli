@@ -1,0 +1,56 @@
+import { Module, Global, DynamicModule } from '@nestjs/common';
+import { InMemoryEventStore, EVENT_STORE, IEventStore } from './stores/event.store';
+import { InMemorySnapshotStore, SNAPSHOT_STORE, ISnapshotStore } from './stores/snapshot.store';
+import { EventBus } from './event-bus';
+import { ProjectionManager } from './projections/projection.manager';
+
+export interface EventSourcingModuleOptions {
+  eventStore?: 'memory' | 'postgres' | 'mongodb';
+  snapshotStore?: 'memory' | 'postgres' | 'redis';
+  snapshotThreshold?: number;
+  autoStartProjections?: boolean;
+}
+
+@Global()
+@Module({})
+export class EventSourcingModule {
+  static forRoot(options: EventSourcingModuleOptions = {}): DynamicModule {
+    const eventStoreProvider = {
+      provide: EVENT_STORE,
+      useClass: InMemoryEventStore, // Replace based on options
+    };
+
+    const snapshotStoreProvider = {
+      provide: SNAPSHOT_STORE,
+      useClass: InMemorySnapshotStore, // Replace based on options
+    };
+
+    return {
+      module: EventSourcingModule,
+      providers: [
+        eventStoreProvider,
+        snapshotStoreProvider,
+        EventBus,
+        ProjectionManager,
+        {
+          provide: 'EVENT_SOURCING_OPTIONS',
+          useValue: options,
+        },
+      ],
+      exports: [
+        EVENT_STORE,
+        SNAPSHOT_STORE,
+        EventBus,
+        ProjectionManager,
+      ],
+    };
+  }
+
+  static forFeature(aggregates: any[] = []): DynamicModule {
+    return {
+      module: EventSourcingModule,
+      providers: [...aggregates],
+      exports: [...aggregates],
+    };
+  }
+}

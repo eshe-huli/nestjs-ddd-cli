@@ -4,21 +4,24 @@ import { applyStaticRecipePlan } from '../../utils/static-recipe.utils';
 const files = [
   [
     'client.ts.hbs',
-    'src/shared/auth/oauth2-token-introspection/oauth2-token-introspection.client.ts',
+    'src/platform/auth/oauth2-token-introspection/oauth2-token-introspection.client.ts',
   ],
   [
     'client.spec.ts.hbs',
-    'src/shared/auth/oauth2-token-introspection/oauth2-token-introspection.client.spec.ts',
+    'src/platform/auth/oauth2-token-introspection/oauth2-token-introspection.client.spec.ts',
   ],
   [
     'module.ts.hbs',
-    'src/shared/auth/oauth2-token-introspection/oauth2-token-introspection.module.ts',
+    'src/platform/auth/oauth2-token-introspection/oauth2-token-introspection.module.ts',
   ],
-  ['index.ts.hbs', 'src/shared/auth/oauth2-token-introspection/index.ts'],
-  ['http-client.ts.hbs', 'src/shared/auth/oauth2-token-introspection/bounded-json-http.client.ts'],
+  ['index.ts.hbs', 'src/platform/auth/oauth2-token-introspection/index.ts'],
+  [
+    'http-client.ts.hbs',
+    'src/platform/auth/oauth2-token-introspection/bounded-json-http.client.ts',
+  ],
   [
     'http-client.spec.ts.hbs',
-    'src/shared/auth/oauth2-token-introspection/bounded-json-http.client.spec.ts',
+    'src/platform/auth/oauth2-token-introspection/bounded-json-http.client.spec.ts',
   ],
   ['README.md.hbs', 'docs/auth/oauth2-token-introspection.md'],
 ] as const;

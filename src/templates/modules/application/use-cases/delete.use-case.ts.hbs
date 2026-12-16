@@ -1,0 +1,37 @@
+import { Inject, Injectable } from "@nestjs/common";
+import { type ExecutionContext{{#if tenant}}, requireTenantId{{/if}} } from "@shared/application/context/execution.context";
+import { CLOCK, type ClockPort } from "@shared/application/ports/clock.port";
+import { EVENT_BUS, type EventBusPort } from "@shared/application/ports/event-bus.port";
+import { UNIT_OF_WORK, type UnitOfWorkPort } from "@shared/application/ports/unit-of-work.port";
+import { {{a.notFoundError.className}} } from "{{a.notFoundError.importPath}}";
+import { {{a.repositoryPort.token}}, type {{a.repositoryPort.className}} } from "{{a.repositoryPort.importPath}}";
+{{#unless publicId}}
+import { {{a.idVo.className}} } from "{{a.idVo.importPath}}";
+{{/unless}}
+
+/** Deletes {{withArticle e.label}}{{#if softDelete}} (soft: the row stays, marked deleted){{/if}}. */
+@Injectable()
+export class {{a.deleteUseCase.className}} {
+  constructor(
+    @Inject({{a.repositoryPort.token}}) private readonly {{e.pluralCamel}}: {{a.repositoryPort.className}},
+    @Inject(CLOCK) private readonly clock: ClockPort,
+    @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWorkPort,
+    @Inject(EVENT_BUS) private readonly events: EventBusPort,
+  ) {}
+
+  async execute({{e.camel}}Id: string, context: ExecutionContext): Promise<void> {
+    await this.unitOfWork.run(async () => {
+      const {{e.camel}} = await this.{{e.pluralCamel}}.{{lockMethod}}({{lockArg}});
+      if ({{e.camel}} === null{{#if tenant}} || !{{e.camel}}.belongsTo(requireTenantId(context)){{/if}}) {
+        throw new {{a.notFoundError.className}}();
+      }
+      {{e.camel}}.delete(this.clock.now());
+{{#if softDelete}}
+      await this.{{e.pluralCamel}}.save({{e.camel}});
+{{else}}
+      await this.{{e.pluralCamel}}.remove({{e.camel}});
+{{/if}}
+      await this.events.publish({{e.camel}}.pullEvents(), context);
+    });
+  }
+}

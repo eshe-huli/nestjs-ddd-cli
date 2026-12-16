@@ -1,0 +1,26 @@
+/**
+ * The direct HTTP lane of a cross-service handoff (EFFECT). It carries the
+ * same operation key as the event, so the receiver applies the effect once,
+ * and returns the receiver's receipt. Each receiver's connector provides
+ * one deliverer.
+ */
+export const HANDOFF_DELIVERERS = Symbol("HANDOFF_DELIVERERS");
+
+export interface Handoff {
+  readonly operationKey: string;
+  readonly name: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly correlationId: string;
+  readonly causationId: string | null;
+}
+
+export interface HandoffReceipt {
+  readonly operationKey: string;
+  readonly receivedAt: Date;
+}
+
+export interface HandoffDelivererPort {
+  /** The receiving service this deliverer reaches, such as "dispatch". */
+  readonly receiver: string;
+  deliver(handoff: Handoff): Promise<HandoffReceipt>;
+}

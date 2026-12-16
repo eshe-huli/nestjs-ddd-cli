@@ -1,0 +1,13 @@
+import { Column, Entity, PrimaryColumn, UpdateDateColumn } from "typeorm";
+
+@Entity({ name: "projection_checkpoints" })
+export class ProjectionCheckpointOrmEntity {
+  @PrimaryColumn({ type: "varchar", length: 120 })
+  projection!: string;
+
+  @Column({ type: "bigint", name: "last_seq", default: "0" })
+  lastSeq!: string;
+
+  @UpdateDateColumn({ type: "timestamptz", name: "updated_at" })
+  updatedAt!: Date;
+}

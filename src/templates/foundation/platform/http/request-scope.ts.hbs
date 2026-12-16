@@ -1,0 +1,30 @@
+import { ProcessingMode } from "@shared/domain/vocabularies/processing-mode.vocabulary";
+
+/** A caller whose credentials the authentication layer verified. */
+export interface AuthenticatedPrincipal {
+  readonly principalId: string;
+  readonly tenantId: string | null;
+  /** The OAuth client or application the credentials were issued to, when they name one. */
+  readonly applicationId: string | null;
+  /** From the verified credentials (a sandbox key or a live one), never from the request body. */
+  readonly mode: ProcessingMode;
+}
+
+/** What the platform learned about one request before it reaches a controller. */
+export interface RequestScope {
+  correlationId: string | null;
+  principal: AuthenticatedPrincipal | null;
+  /** Set by the permission guard from the decider's answer. */
+  authorizationReference: string | null;
+}
+
+const scopes = new WeakMap<object, RequestScope>();
+
+export function requestScopeOf(request: object): RequestScope {
+  let scope = scopes.get(request);
+  if (scope === undefined) {
+    scope = { correlationId: null, principal: null, authorizationReference: null };
+    scopes.set(request, scope);
+  }
+  return scope;
+}

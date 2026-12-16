@@ -1,0 +1,15 @@
+import { Query } from "@nestjs/cqrs";
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import type { Page } from "@shared/application/pagination/page";
+import type { PageRequest } from "@shared/application/pagination/page-request";
+import { type {{a.readModel.className}}, {{e.pascal}}SortField } from "{{a.readModel.importPath}}";
+
+/** One page of {{e.labelPlural}}. */
+export class {{a.listQuery.className}} extends Query<Page<{{a.readModel.className}}>> {
+  constructor(
+    readonly page: PageRequest<{{e.pascal}}SortField>,
+    readonly context: ExecutionContext,
+  ) {
+    super();
+  }
+}

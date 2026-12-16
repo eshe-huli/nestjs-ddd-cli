@@ -1,0 +1,193 @@
+/**
+ * Circuit Breaker Implementation
+ * Prevents cascading failures in distributed systems
+ */
+
+import { Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+
+export enum CircuitState {
+  CLOSED = 'CLOSED',
+  OPEN = 'OPEN',
+  HALF_OPEN = 'HALF_OPEN',
+}
+
+export interface CircuitBreakerOptions {
+  name: string;
+  failureThreshold: number;
+  successThreshold: number;
+  timeout: number; // ms before trying again
+  resetTimeout?: number;
+  onStateChange?: (from: CircuitState, to: CircuitState) => void;
+  onSuccess?: () => void;
+  onFailure?: (error: Error) => void;
+}
+
+export class CircuitBreaker {
+  private readonly logger = new Logger(CircuitBreaker.name);
+  private state: CircuitState = CircuitState.CLOSED;
+  private failureCount = 0;
+  private successCount = 0;
+  private lastFailureTime: number = 0;
+  private nextAttempt: number = 0;
+
+  constructor(
+    private readonly options: CircuitBreakerOptions,
+    private readonly eventEmitter?: EventEmitter2,
+  ) {}
+
+  get currentState(): CircuitState {
+    return this.state;
+  }
+
+  get isOpen(): boolean {
+    return this.state === CircuitState.OPEN;
+  }
+
+  get isClosed(): boolean {
+    return this.state === CircuitState.CLOSED;
+  }
+
+  get isHalfOpen(): boolean {
+    return this.state === CircuitState.HALF_OPEN;
+  }
+
+  async execute<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.state === CircuitState.OPEN) {
+      if (Date.now() < this.nextAttempt) {
+        throw new CircuitOpenError(
+          `Circuit ${this.options.name} is open. Retry after ${this.nextAttempt - Date.now()}ms`,
+        );
+      }
+      this.transitionTo(CircuitState.HALF_OPEN);
+    }
+
+    try {
+      const result = await fn();
+      this.onSuccess();
+      return result;
+    } catch (error) {
+      this.onFailure(error as Error);
+      throw error;
+    }
+  }
+
+  private onSuccess(): void {
+    this.failureCount = 0;
+
+    if (this.state === CircuitState.HALF_OPEN) {
+      this.successCount++;
+      if (this.successCount >= this.options.successThreshold) {
+        this.transitionTo(CircuitState.CLOSED);
+      }
+    }
+
+    this.options.onSuccess?.();
+  }
+
+  private onFailure(error: Error): void {
+    this.failureCount++;
+    this.lastFailureTime = Date.now();
+    this.successCount = 0;
+
+    if (this.state === CircuitState.HALF_OPEN) {
+      this.transitionTo(CircuitState.OPEN);
+    } else if (
+      this.state === CircuitState.CLOSED &&
+      this.failureCount >= this.options.failureThreshold
+    ) {
+      this.transitionTo(CircuitState.OPEN);
+    }
+
+    this.options.onFailure?.(error);
+  }
+
+  private transitionTo(newState: CircuitState): void {
+    const oldState = this.state;
+    this.state = newState;
+
+    if (newState === CircuitState.OPEN) {
+      this.nextAttempt = Date.now() + this.options.timeout;
+    }
+
+    if (newState === CircuitState.CLOSED) {
+      this.failureCount = 0;
+      this.successCount = 0;
+    }
+
+    this.logger.log(`Circuit ${this.options.name}: ${oldState} -> ${newState}`);
+
+    this.options.onStateChange?.(oldState, newState);
+    this.eventEmitter?.emit('circuit-breaker.state-change', {
+      name: this.options.name,
+      from: oldState,
+      to: newState,
+      timestamp: new Date(),
+    });
+  }
+
+  reset(): void {
+    this.transitionTo(CircuitState.CLOSED);
+  }
+
+  getStats(): CircuitBreakerStats {
+    return {
+      name: this.options.name,
+      state: this.state,
+      failureCount: this.failureCount,
+      successCount: this.successCount,
+      lastFailureTime: this.lastFailureTime ? new Date(this.lastFailureTime) : null,
+      nextAttempt: this.nextAttempt ? new Date(this.nextAttempt) : null,
+    };
+  }
+}
+
+export interface CircuitBreakerStats {
+  name: string;
+  state: CircuitState;
+  failureCount: number;
+  successCount: number;
+  lastFailureTime: Date | null;
+  nextAttempt: Date | null;
+}
+
+export class CircuitOpenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CircuitOpenError';
+  }
+}
+
+/**
+ * Circuit Breaker Registry
+ */
+export class CircuitBreakerRegistry {
+  private readonly breakers = new Map<string, CircuitBreaker>();
+
+  constructor(private readonly eventEmitter?: EventEmitter2) {}
+
+  getOrCreate(options: CircuitBreakerOptions): CircuitBreaker {
+    let breaker = this.breakers.get(options.name);
+    if (!breaker) {
+      breaker = new CircuitBreaker(options, this.eventEmitter);
+      this.breakers.set(options.name, breaker);
+    }
+    return breaker;
+  }
+
+  get(name: string): CircuitBreaker | undefined {
+    return this.breakers.get(name);
+  }
+
+  getAll(): CircuitBreaker[] {
+    return Array.from(this.breakers.values());
+  }
+
+  getAllStats(): CircuitBreakerStats[] {
+    return this.getAll().map(b => b.getStats());
+  }
+
+  resetAll(): void {
+    this.breakers.forEach(b => b.reset());
+  }
+}

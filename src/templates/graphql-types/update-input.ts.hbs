@@ -1,0 +1,10 @@
+import { InputType, Field, ID, PartialType } from "@nestjs/graphql";
+import { IsString, IsNumber, IsBoolean, IsOptional, IsUUID } from "class-validator";
+import { Create{{name}}Input } from "./create-{{kebabName}}.input";
+
+@InputType()
+export class Update{{name}}Input extends PartialType(Create{{name}}Input) {
+  @Field(() => ID)
+  @IsUUID()
+  id: string;
+}

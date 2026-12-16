@@ -1,0 +1,18 @@
+import { Column, PrimaryColumn } from "typeorm";
+
+/**
+ * Columns every table has. The application assigns the ID before the
+ * transaction (UUIDv7 from IdGeneratorPort) and the times from ClockPort, so
+ * the aggregate, its events and its outbox rows agree; the database
+ * generates neither.
+ */
+export abstract class BaseOrmEntity {
+  @PrimaryColumn({ type: "uuid" })
+  id!: string;
+
+  @Column({ name: "created_at", type: "timestamptz" })
+  createdAt!: Date;
+
+  @Column({ name: "updated_at", type: "timestamptz" })
+  updatedAt!: Date;
+}

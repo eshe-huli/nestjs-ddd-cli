@@ -1,0 +1,44 @@
+import { Module, Global, DynamicModule } from '@nestjs/common';
+import { ConnectionManager } from './connections/connection-manager';
+import { MultiDatabaseConfig, DatabaseConnectionConfig } from './database.types';
+
+@Global()
+@Module({})
+export class MultiDatabaseModule {
+  static forRoot(config: MultiDatabaseConfig): DynamicModule {
+    const connectionProviders = Object.entries(config.connections).map(([name, connConfig]) => ({
+      provide: `DATABASE_CONNECTION_${name.toUpperCase()}`,
+      useFactory: async (manager: ConnectionManager) => {
+        return manager.registerConnection({ ...connConfig, name });
+      },
+      inject: [ConnectionManager],
+    }));
+
+    return {
+      module: MultiDatabaseModule,
+      providers: [
+        ConnectionManager,
+        ...connectionProviders,
+        {
+          provide: 'MULTI_DATABASE_CONFIG',
+          useValue: config,
+        },
+      ],
+      exports: [ConnectionManager, ...connectionProviders.map(p => p.provide)],
+    };
+  }
+
+  static forFeature(connectionName: string = 'default'): DynamicModule {
+    return {
+      module: MultiDatabaseModule,
+      providers: [
+        {
+          provide: 'CURRENT_CONNECTION',
+          useFactory: (manager: ConnectionManager) => manager.getConnection(connectionName),
+          inject: [ConnectionManager],
+        },
+      ],
+      exports: ['CURRENT_CONNECTION'],
+    };
+  }
+}

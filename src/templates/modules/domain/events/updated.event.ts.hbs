@@ -1,0 +1,16 @@
+import { DomainEvent } from "@shared/domain/events/domain-event.base";
+import type { {{e.pascal}}Changes, {{e.pascal}}Snapshot } from "{{a.aggregate.importPath}}";
+
+export interface {{e.pascal}}UpdatedPayload {
+  readonly changed: ReadonlyArray<keyof {{e.pascal}}Changes>;
+  readonly snapshot: {{e.pascal}}Snapshot;
+}
+
+/** Fields of {{withArticle e.label}} changed; `changed` names them. */
+export class {{a.updatedEvent.className}} extends DomainEvent<{{e.pascal}}UpdatedPayload> {
+  override readonly name = "{{e.eventPrefix}}.updated";
+
+  constructor(aggregateId: string, occurredAt: Date, payload: {{e.pascal}}UpdatedPayload) {
+    super(aggregateId, occurredAt, payload);
+  }
+}

@@ -1,0 +1,30 @@
+import { isUuid } from "@shared/domain/constants/uuid.constants";
+import { InvalidIdentifierError } from "@shared/domain/errors/invalid-identifier.error";
+import { ValueObject } from "@shared/domain/value-objects/value-object.base";
+
+/**
+ * The one key of a business operation (EFFECT): the same on every attempt
+ * and on both the event and the HTTP lane, so the receiver applies the
+ * effect once. OperationKeyFactoryPort derives it; nothing else creates one.
+ */
+export class OperationKeyValueObject extends ValueObject<{ value: string }> {
+  private constructor(value: string) {
+    super({ value });
+  }
+
+  static fromString(value: string): OperationKeyValueObject {
+    const normalized = value.toLowerCase();
+    if (!isUuid(normalized)) {
+      throw new InvalidIdentifierError();
+    }
+    return new OperationKeyValueObject(normalized);
+  }
+
+  get value(): string {
+    return this.props.value;
+  }
+
+  override toString(): string {
+    return this.props.value;
+  }
+}

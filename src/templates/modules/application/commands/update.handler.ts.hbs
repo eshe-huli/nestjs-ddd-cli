@@ -1,0 +1,12 @@
+import { CommandHandler, ICommandHandler } from "@nestjs/cqrs";
+import { {{a.updateCommand.className}} } from "{{a.updateCommand.importPath}}";
+import { {{a.updateUseCase.className}} } from "{{a.updateUseCase.importPath}}";
+
+@CommandHandler({{a.updateCommand.className}})
+export class {{a.updateHandler.className}} implements ICommandHandler<{{a.updateCommand.className}}, void> {
+  constructor(private readonly update{{e.pascal}}: {{a.updateUseCase.className}}) {}
+
+  execute(command: {{a.updateCommand.className}}): Promise<void> {
+    return this.update{{e.pascal}}.execute(command.{{e.camel}}Id, command.changes, command.context);
+  }
+}

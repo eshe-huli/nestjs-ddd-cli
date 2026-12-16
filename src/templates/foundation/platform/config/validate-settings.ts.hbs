@@ -1,0 +1,24 @@
+import { plainToInstance } from "class-transformer";
+import { validateSync } from "class-validator";
+
+/** The process environment as read once at boot by PlatformConfigModule. */
+export const ENVIRONMENT_SOURCE = Symbol("ENVIRONMENT_SOURCE");
+
+export type EnvironmentSource = Readonly<Record<string, string | undefined>>;
+
+/**
+ * Validates one group of settings at boot (EDGE). The error names the
+ * settings that failed, never their values.
+ */
+export function validateSettings<TSettings extends object>(
+  schema: new () => TSettings,
+  source: EnvironmentSource,
+  owner: string,
+): TSettings {
+  const settings = plainToInstance(schema, source, { exposeDefaultValues: true });
+  const errors = validateSync(settings, { forbidUnknownValues: true });
+  if (errors.length > 0) {
+    throw new Error(`Invalid ${owner} configuration: ${errors.map((error) => error.property).join(", ")}`);
+  }
+  return settings;
+}

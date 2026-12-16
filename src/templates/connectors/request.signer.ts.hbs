@@ -1,0 +1,23 @@
+import { Injectable } from "@nestjs/common";
+import type { {{p.pascal}}Credentials } from "@connectors/{{p.kebab}}/{{p.kebab}}-credentials.resolver";
+import { {{p.pascal}}NotImplementedError } from "@connectors/{{p.kebab}}/{{p.kebab}}.errors";
+
+export interface {{p.pascal}}OutgoingRequest {
+  readonly method: string;
+  readonly path: string;
+  readonly body: string | null;
+  /** Sent as {{p.label}}'s idempotency key, so a retry is applied once (EFFECT). */
+  readonly operationKey: string | null;
+}
+
+/**
+ * Authentication, signature and idempotency headers of a request to {{p.label}},
+ * computed over the exact bytes sent (EDGE). Implement {{p.label}}'s scheme here;
+ * until then no request leaves.
+ */
+@Injectable()
+export class {{p.pascal}}RequestSigner {
+  headersFor(_request: {{p.pascal}}OutgoingRequest, _credentials: {{p.pascal}}Credentials): Record<string, string> {
+    throw new {{p.pascal}}NotImplementedError("request signing");
+  }
+}

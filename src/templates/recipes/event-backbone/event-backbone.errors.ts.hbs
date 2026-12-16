@@ -1,0 +1,40 @@
+export class EventStreamConcurrencyError extends Error {
+  constructor(streamId: string, expectedVersion: number | undefined, actualVersion: number) {
+    super(
+      "Event stream concurrency conflict for " +
+        streamId +
+        ": expected " +
+        String(expectedVersion) +
+        ", actual " +
+        String(actualVersion),
+    );
+    this.name = "EventStreamConcurrencyError";
+  }
+}
+
+export class OutboxTransactionRequiredError extends Error {
+  constructor() {
+    super("Outbox writes must use the same active database transaction as the business write");
+    this.name = "OutboxTransactionRequiredError";
+  }
+}
+
+export class RelayHttpRetryableError extends Error {
+  readonly statusCode?: number;
+
+  constructor(message: string, statusCode?: number) {
+    super(message);
+    this.name = "RelayHttpRetryableError";
+    this.statusCode = statusCode;
+  }
+}
+
+export class RelayHttpNonRetryableError extends Error {
+  readonly statusCode?: number;
+
+  constructor(message: string, statusCode?: number) {
+    super(message);
+    this.name = "RelayHttpNonRetryableError";
+    this.statusCode = statusCode;
+  }
+}

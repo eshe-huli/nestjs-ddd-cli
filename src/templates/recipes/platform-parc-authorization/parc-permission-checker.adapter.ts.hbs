@@ -1,0 +1,36 @@
+import { Inject, Injectable } from "@nestjs/common";
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import type { PermissionCheckerPort, PermissionDecision } from "@shared/application/ports/permission-checker.port";
+import { ParcClient } from "@connectors/parc/parc.client";
+import { PARC_CONFIG, type ParcConfig } from "@connectors/parc/parc.config";
+
+/**
+ * PermissionCheckerPort through PARC (PORT). The subject, business and client
+ * application come from the verified execution context, and a missing one is
+ * a refusal. PARC decides the capability; the owner still enforces its own
+ * business rules and records the decision reference with the change.
+ */
+@Injectable()
+export class ParcPermissionCheckerAdapter implements PermissionCheckerPort {
+  constructor(
+    private readonly parc: ParcClient,
+    @Inject(PARC_CONFIG) private readonly config: ParcConfig,
+  ) {}
+
+  async check(context: ExecutionContext, permission: string): Promise<PermissionDecision> {
+    if (context.tenantId === null || context.applicationId === null) {
+      return { allowed: false };
+    }
+    const decision = await this.parc.decide({
+      subjectId: context.principalId,
+      businessId: context.tenantId,
+      clientAppId: context.applicationId,
+      service: this.config.service,
+      permission,
+    });
+    if (decision === null || !decision.allowed) {
+      return { allowed: false };
+    }
+    return { allowed: true, reference: decision.decisionReference };
+  }
+}

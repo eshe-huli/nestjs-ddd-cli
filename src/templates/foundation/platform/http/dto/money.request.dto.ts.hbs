@@ -1,0 +1,15 @@
+import { ApiProperty } from "@nestjs/swagger";
+import { IsIn, IsString, Matches } from "class-validator";
+import { CurrencyCode } from "@shared/domain/vocabularies/currency-code.vocabulary";
+
+/** An amount as exact decimal text with its currency: { "amount": "1500", "currency": "XOF" }. */
+export class MoneyRequestDto {
+  @ApiProperty({ example: "1500", description: "Exact decimal text; never a JSON number" })
+  @IsString()
+  @Matches(/^-?\d+(\.\d+)?$/)
+  amount!: string;
+
+  @ApiProperty({ enum: Object.values(CurrencyCode), example: CurrencyCode.XOF })
+  @IsIn(Object.values(CurrencyCode))
+  currency!: CurrencyCode;
+}

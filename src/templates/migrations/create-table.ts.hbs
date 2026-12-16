@@ -1,0 +1,23 @@
+import { MigrationInterface, QueryRunner } from "typeorm";
+
+/** Creates {{table}}. IDs and times come from the application; the database sets no default. */
+export class {{migration.className}} implements MigrationInterface {
+  name = "{{migration.className}}";
+
+  async up(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`
+      CREATE TABLE "{{table}}" (
+{{#each sql.columns}}
+        {{this}}{{#unless @last}},{{/unless}}
+{{/each}}
+      )
+    `);
+{{#each sql.indexes}}
+    await queryRunner.query(`{{this}}`);
+{{/each}}
+  }
+
+  async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`DROP TABLE "{{table}}"`);
+  }
+}

@@ -1,0 +1,9 @@
+
+    await queryRunner.createIndex(
+      "{{name}}",
+      new TableIndex({
+        name: "{{indexName}}",
+        columnNames: [{{columnsLines}}],
+        {{uniqueText}}
+      })
+    );

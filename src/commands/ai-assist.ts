@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { ensureDir, writeFile } from '../utils/file.utils';
+import { renderTemplateSync } from '../generation/render';
 
 export interface AiAssistOptions {
   path?: string;
@@ -67,161 +68,93 @@ async function generateTemplate(action: string, options: AiAssistOptions): Promi
   const basePath = options.path || process.cwd();
 
   const templates: Record<string, string> = {
-    usecase: `import { Injectable } from '@nestjs/common';
-import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-
-// TODO: Define your command
-export class YourCommand {
-  constructor(
-    // Add command properties
-  ) {}
-}
-
-@CommandHandler(YourCommand)
-export class YourCommandHandler implements ICommandHandler<YourCommand> {
-  constructor(
-    // Inject dependencies
-  ) {}
-
-  async execute(command: YourCommand): Promise<void> {
-    // TODO: Implement use case logic
-    // 1. Validate input
-    // 2. Execute business logic
-    // 3. Persist changes
-    // 4. Emit domain events
-  }
-}
-`,
-    service: `import { Injectable, Logger } from '@nestjs/common';
-
-@Injectable()
-export class YourService {
-  private readonly logger = new Logger(YourService.name);
-
-  constructor(
-    // Inject dependencies
-  ) {}
-
-  async yourMethod(): Promise<void> {
-    // TODO: Implement service method
-    this.logger.log('Method called');
-  }
-}
-`,
-    test: `import { Test, TestingModule } from '@nestjs/testing';
-
-describe('YourService', () => {
-  let service: YourService;
-
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        YourService,
-        // Add mock providers
-      ],
-    }).compile();
-
-    service = module.get<YourService>(YourService);
-  });
-
-  it('should be defined', () => {
-    expect(service).toBeDefined();
-  });
-
-  // TODO: Add more tests
-});
-`,
+    usecase: renderTemplateSync('ai/fallbacks/use-case.ts.hbs'),
+    service: renderTemplateSync('ai/fallbacks/service.ts.hbs'),
+    test: renderTemplateSync('ai/fallbacks/service.spec.ts.hbs'),
   };
 
   const template = templates[action] || templates.service;
   console.log(chalk.gray('─'.repeat(50)));
   console.log(template);
   console.log(chalk.gray('─'.repeat(50)));
-  console.log(chalk.yellow('\nTip: Set ANTHROPIC_API_KEY or OPENAI_API_KEY for AI-generated code.'));
+  console.log(
+    chalk.yellow('\nTip: Set ANTHROPIC_API_KEY or OPENAI_API_KEY for AI-generated code.'),
+  );
 }
 
-async function generateUseCase(options: AiAssistOptions, apiKey: string, provider: string): Promise<void> {
-  const prompt = `Generate a NestJS use case (command handler) following DDD and CQRS patterns.
-The use case should:
-1. Have a Command class with proper properties
-2. Have a CommandHandler that implements ICommandHandler
-3. Include proper validation
-4. Emit domain events if applicable
-5. Handle errors appropriately
-
-Please provide a complete, production-ready implementation.`;
+async function generateUseCase(
+  options: AiAssistOptions,
+  apiKey: string,
+  provider: string,
+): Promise<void> {
+  const prompt = renderTemplateSync('ai/prompts/use-case.prompt.hbs');
 
   const response = await callAI(prompt, apiKey, provider, options.model);
   console.log(chalk.green('\n✓ Generated use case:\n'));
   console.log(response);
 }
 
-async function generateService(options: AiAssistOptions, apiKey: string, provider: string): Promise<void> {
-  const prompt = `Generate a NestJS service following best practices:
-1. Use dependency injection
-2. Include proper logging with Logger
-3. Add error handling
-4. Include JSDoc comments
-5. Follow single responsibility principle
-
-Please provide a complete, production-ready implementation.`;
+async function generateService(
+  options: AiAssistOptions,
+  apiKey: string,
+  provider: string,
+): Promise<void> {
+  const prompt = renderTemplateSync('ai/prompts/service.prompt.hbs');
 
   const response = await callAI(prompt, apiKey, provider, options.model);
   console.log(chalk.green('\n✓ Generated service:\n'));
   console.log(response);
 }
 
-async function generateTest(options: AiAssistOptions, apiKey: string, provider: string): Promise<void> {
+async function generateTest(
+  options: AiAssistOptions,
+  apiKey: string,
+  provider: string,
+): Promise<void> {
   const basePath = options.path || process.cwd();
 
   // Try to read an existing file to generate tests for
-  const prompt = `Generate comprehensive Jest unit tests for a NestJS service.
-Include:
-1. Setup with TestingModule
-2. Mock dependencies
-3. Test all public methods
-4. Test edge cases and error scenarios
-5. Use describe/it blocks appropriately
-
-Please provide complete, runnable test code.`;
+  const prompt = renderTemplateSync('ai/prompts/test.prompt.hbs');
 
   const response = await callAI(prompt, apiKey, provider, options.model);
   console.log(chalk.green('\n✓ Generated tests:\n'));
   console.log(response);
 }
 
-async function refactorCode(options: AiAssistOptions, apiKey: string, provider: string): Promise<void> {
+async function refactorCode(
+  options: AiAssistOptions,
+  apiKey: string,
+  provider: string,
+): Promise<void> {
   console.log(chalk.cyan('Reading code for refactoring...'));
 
-  const prompt = `Please analyze and refactor this code to:
-1. Improve readability and maintainability
-2. Follow SOLID principles
-3. Add proper TypeScript types
-4. Improve error handling
-5. Add appropriate comments
-
-Please explain the changes you made.`;
+  const prompt = renderTemplateSync('ai/prompts/refactor.prompt.hbs');
 
   const response = await callAI(prompt, apiKey, provider, options.model);
   console.log(chalk.green('\n✓ Refactoring suggestions:\n'));
   console.log(response);
 }
 
-async function explainCode(options: AiAssistOptions, apiKey: string, provider: string): Promise<void> {
+async function explainCode(
+  options: AiAssistOptions,
+  apiKey: string,
+  provider: string,
+): Promise<void> {
   console.log(chalk.cyan('Analyzing code...'));
 
-  const prompt = `Please explain this code:
-1. What does it do?
-2. What patterns/principles does it follow?
-3. What are potential improvements?
-4. Are there any bugs or issues?`;
+  const prompt = renderTemplateSync('ai/prompts/explain.prompt.hbs');
 
   const response = await callAI(prompt, apiKey, provider, options.model);
   console.log(chalk.green('\n✓ Code explanation:\n'));
   console.log(response);
 }
 
-async function callAI(prompt: string, apiKey: string, provider: string, model?: string): Promise<string> {
+async function callAI(
+  prompt: string,
+  apiKey: string,
+  provider: string,
+  model?: string,
+): Promise<string> {
   // This is a simplified implementation
   // In production, you would use the actual API clients
 
@@ -252,7 +185,8 @@ async function callAnthropic(prompt: string, apiKey: string, model?: string): Pr
             content: prompt,
           },
         ],
-        system: 'You are an expert NestJS and TypeScript developer. Generate clean, production-ready code following best practices.',
+        system:
+          'You are an expert NestJS and TypeScript developer. Generate clean, production-ready code following best practices.',
       }),
     });
 
@@ -261,7 +195,7 @@ async function callAnthropic(prompt: string, apiKey: string, model?: string): Pr
       throw new Error(`API error: ${error}`);
     }
 
-    const data = await response.json() as { content: Array<{ text: string }> };
+    const data = (await response.json()) as { content: Array<{ text: string }> };
     return data.content[0].text;
   } catch (error) {
     console.log(chalk.red(`API call failed: ${(error as Error).message}`));
@@ -277,7 +211,7 @@ async function callOpenAI(prompt: string, apiKey: string, model?: string): Promi
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
         model: selectedModel,
@@ -285,7 +219,8 @@ async function callOpenAI(prompt: string, apiKey: string, model?: string): Promi
         messages: [
           {
             role: 'system',
-            content: 'You are an expert NestJS and TypeScript developer. Generate clean, production-ready code following best practices.',
+            content:
+              'You are an expert NestJS and TypeScript developer. Generate clean, production-ready code following best practices.',
           },
           {
             role: 'user',
@@ -300,7 +235,7 @@ async function callOpenAI(prompt: string, apiKey: string, model?: string): Promi
       throw new Error(`API error: ${error}`);
     }
 
-    const data = await response.json() as { choices: Array<{ message: { content: string } }> };
+    const data = (await response.json()) as { choices: Array<{ message: { content: string } }> };
     return data.choices[0].message.content;
   } catch (error) {
     console.log(chalk.red(`API call failed: ${(error as Error).message}`));
@@ -309,16 +244,9 @@ async function callOpenAI(prompt: string, apiKey: string, model?: string): Promi
 }
 
 function generateFallbackResponse(prompt: string): string {
-  return `// AI generation failed. Here's a template to start with:
-// Prompt was: ${prompt.substring(0, 100)}...
-
-import { Injectable } from '@nestjs/common';
-
-@Injectable()
-export class GeneratedService {
-  // TODO: Implement based on requirements
-}
-`;
+  return renderTemplateSync('ai/fallbacks/failed-response.hbs', {
+    promptExcerpt: prompt.substring(0, 100),
+  });
 }
 
 // Configuration for AI assist
@@ -342,5 +270,9 @@ export async function configureAiAssist(basePath: string): Promise<void> {
 
   await writeFile(path.join(configPath, 'ai-config.json'), JSON.stringify(config, null, 2));
   console.log(chalk.green('✓ Created .ddd/ai-config.json'));
-  console.log(chalk.gray('\nSet ANTHROPIC_API_KEY or OPENAI_API_KEY environment variable to use AI features.'));
+  console.log(
+    chalk.gray(
+      '\nSet ANTHROPIC_API_KEY or OPENAI_API_KEY environment variable to use AI features.',
+    ),
+  );
 }

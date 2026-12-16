@@ -1,0 +1,21 @@
+/**
+ * Every identifier the service creates (EDGE). Code never picks a UUID
+ * version: it names the kind of item and the adapter answers with the right
+ * one. Secrets are not identifiers; they come from SecretGeneratorPort.
+ */
+export const ID_GENERATOR = Symbol("ID_GENERATOR");
+
+export interface IdGeneratorPort {
+  /** UUIDv7 for an aggregate root: new rows land at the end of the index and sort by age. */
+  newAggregateId(): string;
+  /** UUIDv7 for a child entity. */
+  newEntityId(): string;
+  /** UUIDv7 for a domain or integration event, so replays read in order. */
+  newEventId(): string;
+  /** UUIDv7 for an outbox row, so the relay claims the oldest first. */
+  newOutboxId(): string;
+  /** UUIDv4 for an identifier shown outside: it reveals no time. The primary key is never shared. */
+  newPublicId(): string;
+  /** UUIDv4 for a correlation ID when none arrived with the request. */
+  newCorrelationId(): string;
+}

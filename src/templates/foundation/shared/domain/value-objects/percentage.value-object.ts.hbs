@@ -1,0 +1,55 @@
+import { InvalidPercentageError } from "@shared/domain/errors/invalid-percentage.error";
+import { MoneyValueObject } from "@shared/domain/value-objects/money.value-object";
+import { ValueObject } from "@shared/domain/value-objects/value-object.base";
+
+const PERCENT_TEXT = /^(\d{1,3})(?:\.(\d{1,2}))?$/;
+const BASIS_POINTS_IN_WHOLE = 10_000n;
+
+/**
+ * An exact percentage in basis points (TYPE): 1% is 100 bp, so a fee on
+ * money never passes through a float.
+ */
+export class PercentageValueObject extends ValueObject<{ basisPoints: bigint }> {
+  private constructor(basisPoints: bigint) {
+    super({ basisPoints });
+  }
+
+  static fromBasisPoints(basisPoints: bigint): PercentageValueObject {
+    if (basisPoints < 0n || basisPoints > BASIS_POINTS_IN_WHOLE) {
+      throw new InvalidPercentageError("A percentage is between 0 and 100");
+    }
+    return new PercentageValueObject(basisPoints);
+  }
+
+  /** Parses a percent such as "1.5", with at most two decimal places. */
+  static fromPercentText(percent: string): PercentageValueObject {
+    const match = PERCENT_TEXT.exec(percent);
+    if (!match) {
+      throw new InvalidPercentageError("A percentage looks like 1.5");
+    }
+    const [, whole, fraction = ""] = match;
+    return PercentageValueObject.fromBasisPoints(BigInt(whole + fraction.padEnd(2, "0")));
+  }
+
+  get basisPoints(): bigint {
+    return this.props.basisPoints;
+  }
+
+  /**
+   * This percentage of an amount, rounded half away from zero to the
+   * currency's minor unit. Name another method when a contract rounds
+   * differently (METHOD).
+   */
+  shareOfRoundedHalfUp(money: MoneyValueObject): MoneyValueObject {
+    const scaled = money.minorUnits * this.basisPoints;
+    const half = BASIS_POINTS_IN_WHOLE / 2n;
+    const share = (scaled + (scaled >= 0n ? half : -half)) / BASIS_POINTS_IN_WHOLE;
+    return MoneyValueObject.ofMinorUnits(share, money.currency);
+  }
+
+  toPercentText(): string {
+    const whole = this.basisPoints / 100n;
+    const fraction = (this.basisPoints % 100n).toString().padStart(2, "0");
+    return `${whole.toString()}.${fraction}`;
+  }
+}

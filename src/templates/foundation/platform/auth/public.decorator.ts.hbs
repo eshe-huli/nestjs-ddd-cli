@@ -1,0 +1,6 @@
+import { SetMetadata } from "@nestjs/common";
+
+export const IS_PUBLIC = "platform:public";
+
+/** Opens a route to unauthenticated callers, such as a health probe. Every other route is closed by default. */
+export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(IS_PUBLIC, true);

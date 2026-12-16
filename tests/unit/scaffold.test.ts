@@ -7,6 +7,7 @@ import { resetConfigCache } from '../../src/utils/config.utils';
 
 describe('Scaffold Generator', () => {
   const testDir = path.join(__dirname, '../.test-scaffold-output');
+  const read = (relative: string) => fs.readFile(path.join(testDir, relative), 'utf-8');
 
   beforeEach(async () => {
     resetConfigCache();
@@ -31,72 +32,44 @@ describe('Scaffold Generator', () => {
     const plannedFiles = getDryRunFiles().map((change) => path.relative(testDir, change.filePath));
     expect(plannedFiles).toContain('src/modules/capital-markets/capital-markets.module.ts');
     expect(plannedFiles).toContain(
-      'src/modules/capital-markets/application/domain/entities/capital-party.entity.ts',
+      'src/modules/capital-markets/domain/aggregates/capital-party.aggregate.ts',
     );
     expect(plannedFiles).toContain(
-      'src/modules/capital-markets/application/queries/get-all-capital-parties.query.ts',
+      'src/modules/capital-markets/application/queries/list-capital-parties.query.ts',
     );
     expect(plannedFiles.some((filePath) => filePath.includes('capital-partys'))).toBe(false);
   });
 
-  it('generates unescaped TypeScript and application-domain entity imports', async () => {
+  it('generates unescaped TypeScript and imports along the rings', async () => {
     await generateAll('CapitalParty', {
       module: 'capital-markets',
       path: testDir,
       fields: 'status:enum:active,inactive metadata:json',
     });
 
-    const entityPath = path.join(
-      testDir,
-      'src/modules/capital-markets/application/domain/entities/capital-party.entity.ts',
+    const module = 'src/modules/capital-markets';
+    const aggregate = await read(`${module}/domain/aggregates/capital-party.aggregate.ts`);
+    const vocabulary = await read(
+      `${module}/domain/vocabularies/capital-party-status.vocabulary.ts`,
     );
-    const repositoryPath = path.join(
-      testDir,
-      'src/modules/capital-markets/infrastructure/repositories/capital-party.repository.ts',
-    );
-    const queryPath = path.join(
-      testDir,
-      'src/modules/capital-markets/application/queries/get-all-capital-parties.query.ts',
+    const repository = await read(
+      `${module}/infrastructure/persistence/repositories/capital-party.typeorm.repository.ts`,
     );
 
-    const entityContent = await fs.readFile(entityPath, 'utf-8');
-    const repositoryContent = await fs.readFile(repositoryPath, 'utf-8');
-    const createCommandContent = await fs.readFile(
-      path.join(
-        testDir,
-        'src/modules/capital-markets/application/commands/create-capital-party.command.ts',
-      ),
-      'utf-8',
+    expect(aggregate).toContain('status: CapitalPartyStatus;');
+    expect(aggregate).toContain('metadata: Readonly<Record<string, unknown>>;');
+    expect(vocabulary).toContain('Active: "active",');
+    expect(aggregate + vocabulary + repository).not.toMatch(/&#x27;|&lt;|&gt;|&quot;/);
+    expect(repository).toContain(
+      '@modules/capital-markets/domain/aggregates/capital-party.aggregate',
     );
-    const updateCommandContent = await fs.readFile(
-      path.join(
-        testDir,
-        'src/modules/capital-markets/application/commands/update-capital-party.command.ts',
-      ),
-      'utf-8',
-    );
-    const deleteCommandContent = await fs.readFile(
-      path.join(
-        testDir,
-        'src/modules/capital-markets/application/commands/delete-capital-party.command.ts',
-      ),
-      'utf-8',
-    );
-
-    expect(await fs.pathExists(queryPath)).toBe(true);
-    expect(entityContent).toContain("status: 'active' | 'inactive';");
-    expect(entityContent).toContain('metadata: Record<string, any>;');
-    expect(entityContent).not.toMatch(/&#x27;|&lt;|&gt;|&quot;/);
-    expect(repositoryContent).toContain(
-      '@modules/capital-markets/application/domain/entities/capital-party.entity',
-    );
-    for (const commandContent of [
-      createCommandContent,
-      updateCommandContent,
-      deleteCommandContent,
-    ]) {
-      expect(commandContent).toContain('/application/domain/usecases/');
-      expect(commandContent).not.toContain('/application/usecases/');
+    for (const action of ['create', 'update', 'delete']) {
+      const handler = await read(
+        `${module}/application/commands/${action}-capital-party.handler.ts`,
+      );
+      expect(handler).toContain(
+        `@modules/capital-markets/application/use-cases/${action}-capital-party.use-case`,
+      );
     }
   });
 
@@ -107,30 +80,25 @@ describe('Scaffold Generator', () => {
       fields: 'tenantId:uuid phoneNumber:string metadata:json amount:decimal tags:string[]',
     });
 
-    const entityContent = await fs.readFile(
-      path.join(
-        testDir,
-        'src/modules/certifications/application/domain/entities/certification.entity.ts',
-      ),
-      'utf-8',
-    );
-    const dtoContent = await fs.readFile(
-      path.join(
-        testDir,
-        'src/modules/certifications/application/dto/requests/create-certification.dto.ts',
-      ),
-      'utf-8',
+    const module = 'src/modules/certifications';
+    const aggregate = await read(`${module}/domain/aggregates/certification.aggregate.ts`);
+    const dto = await read(
+      `${module}/transport/http/dto/requests/create-certification.request.dto.ts`,
     );
 
-    expect(entityContent).toContain('tenantId: string;');
-    expect(entityContent).not.toContain('tenantid');
-    expect(dtoContent).toContain('tenantId: string;');
-    expect(dtoContent).toMatch(/\bMatches\b/);
-    expect(dtoContent).toMatch(/\bMaxLength\b/);
-    expect(dtoContent).toMatch(/\bIsObject\b/);
-    expect(dtoContent).toMatch(/\bMin\b/);
-    expect(dtoContent).toMatch(/\bMax\b/);
-    expect(dtoContent).toMatch(/\bArrayMaxSize\b/);
+    expect(aggregate).toContain('tenantId: string;');
+    expect(aggregate).not.toContain('tenantid');
+    expect(dto).toContain('tenantId!: string;');
+    const imported = /import \{([^}]+)\} from "class-validator";/.exec(dto)?.[1] ?? '';
+    const used = [...dto.matchAll(/@([A-Z][A-Za-z]+)\(/g)]
+      .map((match) => match[1])
+      .filter(
+        (name) => name !== 'ApiProperty' && name !== 'ApiPropertyOptional' && name !== 'Type',
+      );
+    expect(used.length).toBeGreaterThan(0);
+    for (const decorator of used) {
+      expect(imported).toContain(decorator);
+    }
   });
 
   it('keeps money exact and server-owned fields out of request assignment paths', async () => {
@@ -140,99 +108,29 @@ describe('Scaffold Generator', () => {
       fields: 'amount:money memo:string:optional tenantId:uuid:serverOwned',
     });
 
-    const modulePath = path.join(testDir, 'src/modules/ledger');
-    const [entity, ormEntity, createDto, responseDto, createCommand, createUseCase, updateUseCase] =
-      await Promise.all([
-        fs.readFile(
-          path.join(modulePath, 'application/domain/entities/ledger-line.entity.ts'),
-          'utf-8',
-        ),
-        fs.readFile(
-          path.join(modulePath, 'infrastructure/orm-entities/ledger-line.orm-entity.ts'),
-          'utf-8',
-        ),
-        fs.readFile(
-          path.join(modulePath, 'application/dto/requests/create-ledger-line.dto.ts'),
-          'utf-8',
-        ),
-        fs.readFile(
-          path.join(modulePath, 'application/dto/responses/ledger-line.response.dto.ts'),
-          'utf-8',
-        ),
-        fs.readFile(
-          path.join(modulePath, 'application/commands/create-ledger-line.command.ts'),
-          'utf-8',
-        ),
-        fs.readFile(
-          path.join(modulePath, 'application/domain/usecases/create-ledger-line.use-case.ts'),
-          'utf-8',
-        ),
-        fs.readFile(
-          path.join(modulePath, 'application/domain/usecases/update-ledger-line.use-case.ts'),
-          'utf-8',
-        ),
-      ]);
+    const module = 'src/modules/ledger';
+    const [aggregate, ormEntity, createDto, command, createUseCase] = await Promise.all([
+      read(`${module}/domain/aggregates/ledger-line.aggregate.ts`),
+      read(`${module}/infrastructure/persistence/orm-entities/ledger-line.orm-entity.ts`),
+      read(`${module}/transport/http/dto/requests/create-ledger-line.request.dto.ts`),
+      read(`${module}/application/commands/create-ledger-line.command.ts`),
+      read(`${module}/application/use-cases/create-ledger-line.use-case.ts`),
+    ]);
 
-    expect(entity).toContain('amount: string;');
-    expect(entity).toContain('tenantId: string;');
-    expect(ormEntity).toMatch(/@Column\(\{ type: "decimal" \}\)\s+amount: string;/);
-    expect(createDto).toContain('@IsDecimal({ decimal_digits: \'0,18\', force_decimal: false })');
-    expect(createDto).toContain('type: String, format: "decimal", example: "1250.00"');
+    expect(aggregate).toContain('amount: MoneyValueObject;');
+    expect(aggregate).toContain('tenantId: string;');
+    expect(ormEntity).toContain('@Column({ name: "amount_minor_units", type: "bigint" })');
+    expect(ormEntity).toContain('@Column({ name: "amount_currency", type: "char", length: 3 })');
+    expect(createDto).toContain('amount!: MoneyRequestDto;');
     expect(createDto).not.toContain('tenantId');
-    expect(responseDto).toContain('amount: string;');
-    expect(responseDto).toContain('tenantId: string;');
-    expect(createCommand).toContain('CreateLedgerLineServerOwnedFields');
-    expect(createUseCase).toContain('tenantId: serverOwnedFields.tenantId');
-    expect(createUseCase).toContain('amount: dto.amount');
-    expect(createUseCase).not.toContain('...dto');
-    expect(updateUseCase).not.toContain('dto.tenantId');
-    expect(updateUseCase).not.toContain('...dto');
+    expect(command).toContain('Omit<CreateLedgerLineInput, "tenantId">');
+    expect(createUseCase).toContain('const tenantId = requireTenantId(context);');
 
     const migrationFiles = await fs.readdir(path.join(testDir, 'src/migrations'));
-    const migration = await fs.readFile(
-      path.join(
-        testDir,
-        'src/migrations',
-        migrationFiles.find((fileName) => fileName.includes('create_ledger_lines_table'))!,
-      ),
-      'utf-8',
+    const migration = await read(
+      `src/migrations/${migrationFiles.find((fileName) => fileName.endsWith('-create-ledger-lines.ts'))!}`,
     );
-    expect(migration).toMatch(/name: "amount",\s+type: "decimal"/);
-  });
-
-  it('generates tests with resolvable sibling imports', async () => {
-    await generateAll('PermissionAssignment', {
-      module: 'permissions',
-      path: testDir,
-      fields: 'subjectId:string active:boolean',
-      withTests: true,
-    });
-
-    const controllerTest = await fs.readFile(
-      path.join(
-        testDir,
-        'src/modules/permissions/application/controllers/permission-assignment.controller.spec.ts',
-      ),
-      'utf-8',
-    );
-    const repositoryTest = await fs.readFile(
-      path.join(
-        testDir,
-        'src/modules/permissions/infrastructure/repositories/permission-assignment.repository.spec.ts',
-      ),
-      'utf-8',
-    );
-    const useCaseTest = await fs.readFile(
-      path.join(
-        testDir,
-        'src/modules/permissions/application/domain/usecases/permission-assignment.use-case.spec.ts',
-      ),
-      'utf-8',
-    );
-
-    expect(controllerTest).toContain('from "./permission-assignment.controller"');
-    expect(repositoryTest).toContain('from "./permission-assignment.repository"');
-    expect(useCaseTest).toContain('from "./create-permission-assignment.use-case"');
+    expect(migration).toContain('"amount_minor_units" bigint NOT NULL');
   });
 
   it('writes scaffold migrations to the default src/migrations directory', async () => {
@@ -243,9 +141,9 @@ describe('Scaffold Generator', () => {
     });
 
     const migrationFiles = await fs.readdir(path.join(testDir, 'src/migrations'));
-    expect(
-      migrationFiles.some((fileName) => fileName.endsWith('-create_ledger_entries_table.ts')),
-    ).toBe(true);
+    expect(migrationFiles.some((fileName) => fileName.endsWith('-create-ledger-entries.ts'))).toBe(
+      true,
+    );
   });
 
   it('uses paths.migrations from .dddrc.json for scaffold migrations', async () => {
@@ -271,13 +169,13 @@ describe('Scaffold Generator', () => {
       getDryRunFiles().some(
         (change) =>
           path.dirname(change.filePath) === migrationsPath &&
-          path.basename(change.filePath).endsWith('-create_settlement_batches_table.ts'),
+          path.basename(change.filePath).endsWith('-create-settlement-batches.ts'),
       ),
     ).toBe(true);
     expect(await fs.pathExists(path.join(appPath, 'src/migrations'))).toBe(false);
   });
 
-  it('merges barrel indexes across scaffold runs without dropping existing registrations', async () => {
+  it('merges registries across scaffold runs without dropping existing registrations', async () => {
     await generateAll('ExecutionIntent', {
       module: 'capital-markets',
       path: testDir,
@@ -294,18 +192,10 @@ describe('Scaffold Generator', () => {
       fields: 'legalName:string',
     });
 
-    const commandsIndex = await fs.readFile(
-      path.join(testDir, 'src/modules/capital-markets/application/commands/index.ts'),
-      'utf-8',
-    );
-    const controllersIndex = await fs.readFile(
-      path.join(testDir, 'src/modules/capital-markets/application/controllers/index.ts'),
-      'utf-8',
-    );
-    const ormIndex = await fs.readFile(
-      path.join(testDir, 'src/modules/capital-markets/infrastructure/orm-entities/index.ts'),
-      'utf-8',
-    );
+    const module = 'src/modules/capital-markets';
+    const commandsIndex = await read(`${module}/application/commands/index.ts`);
+    const controllersIndex = await read(`${module}/transport/http/controllers/index.ts`);
+    const ormIndex = await read(`${module}/infrastructure/persistence/orm-entities/index.ts`);
 
     expect(commandsIndex).toContain('CreateExecutionIntentHandler');
     expect(commandsIndex).toContain('CreateCapitalPartyHandler');

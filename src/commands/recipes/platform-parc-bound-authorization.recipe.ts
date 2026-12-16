@@ -11,12 +11,11 @@ export async function applyPlatformParcBoundAuthorizationRecipe(
     [
       {
         template: path.join(root, 'oauth2-token-introspection/http-client.ts.hbs'),
-        destination: 'src/shared/auth/oauth2-token-introspection/bounded-json-http.client.ts',
+        destination: 'src/platform/auth/oauth2-token-introspection/bounded-json-http.client.ts',
       },
       {
         template: path.join(root, 'platform-parc-bound-authorization/client.ts.hbs'),
-        destination:
-          'src/shared/authorization/platform-parc-bound-authorization/parc-bound.client.ts',
+        destination: 'src/connectors/parc/bound-authorization/parc-bound.client.ts',
       },
       {
         template: path.join(root, 'platform-parc-bound-authorization/README.md.hbs'),

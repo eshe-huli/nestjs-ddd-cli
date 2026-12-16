@@ -1,0 +1,9 @@
+{{> fieldImports}}
+
+/** What {{a.query.className}} answers (DATA). */
+export interface {{a.readModel.className}} {
+  readonly id: string;
+{{#each fields}}
+  readonly {{this.name}}: {{this.readType}};
+{{/each}}
+}

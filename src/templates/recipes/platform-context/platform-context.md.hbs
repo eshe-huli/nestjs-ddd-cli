@@ -1,0 +1,26 @@
+# Platform Request Context
+
+This contract carries trusted actor, business, application, and machine identity
+between authentication, Service Access, PARC, owner services, and Relay.
+
+## Authority
+
+- ZITADEL authenticates and issues the token.
+- Identity Manager resolves the canonical subject.
+- Business Entity resolves canonical business and membership context.
+- Service Access decides service and capability grants.
+- PARC decides action and resource permissions.
+- The owner service enforces its domain invariants and owns the mutation.
+
+## Trust Boundary
+
+Construct `VerifiedPlatformPrincipal` only after signature, issuer, audience,
+expiry, and subject validation. Do not populate actor, business, application, or
+machine identity from caller-selected query parameters or custom identity
+headers. Edge adapters may forward a signed internal context, but the receiving
+service must verify that signature and its intended audience before use.
+
+Both Service Access and PARC must allow privileged platform mutations. Their
+decision references and policy versions belong in the owner audit record. Correlation,
+causation, and idempotency metadata must continue into transactional outbox
+events and Relay delivery receipts.

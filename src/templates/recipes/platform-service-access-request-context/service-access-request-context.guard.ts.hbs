@@ -5,8 +5,8 @@ import {
   Logger,
   UnauthorizedException,
 } from "@nestjs/common";
-import { createPlatformRequestContext } from "../../platform-context";
-import type { PlatformRequestContext } from "../../platform-context";
+import { createPlatformRequestContext } from "@platform/platform-context";
+import type { PlatformRequestContext } from "@platform/platform-context";
 import {
   serviceAccessRequestContextConfigFromEnv,
   serviceAccessRequestContextModeFromEnv,

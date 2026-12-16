@@ -6,7 +6,7 @@ import { applyBoundedJsonHttpRecipe } from '../../src/commands/recipes/bounded-j
 
 describe('Framework-independent bounded JSON HTTP recipe', () => {
   let target: string;
-  const relativeClient = 'src/shared/auth/oauth2-token-introspection/bounded-json-http.client.ts';
+  const relativeClient = 'src/platform/auth/oauth2-token-introspection/bounded-json-http.client.ts';
   const relativeDocumentation = 'docs/auth/bounded-json-http.md';
   const templateRoot = path.resolve(__dirname, '../../src/templates/recipes');
 

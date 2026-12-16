@@ -4,11 +4,16 @@
   "description": "Configuration schema for nestjs-ddd-cli",
   "type": "object",
   "properties": {
+    "layout": {
+      "type": "integer",
+      "enum": [4],
+      "description": "Folder layout: 4 is the ring layout (contracts, domain, application, infrastructure, transport). Projects in the 3.x layout stay on nestjs-ddd-cli 3."
+    },
     "orm": {
       "type": "string",
       "enum": ["typeorm", "prisma", "mikro-orm"],
       "default": "typeorm",
-      "description": "ORM to use for database operations"
+      "description": "ORM for persistence. Version 4 generates TypeORM only; prisma and mikro-orm projects stay on nestjs-ddd-cli 3."
     },
     "database": {
       "type": "string",
@@ -67,7 +72,7 @@
         "hardDelete": {
           "type": "boolean",
           "default": false,
-          "description": "Generate an explicit hardDelete compatibility helper when softDelete is enabled"
+          "description": "Version 3 only: an explicit hardDelete compatibility helper beside soft delete. Version 4 removes rows only when softDelete is false."
         },
         "timestamps": {
           "type": "boolean",
@@ -103,7 +108,17 @@
         "shared": {
           "type": "string",
           "default": "src/shared",
-          "description": "Path to shared/common modules"
+          "description": "Shared kernel: domain-agnostic primitives and service-wide ports"
+        },
+        "platform": {
+          "type": "string",
+          "default": "src/platform",
+          "description": "Platform plumbing: one Nest module per capability, no outside system"
+        },
+        "connectors": {
+          "type": "string",
+          "default": "src/connectors",
+          "description": "One folder per outside system: protocol only"
         }
       }
     },
@@ -113,7 +128,7 @@
       "properties": {
         "custom": {
           "type": "string",
-          "description": "Path to custom templates directory"
+          "description": "Folder of template overrides, laid out like src/templates of the CLI (default .ddd/templates)"
         }
       }
     }

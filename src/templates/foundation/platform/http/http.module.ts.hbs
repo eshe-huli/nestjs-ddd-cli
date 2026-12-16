@@ -1,0 +1,21 @@
+import { MiddlewareConsumer, Module, NestModule, RequestMethod, ValidationPipe } from "@nestjs/common";
+import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from "@nestjs/core";
+import { DomainErrorFilter } from "@platform/http/filters/domain-error.filter";
+import { LoggingInterceptor } from "@platform/http/interceptors/logging.interceptor";
+import { CorrelationIdMiddleware } from "@platform/http/middleware/correlation-id.middleware";
+
+@Module({
+  providers: [
+    { provide: APP_FILTER, useClass: DomainErrorFilter },
+    { provide: APP_INTERCEPTOR, useClass: LoggingInterceptor },
+    {
+      provide: APP_PIPE,
+      useFactory: () => new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    },
+  ],
+})
+export class HttpPlatformModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(CorrelationIdMiddleware).forRoutes({ path: "{*path}", method: RequestMethod.ALL });
+  }
+}

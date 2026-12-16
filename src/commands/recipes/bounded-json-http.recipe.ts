@@ -9,7 +9,7 @@ export async function applyBoundedJsonHttpRecipe(basePath: string, dryRun = fals
     [
       {
         template: path.join(templateRoot, 'oauth2-token-introspection/http-client.ts.hbs'),
-        destination: 'src/shared/auth/oauth2-token-introspection/bounded-json-http.client.ts',
+        destination: 'src/platform/auth/oauth2-token-introspection/bounded-json-http.client.ts',
       },
       {
         template: path.join(templateRoot, 'bounded-json-http/README.md.hbs'),

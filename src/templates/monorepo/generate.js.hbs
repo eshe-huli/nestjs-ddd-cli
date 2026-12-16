@@ -1,0 +1,30 @@
+#!/usr/bin/env node
+/**
+ * Workspace Generator
+ * Usage: node tools/generate.js <type> <name>
+ * Types: app, lib
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const [,, type, name] = process.argv;
+
+if (!type || !name) {
+  console.log('Usage: node tools/generate.js <app|lib> <name>');
+  process.exit(1);
+}
+
+const targetPath = type === 'app'
+  ? path.join(__dirname, '..', 'apps', name)
+  : path.join(__dirname, '..', 'libs', name);
+
+if (fs.existsSync(targetPath)) {
+  console.error(`${type} "${name}" already exists`);
+  process.exit(1);
+}
+
+console.log(`Creating ${type}: ${name}`);
+// Add generation logic here
+
+console.log('Done!');

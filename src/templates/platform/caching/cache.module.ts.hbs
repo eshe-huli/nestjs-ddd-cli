@@ -1,0 +1,35 @@
+import { Module, Global, DynamicModule } from '@nestjs/common';
+import { CacheService } from './cache.service';
+import { CacheInvalidationService } from './cache-invalidation';
+import { DistributedCacheService, DistributedCacheOptions } from './distributed-cache';
+
+export interface CacheModuleOptions {
+  provider?: 'memory' | 'redis';
+  distributed?: DistributedCacheOptions;
+  defaultTtl?: number;
+}
+
+@Global()
+@Module({})
+export class CacheModule {
+  static forRoot(options: CacheModuleOptions = {}): DynamicModule {
+    return {
+      module: CacheModule,
+      providers: [
+        {
+          provide: 'CACHE_OPTIONS',
+          useValue: options,
+        },
+        CacheService,
+        CacheInvalidationService,
+        ...(options.distributed ? [{
+          provide: DistributedCacheService,
+          useFactory: (eventEmitter: any) =>
+            new DistributedCacheService(eventEmitter, options.distributed!),
+          inject: ['EventEmitter2'],
+        }] : []),
+      ],
+      exports: [CacheService, CacheInvalidationService],
+    };
+  }
+}

@@ -1,0 +1,205 @@
+/**
+ * Contract Store
+ * Centralized storage for API contracts
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+import { Contract } from './contract.validator';
+import { Pact } from './consumer-test.helpers';
+
+export interface StoredContract {
+  id: string;
+  contract: Contract | Pact;
+  version: string;
+  createdAt: Date;
+  updatedAt: Date;
+  metadata?: Record<string, any>;
+}
+
+/**
+ * Contract Store
+ */
+export class ContractStore {
+  private contracts: Map<string, StoredContract> = new Map();
+  private basePath: string;
+
+  constructor(basePath?: string) {
+    this.basePath = basePath || path.join(process.cwd(), 'contracts');
+    this.ensureDirectory();
+    this.loadContracts();
+  }
+
+  /**
+   * Store a contract
+   */
+  store(id: string, contract: Contract | Pact, version: string, metadata?: Record<string, any>): void {
+    const stored: StoredContract = {
+      id,
+      contract,
+      version,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      metadata,
+    };
+
+    this.contracts.set(id, stored);
+    this.persist(id, stored);
+  }
+
+  /**
+   * Get a contract
+   */
+  get(id: string): StoredContract | undefined {
+    return this.contracts.get(id);
+  }
+
+  /**
+   * Get contract by provider and consumer
+   */
+  getByProviderConsumer(provider: string, consumer: string): StoredContract[] {
+    return Array.from(this.contracts.values()).filter(stored => {
+      const contract = stored.contract;
+      if ('provider' in contract) {
+        return contract.provider === provider &&
+          ('consumer' in contract ? contract.consumer === consumer : true);
+      }
+      return false;
+    });
+  }
+
+  /**
+   * List all contracts
+   */
+  list(): StoredContract[] {
+    return Array.from(this.contracts.values());
+  }
+
+  /**
+   * Remove a contract
+   */
+  remove(id: string): boolean {
+    const existed = this.contracts.delete(id);
+    if (existed) {
+      this.deleteFile(id);
+    }
+    return existed;
+  }
+
+  /**
+   * Get contract versions
+   */
+  getVersions(providerId: string): string[] {
+    return Array.from(this.contracts.values())
+      .filter(stored => stored.id.startsWith(providerId))
+      .map(stored => stored.version)
+      .filter((v, i, a) => a.indexOf(v) === i)
+      .sort();
+  }
+
+  /**
+   * Compare two contract versions
+   */
+  compareVersions(id: string, version1: string, version2: string): ContractDiff | null {
+    const c1 = this.contracts.get(`${id}:${version1}`);
+    const c2 = this.contracts.get(`${id}:${version2}`);
+
+    if (!c1 || !c2) return null;
+
+    return this.diffContracts(c1.contract, c2.contract);
+  }
+
+  private ensureDirectory(): void {
+    if (!fs.existsSync(this.basePath)) {
+      fs.mkdirSync(this.basePath, { recursive: true });
+    }
+  }
+
+  private loadContracts(): void {
+    if (!fs.existsSync(this.basePath)) return;
+
+    const files = fs.readdirSync(this.basePath).filter(f => f.endsWith('.json'));
+
+    for (const file of files) {
+      try {
+        const content = fs.readFileSync(path.join(this.basePath, file), 'utf-8');
+        const stored = JSON.parse(content) as StoredContract;
+        stored.createdAt = new Date(stored.createdAt);
+        stored.updatedAt = new Date(stored.updatedAt);
+        this.contracts.set(stored.id, stored);
+      } catch (error) {
+        console.warn(`Failed to load contract: ${file}`);
+      }
+    }
+  }
+
+  private persist(id: string, stored: StoredContract): void {
+    const filePath = path.join(this.basePath, `${id.replace(/[:/]/g, '_')}.json`);
+    fs.writeFileSync(filePath, JSON.stringify(stored, null, 2));
+  }
+
+  private deleteFile(id: string): void {
+    const filePath = path.join(this.basePath, `${id.replace(/[:/]/g, '_')}.json`);
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  }
+
+  private diffContracts(c1: Contract | Pact, c2: Contract | Pact): ContractDiff {
+    const diff: ContractDiff = {
+      added: [],
+      removed: [],
+      modified: [],
+    };
+
+    // Simple diff based on endpoints/interactions
+    const e1 = this.getEndpoints(c1);
+    const e2 = this.getEndpoints(c2);
+
+    const keys1 = new Set(e1.map(e => e.key));
+    const keys2 = new Set(e2.map(e => e.key));
+
+    for (const e of e2) {
+      if (!keys1.has(e.key)) {
+        diff.added.push(e.key);
+      }
+    }
+
+    for (const e of e1) {
+      if (!keys2.has(e.key)) {
+        diff.removed.push(e.key);
+      }
+    }
+
+    return diff;
+  }
+
+  private getEndpoints(contract: Contract | Pact): { key: string; data: any }[] {
+    if ('endpoints' in contract) {
+      return contract.endpoints.map(e => ({
+        key: `${e.method}:${e.path}`,
+        data: e,
+      }));
+    }
+    if ('interactions' in contract) {
+      return contract.interactions.map(i => ({
+        key: `${i.request.method}:${i.request.path}`,
+        data: i,
+      }));
+    }
+    return [];
+  }
+}
+
+interface ContractDiff {
+  added: string[];
+  removed: string[];
+  modified: string[];
+}
+
+/**
+ * Create contract store
+ */
+export function createContractStore(basePath?: string): ContractStore {
+  return new ContractStore(basePath);
+}

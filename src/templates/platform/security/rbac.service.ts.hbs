@@ -1,0 +1,249 @@
+/**
+ * RBAC (Role-Based Access Control) Service
+ * Manages roles, permissions, and access policies
+ */
+
+import { Injectable, Logger } from '@nestjs/common';
+
+export interface Role {
+  name: string;
+  permissions: string[];
+  inherits?: string[];
+}
+
+export interface Permission {
+  resource: string;
+  action: string;
+  conditions?: PermissionCondition[];
+}
+
+export interface PermissionCondition {
+  field: string;
+  operator: 'equals' | 'in' | 'owns' | 'custom';
+  value?: any;
+  handler?: (user: any, resource: any) => boolean;
+}
+
+export interface AccessContext {
+  user: {
+    id: string;
+    roles: string[];
+    attributes?: Record<string, any>;
+  };
+  resource?: any;
+  action: string;
+}
+
+@Injectable()
+export class RbacService {
+  private readonly logger = new Logger(RbacService.name);
+  private readonly roles = new Map<string, Role>();
+  private readonly permissions = new Map<string, Permission>();
+
+  /**
+   * Define a role
+   */
+  defineRole(role: Role): void {
+    this.roles.set(role.name, role);
+  }
+
+  /**
+   * Define a permission
+   */
+  definePermission(name: string, permission: Permission): void {
+    this.permissions.set(name, permission);
+  }
+
+  /**
+   * Check if user has permission
+   */
+  hasPermission(context: AccessContext): boolean {
+    const { user, action, resource } = context;
+
+    // Get all permissions for user's roles
+    const userPermissions = this.getUserPermissions(user.roles);
+
+    // Check each permission
+    for (const permName of userPermissions) {
+      const permission = this.permissions.get(permName);
+      if (!permission) continue;
+
+      if (permission.action !== action && permission.action !== '*') continue;
+
+      // Check conditions
+      if (permission.conditions && permission.conditions.length > 0) {
+        if (this.evaluateConditions(permission.conditions, user, resource)) {
+          return true;
+        }
+      } else {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * Get all permissions for roles (including inherited)
+   */
+  getUserPermissions(roleNames: string[]): string[] {
+    const permissions = new Set<string>();
+    const processedRoles = new Set<string>();
+
+    const processRole = (roleName: string) => {
+      if (processedRoles.has(roleName)) return;
+      processedRoles.add(roleName);
+
+      const role = this.roles.get(roleName);
+      if (!role) return;
+
+      role.permissions.forEach(p => permissions.add(p));
+
+      if (role.inherits) {
+        role.inherits.forEach(processRole);
+      }
+    };
+
+    roleNames.forEach(processRole);
+    return Array.from(permissions);
+  }
+
+  /**
+   * Check if user can perform action on resource
+   */
+  can(user: { id: string; roles: string[] }, action: string, resource?: any): boolean {
+    return this.hasPermission({ user, action, resource });
+  }
+
+  /**
+   * Check if user owns resource
+   */
+  owns(user: { id: string }, resource: { userId?: string; ownerId?: string }): boolean {
+    return resource.userId === user.id || resource.ownerId === user.id;
+  }
+
+  private evaluateConditions(
+    conditions: PermissionCondition[],
+    user: any,
+    resource: any,
+  ): boolean {
+    return conditions.every(condition => {
+      switch (condition.operator) {
+        case 'equals':
+          return resource?.[condition.field] === condition.value;
+        case 'in':
+          return Array.isArray(condition.value) &&
+            condition.value.includes(resource?.[condition.field]);
+        case 'owns':
+          return this.owns(user, resource);
+        case 'custom':
+          return condition.handler?.(user, resource) ?? false;
+        default:
+          return false;
+      }
+    });
+  }
+
+  /**
+   * Get role by name
+   */
+  getRole(name: string): Role | undefined {
+    return this.roles.get(name);
+  }
+
+  /**
+   * List all roles
+   */
+  listRoles(): Role[] {
+    return Array.from(this.roles.values());
+  }
+}
+
+/**
+ * ABAC (Attribute-Based Access Control) Service
+ */
+@Injectable()
+export class AbacService {
+  private readonly policies: AbacPolicy[] = [];
+
+  /**
+   * Add policy
+   */
+  addPolicy(policy: AbacPolicy): void {
+    this.policies.push(policy);
+  }
+
+  /**
+   * Evaluate access
+   */
+  evaluate(context: AbacContext): boolean {
+    for (const policy of this.policies) {
+      if (policy.effect === 'deny' && this.matchesPolicy(policy, context)) {
+        return false;
+      }
+    }
+
+    for (const policy of this.policies) {
+      if (policy.effect === 'allow' && this.matchesPolicy(policy, context)) {
+        return true;
+      }
+    }
+
+    return false; // Default deny
+  }
+
+  private matchesPolicy(policy: AbacPolicy, context: AbacContext): boolean {
+    // Check subject conditions
+    if (policy.subject && !this.matchConditions(policy.subject, context.subject)) {
+      return false;
+    }
+
+    // Check resource conditions
+    if (policy.resource && !this.matchConditions(policy.resource, context.resource)) {
+      return false;
+    }
+
+    // Check action
+    if (policy.action && policy.action !== context.action && policy.action !== '*') {
+      return false;
+    }
+
+    // Check environment
+    if (policy.environment && !this.matchConditions(policy.environment, context.environment)) {
+      return false;
+    }
+
+    return true;
+  }
+
+  private matchConditions(
+    conditions: Record<string, any>,
+    values: Record<string, any>,
+  ): boolean {
+    for (const [key, expected] of Object.entries(conditions)) {
+      const actual = values[key];
+      if (Array.isArray(expected)) {
+        if (!expected.includes(actual)) return false;
+      } else if (expected !== actual) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+interface AbacPolicy {
+  name: string;
+  effect: 'allow' | 'deny';
+  subject?: Record<string, any>;
+  resource?: Record<string, any>;
+  action?: string;
+  environment?: Record<string, any>;
+}
+
+interface AbacContext {
+  subject: Record<string, any>;
+  resource: Record<string, any>;
+  action: string;
+  environment?: Record<string, any>;
+}

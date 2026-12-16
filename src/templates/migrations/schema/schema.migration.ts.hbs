@@ -1,0 +1,15 @@
+import { MigrationInterface, QueryRunner, Table, TableIndex, TableForeignKey } from "typeorm";
+
+export class {{className}} implements MigrationInterface {
+  name = '{{className}}';
+
+  public async up(queryRunner: QueryRunner): Promise<void> {
+    // Enable UUID extension
+    await queryRunner.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
+{{upStatements}}
+  }
+
+  public async down(queryRunner: QueryRunner): Promise<void> {
+    {{downStatements}}
+  }
+}

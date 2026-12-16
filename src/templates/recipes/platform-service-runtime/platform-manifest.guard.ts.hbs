@@ -1,0 +1,32 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { timingSafeEqual } from "crypto";
+
+@Injectable()
+export class PlatformManifestGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    const request = context.switchToHttp().getRequest<{
+      headers: Record<string, string | string[] | undefined>;
+    }>();
+    const expected = process.env.PLATFORM_MANIFEST_READ_TOKEN;
+    const presented = request.headers.authorization;
+    const token = typeof presented === "string" && presented.startsWith("Bearer ")
+      ? presented.slice(7)
+      : undefined;
+
+    if (!expected || !token || !this.matches(token, expected)) {
+      throw new UnauthorizedException("Platform manifest authentication required");
+    }
+    return true;
+  }
+
+  private matches(presented: string, expected: string): boolean {
+    const left = Buffer.from(presented);
+    const right = Buffer.from(expected);
+    return left.length === right.length && timingSafeEqual(left, right);
+  }
+}

@@ -1,0 +1,123 @@
+/**
+ * Secure CORS Configuration
+ * OWASP A05:2021 - Security Misconfiguration prevention
+ */
+
+import { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface';
+import { Logger } from '@nestjs/common';
+
+const logger = new Logger('CorsConfig');
+
+/**
+ * Create secure CORS configuration
+ * - Strict origin validation (no wildcards in production)
+ * - Explicit allowed methods
+ * - Credentials handling with origin check
+ */
+export function createSecureCorsConfig(options: {
+  allowedOrigins: string[];
+  isProduction?: boolean;
+}): CorsOptions {
+  const { allowedOrigins, isProduction = process.env.NODE_ENV === 'production' } = options;
+
+  // Validate origins
+  if (isProduction && allowedOrigins.includes('*')) {
+    throw new Error('CORS: Wildcard origin (*) not allowed in production');
+  }
+
+  // Normalize origins to prevent bypass (e.g., trailing slashes)
+  const normalizedOrigins = allowedOrigins.map(origin => {
+    if (origin === '*') return origin;
+    return origin.replace(/\/+$/, '').toLowerCase();
+  });
+
+  return {
+    origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+      // Allow requests with no origin (like mobile apps or Postman)
+      // In production, you may want to be stricter
+      if (!origin) {
+        if (isProduction) {
+          logger.warn('Request with no origin header - consider blocking in production');
+        }
+        callback(null, true);
+        return;
+      }
+
+      const normalizedOrigin = origin.replace(/\/+$/, '').toLowerCase();
+
+      // Check against whitelist
+      if (normalizedOrigins.includes('*') || normalizedOrigins.includes(normalizedOrigin)) {
+        callback(null, true);
+        return;
+      }
+
+      // Check for subdomain matching (if pattern like *.example.com is allowed)
+      for (const allowed of normalizedOrigins) {
+        if (allowed.startsWith('*.')) {
+          const domain = allowed.slice(2);
+          if (normalizedOrigin.endsWith(domain)) {
+            callback(null, true);
+            return;
+          }
+        }
+      }
+
+      logger.warn(`CORS blocked origin: ${origin}`);
+      callback(new Error('Not allowed by CORS'));
+    },
+
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+
+    // Only expose safe headers
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Requested-With',
+      'Accept',
+      'Origin',
+      'X-CSRF-Token',
+    ],
+
+    // Credentials require explicit origin (not *)
+    credentials: true,
+
+    // Cache preflight for 24 hours
+    maxAge: 86400,
+
+    // Limit exposed headers to prevent information leak
+    exposedHeaders: ['X-Request-Id', 'X-RateLimit-Remaining'],
+
+    // Don't allow OPTIONS to continue to route handlers
+    preflightContinue: false,
+
+    // Return 204 for OPTIONS
+    optionsSuccessStatus: 204,
+  };
+}
+
+/**
+ * Validate origin against allowed list
+ * Use for manual CORS checks
+ */
+export function isOriginAllowed(origin: string, allowedOrigins: string[]): boolean {
+  if (!origin) return false;
+
+  const normalizedOrigin = origin.replace(/\/+$/, '').toLowerCase();
+
+  for (const allowed of allowedOrigins) {
+    const normalizedAllowed = allowed.replace(/\/+$/, '').toLowerCase();
+
+    if (normalizedAllowed === '*') return true;
+    if (normalizedAllowed === normalizedOrigin) return true;
+
+    // Subdomain matching
+    if (normalizedAllowed.startsWith('*.')) {
+      const domain = normalizedAllowed.slice(2);
+      if (normalizedOrigin.endsWith('.' + domain) || normalizedOrigin === domain) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}

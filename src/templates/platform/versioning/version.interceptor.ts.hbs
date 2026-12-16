@@ -1,0 +1,63 @@
+import {
+  Injectable,
+  NestInterceptor,
+  ExecutionContext,
+  CallHandler,
+  Inject,
+} from '@nestjs/common';
+import { Observable } from 'rxjs';
+import { tap } from 'rxjs/operators';
+import { DeprecationHandler } from './deprecation.handler';
+
+@Injectable()
+export class VersionInterceptor implements NestInterceptor {
+  constructor(
+    @Inject('VERSIONING_OPTIONS') private readonly options: any,
+    private readonly deprecationHandler: DeprecationHandler,
+  ) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+    const request = context.switchToHttp().getRequest();
+    const response = context.switchToHttp().getResponse();
+    const version = this.extractVersion(request);
+
+    // Set version header in response
+    response.setHeader('X-API-Version', version);
+
+    // Check for deprecation
+    const deprecationInfo = this.deprecationHandler.check(version);
+    if (deprecationInfo.deprecated) {
+      response.setHeader('X-API-Deprecated', 'true');
+      response.setHeader('X-API-Sunset', deprecationInfo.sunsetDate?.toISOString() || '');
+      response.setHeader('X-API-Deprecation-Notice', deprecationInfo.message || '');
+    }
+
+    // Add supported versions header
+    response.setHeader('X-API-Supported-Versions', this.options.supportedVersions.join(', '));
+
+    return next.handle().pipe(
+      tap(() => {
+        // Log version usage for analytics
+        this.logVersionUsage(version, request.path);
+      }),
+    );
+  }
+
+  private extractVersion(request: any): string {
+    switch (this.options.strategy) {
+      case 'header':
+        return request.headers['x-api-version'] || this.options.defaultVersion;
+      case 'query':
+        return request.query.version || this.options.defaultVersion;
+      case 'uri':
+      default:
+        // Extract from URL path like /v1/resource
+        const match = request.path.match(/\/v(\d+)\//);
+        return match ? match[1] : this.options.defaultVersion;
+    }
+  }
+
+  private logVersionUsage(version: string, path: string): void {
+    // Implement version usage logging/analytics
+  }
+}
