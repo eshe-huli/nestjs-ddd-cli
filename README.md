@@ -8,9 +8,10 @@ Generate production-ready, security-hardened NestJS code following proven DDD/CQ
 
 ## What's new in 4.0
 
-- **One home per concept.** Each module is five rings: `contracts`, `domain`,
-  `application`, `infrastructure` and `transport`. Value objects, aggregates,
-  ports and events live in `domain/`, never next to a command.
+- **One home per concept.** Each module has four rings (`domain`,
+  `application`, `infrastructure`, `transport`) and one door: `contracts/` plus
+  `index.ts`. Value objects, aggregates, ports and events live in `domain/`,
+  never next to a command.
 - **Kernel, platform, connectors.** `src/shared` holds the dependency-free
   kernel, `src/platform/<capability>` the plumbing (config, database, auth,
   HTTP, events), `src/connectors/<system>` the protocol of each outside system.
@@ -154,7 +155,8 @@ ddd scaffold Product -m inventory --fields "name:string price:money:optional sku
 
 Use `money` for financial values. The aggregate holds a `Money` value object,
 the table stores `<field>_minor_units` (bigint) and `<field>_currency` (char 3),
-and requests and responses carry `{ "amount": "1500", "currency": "XOF" }`.
+and requests and responses carry `{ "amount": "19.99", "currency": "USD" }`: the
+amount is exact decimal text, never a JSON number.
 `decimal` fields are exact decimal strings in TypeScript and `numeric` in the
 database. Neither ever passes through a JavaScript float.
 
