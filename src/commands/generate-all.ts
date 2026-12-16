@@ -1,7 +1,8 @@
 import chalk from 'chalk';
 import { buildEntityModel } from '../generation/entity-model';
 import { generateAggregateSlice } from '../generation/aggregate-slice';
-import { ensureFoundation, FOUNDATION_DEPENDENCIES } from '../generation/foundation';
+import { ensureFoundation } from '../generation/foundation';
+import { foundationDependencies } from '../generation/stack';
 import { ensureModule } from '../generation/module-skeleton';
 import { loadProject } from '../generation/project';
 import { installDependencies } from '../utils/dependency.utils';
@@ -58,7 +59,7 @@ export async function generateAll(entityName: string, options: ScaffoldOptions):
   });
 
   if (options.installDeps && !project.dryRun) {
-    await installDependencies(project.roots.base, FOUNDATION_DEPENDENCIES);
+    await installDependencies(project.roots.base, await foundationDependencies(project.roots.base));
   }
 
   if (project.dryRun) {

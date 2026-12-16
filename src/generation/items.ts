@@ -115,14 +115,24 @@ export async function generateUseCaseItem(name: string, options: ItemOptions): P
     command: layout.artifact('command', kebab),
     handler: layout.artifact('commandHandler', kebab),
     useCase: layout.artifact('useCase', kebab),
+    operationKey: layout.artifact('operationKey', kebab),
   };
   const data = {
     ...(await fieldData(context, options.fields, 'domain', moduleVocabularies(layout))),
     a,
+    k: a.operationKey,
+    operation: `${layout.name}.${kebab}`,
+    action: `${kebab.replace(/-/g, ' ')} operation`,
     fieldsType: `${pascal}Fields`,
     sentence: sentence(kebab),
     methodName: toCamelCase(kebab.split('-')[0] ?? kebab),
   };
+  await emit(
+    context.project,
+    a.operationKey.filePath,
+    'modules/application/operations/operation-key.ts.hbs',
+    data,
+  );
   await emit(
     context.project,
     a.command.filePath,

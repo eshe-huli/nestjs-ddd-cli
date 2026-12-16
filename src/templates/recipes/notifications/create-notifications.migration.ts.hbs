@@ -1,0 +1,38 @@
+import { MigrationInterface, QueryRunner } from "typeorm";
+
+/** Creates notifications, the outbox and receipt of every message sent (EFFECT). */
+export class CreateNotifications{{timestamp}} implements MigrationInterface {
+  name = "CreateNotifications{{timestamp}}";
+
+  async up(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`
+      CREATE TABLE "notifications" (
+        "id" uuid PRIMARY KEY,
+        "channel" varchar(16) NOT NULL,
+        "recipient" varchar(320) NOT NULL,
+        "template" varchar(100) NOT NULL,
+        "operation_key" varchar(200) NOT NULL,
+        "subject" varchar(300) NOT NULL,
+        "body_text" text NOT NULL,
+        "body_html" text,
+        "status" varchar(16) NOT NULL,
+        "attempts" integer NOT NULL,
+        "next_attempt_at" timestamptz NOT NULL,
+        "last_error" text,
+        "provider_message_id" varchar(255),
+        "sent_at" timestamptz,
+        "created_at" timestamptz NOT NULL,
+        CONSTRAINT "ck_notifications_channel" CHECK ("channel" IN ('email', 'sms', 'push')),
+        CONSTRAINT "ck_notifications_status" CHECK ("status" IN ('pending', 'sent', 'failed'))
+      )
+    `);
+    await queryRunner.query(
+      `CREATE UNIQUE INDEX "ux_notifications_operation" ON "notifications" ("channel", "recipient", "operation_key")`,
+    );
+    await queryRunner.query(`CREATE INDEX "ix_notifications_due" ON "notifications" ("status", "next_attempt_at")`);
+  }
+
+  async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`DROP TABLE "notifications"`);
+  }
+}

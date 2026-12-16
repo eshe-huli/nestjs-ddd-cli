@@ -1,63 +1,50 @@
-import {
-  Injectable,
-  NestInterceptor,
-  ExecutionContext,
-  CallHandler,
-  Inject,
-} from '@nestjs/common';
-import { Observable } from 'rxjs';
-import { tap } from 'rxjs/operators';
+import { Inject, Injectable, type CallHandler, type ExecutionContext, type NestInterceptor } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import type { Observable } from 'rxjs';
 import { DeprecationHandler } from './deprecation.handler';
+import type { VersioningModuleOptions } from './versioning.module';
 
+/**
+ * Tells clients which version served them and, for a deprecated one, when it goes away, with the
+ * standard Deprecation (RFC 9745) and Sunset (RFC 8594) headers that client tooling recognises.
+ */
 @Injectable()
 export class VersionInterceptor implements NestInterceptor {
   constructor(
-    @Inject('VERSIONING_OPTIONS') private readonly options: any,
+    @Inject('VERSIONING_OPTIONS') private readonly options: VersioningModuleOptions,
     private readonly deprecationHandler: DeprecationHandler,
   ) {}
 
-  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
-    const request = context.switchToHttp().getRequest();
-    const response = context.switchToHttp().getResponse();
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    if (context.getType() !== 'http') return next.handle();
+    const http = context.switchToHttp();
+    const request = http.getRequest<Request>();
+    const response = http.getResponse<Response>();
     const version = this.extractVersion(request);
 
-    // Set version header in response
-    response.setHeader('X-API-Version', version);
-
-    // Check for deprecation
-    const deprecationInfo = this.deprecationHandler.check(version);
-    if (deprecationInfo.deprecated) {
-      response.setHeader('X-API-Deprecated', 'true');
-      response.setHeader('X-API-Sunset', deprecationInfo.sunsetDate?.toISOString() || '');
-      response.setHeader('X-API-Deprecation-Notice', deprecationInfo.message || '');
+    response.setHeader('API-Version', version);
+    response.setHeader('API-Supported-Versions', this.options.supportedVersions.join(', '));
+    const deprecation = this.deprecationHandler.check(version);
+    if (deprecation.deprecated) {
+      response.setHeader('Deprecation', deprecation.sunsetDate ? `@${Math.floor(Date.now() / 1000)}` : 'true');
+      if (deprecation.sunsetDate) response.setHeader('Sunset', deprecation.sunsetDate.toUTCString());
+      if (deprecation.replacementVersion) {
+        response.setHeader('Link', `<${request.path.replace(/\/v\d+\//, `/v${deprecation.replacementVersion}/`)}>; rel="successor-version"`);
+      }
     }
-
-    // Add supported versions header
-    response.setHeader('X-API-Supported-Versions', this.options.supportedVersions.join(', '));
-
-    return next.handle().pipe(
-      tap(() => {
-        // Log version usage for analytics
-        this.logVersionUsage(version, request.path);
-      }),
-    );
+    return next.handle();
   }
 
-  private extractVersion(request: any): string {
+  private extractVersion(request: Request): string {
     switch (this.options.strategy) {
-      case 'header':
-        return request.headers['x-api-version'] || this.options.defaultVersion;
+      case 'header': {
+        const header = request.headers['api-version'] ?? request.headers['x-api-version'];
+        return (Array.isArray(header) ? header[0] : header) ?? this.options.defaultVersion;
+      }
       case 'query':
-        return request.query.version || this.options.defaultVersion;
+        return typeof request.query['version'] === 'string' ? request.query['version'] : this.options.defaultVersion;
       case 'uri':
-      default:
-        // Extract from URL path like /v1/resource
-        const match = request.path.match(/\/v(\d+)\//);
-        return match ? match[1] : this.options.defaultVersion;
+        return /\/v(\d+)(?:\/|$)/.exec(request.path)?.[1] ?? this.options.defaultVersion;
     }
-  }
-
-  private logVersionUsage(version: string, path: string): void {
-    // Implement version usage logging/analytics
   }
 }

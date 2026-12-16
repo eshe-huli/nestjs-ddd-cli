@@ -186,11 +186,12 @@ export const sequences = {
   /**
    * Cycle through values
    */
-  *cycle<T>(values: T[]): Generator<T> {
-    let index = 0;
-    while (true) {
-      yield values[index % values.length];
-      index++;
+  *cycle<T>(values: readonly T[]): Generator<T> {
+    if (values.length === 0) {
+      throw new Error('cycle needs at least one value');
+    }
+    for (let index = 0; ; index++) {
+      yield values[index % values.length]!;
     }
   },
 

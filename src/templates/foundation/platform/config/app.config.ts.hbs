@@ -7,6 +7,7 @@ export interface AppConfig {
   readonly environment: RuntimeEnvironment;
   readonly http: { readonly port: number };
   readonly database: { readonly url: string };
+  readonly operations: { readonly receiptRetentionDays: number };
 }
 
 export function toAppConfig(environment: EnvironmentSchema): AppConfig {
@@ -14,5 +15,6 @@ export function toAppConfig(environment: EnvironmentSchema): AppConfig {
     environment: environment.NODE_ENV,
     http: { port: environment.PORT },
     database: { url: environment.DATABASE_URL },
+    operations: { receiptRetentionDays: environment.OPERATION_RECEIPT_RETENTION_DAYS },
   };
 }

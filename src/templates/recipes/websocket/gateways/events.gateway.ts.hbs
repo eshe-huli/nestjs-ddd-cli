@@ -4,7 +4,7 @@ import {
   ConnectedSocket,
 } from "@nestjs/websockets";
 import { UseGuards } from "@nestjs/common";
-import { BaseGateway, WsClient } from "./base.gateway";
+import { BaseGateway, type WsClient } from "./base.gateway";
 import { WsJwtGuard } from "../guards/ws-jwt.guard";
 
 export class EventsGateway extends BaseGateway {

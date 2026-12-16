@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   CreateDateColumn,
   Entity,
@@ -15,6 +16,15 @@ import { OutboxEventStatus } from "../event-backbone.types";
   unique: true,
   where: '"reference" IS NOT NULL',
 })
+// Declared with the migration's names, so migration:generate keeps both checks.
+@Check(
+  "chk_outbox_events_status",
+  `"status" IN ('PENDING', 'PUBLISHING', 'PUBLISHED', 'AWAITING_RECEIPT', 'RECEIVED', 'FAILED', 'UNCONFIRMED')`,
+)
+@Check(
+  "chk_outbox_events_receipt_window",
+  `("receiver" IS NULL) = ("receipt_within_seconds" IS NULL) AND ("receipt_within_seconds" IS NULL OR "receipt_within_seconds" > 0)`,
+)
 export class OutboxEventOrmEntity {
   @PrimaryColumn({ type: "uuid" })
   id!: string;
@@ -46,7 +56,7 @@ export class OutboxEventOrmEntity {
   @Column({ type: "jsonb" })
   payload!: Record<string, unknown>;
 
-  @Column({ type: "jsonb", default: () => "'{}'::jsonb" })
+  @Column({ type: "jsonb", default: () => "'{}'" })
   metadata!: Record<string, unknown>;
 
   @Column({

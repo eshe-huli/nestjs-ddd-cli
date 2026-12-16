@@ -10,9 +10,8 @@ import { platformDir } from '../layout/layout';
 import { renderTemplateSync } from '../generation/render';
 
 export interface EventSourcingOptions {
-  path?: string;
   snapshotThreshold?: number;
-  eventStore?: 'postgres' | 'mongodb' | 'memory';
+  path?: string;
 }
 
 export async function setupEventSourcingFramework(
@@ -75,7 +74,7 @@ async function generateAggregateRoot(esPath: string): Promise<void> {
   console.log(chalk.green('  ✓ Aggregate root'));
 }
 
-async function generateEventStore(esPath: string, options: EventSourcingOptions): Promise<void> {
+async function generateEventStore(esPath: string, _options: EventSourcingOptions): Promise<void> {
   const content = renderTemplateSync('platform/event-sourcing/stores/event.store.ts.hbs');
 
   await writeFile(path.join(esPath, 'stores/event.store.ts'), content);

@@ -1,9 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
-import { toPascalCase, toCamelCase, toKebabCase } from '../utils/naming.utils';
+import { toPascalCase, toCamelCase } from '../utils/naming.utils';
 import { platformDir } from '../layout/layout';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface DbOptimizationOptions {
   module?: string;
@@ -21,7 +21,6 @@ export async function setupDbOptimization(
   const moduleName = options.module || 'shared';
   const pascalName = toPascalCase(moduleName);
   const camelName = toCamelCase(moduleName);
-  const kebabName = toKebabCase(moduleName);
   const orm = options.orm || 'typeorm';
   const includeDataLoader = options.includeDataLoader !== false;
   const includeQueryAnalyzer = options.includeQueryAnalyzer !== false;
@@ -35,7 +34,7 @@ export async function setupDbOptimization(
       'platform/database/optimization/data-loader.ts.hbs',
       { pascalName, camelName },
     );
-    fs.writeFileSync(path.join(baseDir, 'data-loader.ts'), dataLoaderContent);
+    writeOnceSync(path.join(baseDir, 'data-loader.ts'), dataLoaderContent);
   }
 
   // Query Analyzer
@@ -74,22 +73,20 @@ export async function setupDbOptimization(
             : '',
       },
     );
-    fs.writeFileSync(path.join(baseDir, 'query-analyzer.ts'), queryAnalyzerContent);
+    writeOnceSync(path.join(baseDir, 'query-analyzer.ts'), queryAnalyzerContent);
 
     // Query interceptor for automatic tracking
     const queryInterceptorContent = renderTemplateSync(
       'platform/database/optimization/query-tracking.interceptor.ts.hbs',
     );
-    fs.writeFileSync(path.join(baseDir, 'query-tracking.interceptor.ts'), queryInterceptorContent);
+    writeOnceSync(path.join(baseDir, 'query-tracking.interceptor.ts'), queryInterceptorContent);
   }
 
   // Connection pool optimizer
   const connectionPoolContent = renderTemplateSync(
     'platform/database/optimization/connection-pool-optimizer.ts.hbs',
   );
-  fs.writeFileSync(path.join(baseDir, 'connection-pool-optimizer.ts'), connectionPoolContent);
-
-  console.log(chalk.green(`  ✓ Created connection pool optimizer`));
+  writeOnceSync(path.join(baseDir, 'connection-pool-optimizer.ts'), connectionPoolContent);
 
   console.log(chalk.bold.green(`\n✅ Database optimization setup complete for ${pascalName}`));
   console.log(chalk.cyan(`Generated files in: ${baseDir}`));

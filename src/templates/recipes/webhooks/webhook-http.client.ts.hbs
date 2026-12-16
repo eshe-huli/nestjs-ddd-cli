@@ -1,0 +1,54 @@
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import type { LookupFunction } from 'node:net';
+
+export interface WebhookResponse {
+  status: number;
+  /** The first 2 KB, kept for the delivery log. */
+  body: string;
+}
+
+const KEPT_BYTES = 2048;
+
+/** One POST with a hard deadline. Redirects are not followed: an endpoint answers where it was registered. */
+export function postWebhook(
+  url: URL,
+  body: string,
+  headers: Record<string, string>,
+  options: { timeoutMs: number; lookup?: LookupFunction },
+): Promise<WebhookResponse> {
+  const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const request = send(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'content-length': String(Buffer.byteLength(body)),
+          'user-agent': 'webhook-sender/1',
+          ...headers,
+        },
+        lookup: options.lookup,
+        signal: AbortSignal.timeout(options.timeoutMs),
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        let kept = 0;
+        const finish = () => {
+          resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') });
+          response.destroy();
+        };
+        response.on('data', (chunk: Buffer) => {
+          chunks.push(chunk.subarray(0, KEPT_BYTES - kept));
+          kept += chunk.length;
+          if (kept >= KEPT_BYTES) finish();
+        });
+        response.on('end', finish);
+        response.on('error', reject);
+      },
+    );
+    request.on('error', reject);
+    request.end(body);
+  });
+}

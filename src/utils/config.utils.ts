@@ -13,14 +13,9 @@ export interface DddConfig {
     file: 'kebab-case' | 'snake_case';
   };
   features: {
-    swagger: boolean;
-    pagination: boolean;
     delete: boolean;
     softDelete: boolean;
     hardDelete: boolean;
-    timestamps: boolean;
-    tests: boolean;
-    events: boolean;
   };
   paths: {
     modules: string;
@@ -43,14 +38,9 @@ const DEFAULT_CONFIG: DddConfig = {
     file: 'kebab-case',
   },
   features: {
-    swagger: true,
-    pagination: true,
     delete: true,
     softDelete: true,
     hardDelete: false,
-    timestamps: true,
-    tests: false,
-    events: false,
   },
   paths: {
     modules: 'src/modules',
@@ -219,8 +209,6 @@ export function getConfigSchema(): object {
       features: {
         type: 'object',
         properties: {
-          swagger: { type: 'boolean', default: true },
-          pagination: { type: 'boolean', default: true },
           delete: {
             type: 'boolean',
             default: true,
@@ -233,9 +221,6 @@ export function getConfigSchema(): object {
             description:
               'Version 3 only: an explicit hardDelete compatibility helper beside soft delete. Version 4 removes rows only when softDelete is false.',
           },
-          timestamps: { type: 'boolean', default: true },
-          tests: { type: 'boolean', default: false },
-          events: { type: 'boolean', default: false },
         },
       },
       paths: {

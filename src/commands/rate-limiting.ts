@@ -7,12 +7,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { platformDir } from '../layout/layout';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface RateLimitingOptions {
   path?: string;
-  strategy?: 'token-bucket' | 'sliding-window' | 'fixed-window';
-  storage?: 'memory' | 'redis';
 }
 
 export async function setupRateLimiting(
@@ -29,44 +27,36 @@ export async function setupRateLimiting(
 
   // Generate rate limiting module
   const moduleContent = generateRateLimitingModule(options);
-  fs.writeFileSync(path.join(sharedPath, 'rate-limiting.module.ts'), moduleContent);
-  console.log(chalk.green(`  ✓ Created rate limiting module`));
+  writeOnceSync(path.join(sharedPath, 'rate-limiting.module.ts'), moduleContent);
 
   // Generate rate limiter service
   const serviceContent = generateRateLimiterService(options);
-  fs.writeFileSync(path.join(sharedPath, 'rate-limiter.service.ts'), serviceContent);
-  console.log(chalk.green(`  ✓ Created rate limiter service`));
+  writeOnceSync(path.join(sharedPath, 'rate-limiter.service.ts'), serviceContent);
 
   // Generate rate limit guard
   const guardContent = generateRateLimitGuard();
-  fs.writeFileSync(path.join(sharedPath, 'rate-limit.guard.ts'), guardContent);
-  console.log(chalk.green(`  ✓ Created rate limit guard`));
+  writeOnceSync(path.join(sharedPath, 'rate-limit.guard.ts'), guardContent);
 
   // Generate throttle decorator
   const decoratorContent = generateThrottleDecorator();
-  fs.writeFileSync(path.join(sharedPath, 'throttle.decorator.ts'), decoratorContent);
-  console.log(chalk.green(`  ✓ Created throttle decorator`));
+  writeOnceSync(path.join(sharedPath, 'throttle.decorator.ts'), decoratorContent);
 
   // Generate quota manager
   const quotaContent = generateQuotaManager();
-  fs.writeFileSync(path.join(sharedPath, 'quota-manager.ts'), quotaContent);
-  console.log(chalk.green(`  ✓ Created quota manager`));
+  writeOnceSync(path.join(sharedPath, 'quota-manager.ts'), quotaContent);
 
   // Generate metrics collector
   const metricsContent = generateMetricsCollector();
-  fs.writeFileSync(path.join(sharedPath, 'metrics.collector.ts'), metricsContent);
-  console.log(chalk.green(`  ✓ Created metrics collector`));
+  writeOnceSync(path.join(sharedPath, 'metrics.collector.ts'), metricsContent);
 
   console.log(chalk.bold.green('\n✅ Rate limiting framework ready!\n'));
 }
 
-function generateRateLimitingModule(options: RateLimitingOptions): string {
+function generateRateLimitingModule(_options: RateLimitingOptions): string {
   return renderTemplateSync('platform/rate-limiting/rate-limiting.module.ts.hbs');
 }
 
-function generateRateLimiterService(options: RateLimitingOptions): string {
-  const strategy = options.strategy || 'sliding-window';
-
+function generateRateLimiterService(_options: RateLimitingOptions): string {
   return renderTemplateSync('platform/rate-limiting/rate-limiter.service.ts.hbs');
 }
 

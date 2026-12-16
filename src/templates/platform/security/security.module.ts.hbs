@@ -1,69 +1,74 @@
-import { Module, Global, DynamicModule, MiddlewareConsumer, NestModule } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { DynamicModule, Global, MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
+{{#if encryption}}
 import { EncryptionService } from './encryption.service';
-import { RbacService, AbacService } from './rbac.service';
-import { RolesGuard, PermissionsGuard } from './rbac.decorator';
-import { OwaspMiddleware, CsrfMiddleware } from './owasp.middleware';
-import { SecretVaultService } from './secret-vault.service';
+{{/if}}
+{{#if rbac}}
+import { AbacService, RbacService } from './rbac.service';
+import { RbacPermissionCheckerAdapter } from './rbac-permission-checker.adapter';
+{{/if}}
+{{#if owasp}}
+import { CsrfMiddleware, OwaspMiddleware } from './owasp.middleware';
 import { InputSanitizer } from './input-sanitizer';
+{{/if}}
 import { JwtSecurityService } from './jwt.security';
 import { securityHeadersMiddleware } from './security-headers.config';
 
 export interface SecurityModuleOptions {
-  enableRbac?: boolean;
+{{#if owasp}}
   enableOwasp?: boolean;
   enableCsrf?: boolean;
+{{/if}}
   enableSecurityHeaders?: boolean;
 }
 
+const EVERY_ROUTE = { path: '{*path}', method: RequestMethod.ALL };
+
+/**
+ * Security helpers for the whole service. Authorization stays with the
+ * platform's PermissionGuard (src/platform/auth): {{#if rbac}}RbacPermissionCheckerAdapter
+ * plugs local roles into it; {{/if}}this module never adds a second gate.
+ */
 @Global()
 @Module({})
 export class SecurityModule implements NestModule {
-  static options: SecurityModuleOptions = {};
+  private static options: SecurityModuleOptions = {};
 
   static forRoot(options: SecurityModuleOptions = {}): DynamicModule {
-    this.options = options;
-
-    const providers: any[] = [
+    SecurityModule.options = options;
+    const providers = [
+{{#if encryption}}
       EncryptionService,
+{{/if}}
+{{#if rbac}}
       RbacService,
       AbacService,
-      SecretVaultService,
+      RbacPermissionCheckerAdapter,
+{{/if}}
+{{#if owasp}}
       InputSanitizer,
-      JwtSecurityService,
       CsrfMiddleware,
+{{/if}}
+      JwtSecurityService,
     ];
-
-    if (options.enableRbac !== false) {
-      providers.push(
-        { provide: APP_GUARD, useClass: RolesGuard },
-        { provide: APP_GUARD, useClass: PermissionsGuard },
-      );
-    }
 
     return {
       module: SecurityModule,
       providers,
-      exports: [
-        EncryptionService,
-        RbacService,
-        AbacService,
-        SecretVaultService,
-        InputSanitizer,
-        JwtSecurityService,
-      ],
+      exports: providers,
     };
   }
 
-  configure(consumer: MiddlewareConsumer) {
+  configure(consumer: MiddlewareConsumer): void {
+{{#if owasp}}
     if (SecurityModule.options.enableOwasp !== false) {
-      consumer.apply(OwaspMiddleware).forRoutes('*');
+      consumer.apply(OwaspMiddleware).forRoutes(EVERY_ROUTE);
     }
     if (SecurityModule.options.enableCsrf) {
-      consumer.apply(CsrfMiddleware).forRoutes('*');
+      consumer.apply(CsrfMiddleware).forRoutes(EVERY_ROUTE);
     }
+{{/if}}
     if (SecurityModule.options.enableSecurityHeaders !== false) {
-      consumer.apply(securityHeadersMiddleware()).forRoutes('*');
+      consumer.apply(securityHeadersMiddleware()).forRoutes(EVERY_ROUTE);
     }
   }
 }

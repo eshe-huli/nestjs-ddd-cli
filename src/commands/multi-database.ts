@@ -1,4 +1,3 @@
-import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { platformDir } from '../layout/layout';
@@ -7,19 +6,11 @@ import { renderTemplateSync } from '../generation/render';
 
 export interface MultiDatabaseOptions {
   path?: string;
-  databases?: string[];
-}
-
-interface DatabaseConfig {
-  name: string;
-  type: 'postgres' | 'mysql' | 'mongodb' | 'sqlite';
-  connectionName: string;
-  entities: string[];
 }
 
 export async function setupMultiDatabase(
   basePath: string,
-  options: MultiDatabaseOptions = {},
+  _options: MultiDatabaseOptions = {},
 ): Promise<void> {
   console.log(chalk.bold.blue('\n🗄️  Setting up Multi-Database Support\n'));
 

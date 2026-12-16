@@ -1,0 +1,39 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { ExecutionContext } from '@shared/application/context/execution.context';
+import type { PermissionCheckerPort, PermissionDecision } from '@shared/application/ports/permission-checker.port';
+import { RbacService } from './rbac.service';
+
+/** Where the caller's roles come from: a token claim, a role table, an owner service. */
+export const ROLE_SOURCE = Symbol('ROLE_SOURCE');
+
+export interface RoleSourcePort {
+  rolesOf(context: ExecutionContext): Promise<readonly string[]>;
+}
+
+/**
+ * Answers the platform's permission checks (INTENT) from local roles: a call is
+ * allowed when one of the caller's roles grants the permission the route names
+ * with @RequirePermission. Use it in place of the deny-all checker in
+ * src/platform/auth/auth.module.ts and bind ROLE_SOURCE to your role source.
+ */
+@Injectable()
+export class RbacPermissionCheckerAdapter implements PermissionCheckerPort {
+  constructor(
+    private readonly rbac: RbacService,
+    @Inject(ROLE_SOURCE) private readonly roles: RoleSourcePort,
+  ) {}
+
+  async check(context: ExecutionContext, permission: string): Promise<PermissionDecision> {
+    try {
+      const roles = await this.roles.rolesOf(context);
+      const granted = this.rbac.getUserPermissions([...roles]);
+      if (granted.includes(permission) || granted.includes('*')) {
+        return { allowed: true, reference: `rbac:${[...roles].sort().join(',')}` };
+      }
+      return { allowed: false };
+    } catch {
+      // Any doubt is a refusal.
+      return { allowed: false };
+    }
+  }
+}

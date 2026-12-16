@@ -1,0 +1,25 @@
+export type NotificationChannelName = 'email' | 'sms' | 'push';
+
+export interface OutgoingNotification {
+  /** Stable across retries: send it as the provider's idempotency key or message id. */
+  id: string;
+  recipient: string;
+  subject: string;
+  text: string;
+  html: string | null;
+}
+
+export interface ChannelReceipt {
+  providerMessageId?: string;
+}
+
+/** A refusal that retrying cannot fix (unknown address, unsubscribed, invalid number). */
+export class PermanentDeliveryError extends Error {}
+
+/** One way to reach people. Add an adapter per provider and list it in NotificationsModule. */
+export interface NotificationChannel {
+  readonly name: NotificationChannelName;
+  send(notification: OutgoingNotification): Promise<ChannelReceipt>;
+}
+
+export const NOTIFICATION_CHANNELS = Symbol('NOTIFICATION_CHANNELS');

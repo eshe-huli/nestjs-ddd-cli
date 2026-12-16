@@ -1,26 +1,26 @@
+import { execFile } from 'child_process';
+import * as fs from 'fs-extra';
 import * as path from 'path';
-import inquirer from 'inquirer';
+import { promisify } from 'util';
 import chalk from 'chalk';
-import {
-  createNestJSProject,
-  installDependencies,
-  checkForCliUpdate,
-  updatePackageGlobally,
-} from '../utils/dependency.utils';
-import { writeFile, generateFromTemplate, ensureDir } from '../utils/file.utils';
 import { createDefaultConfig, loadConfig } from '../utils/config.utils';
 import { toKebabCase } from '../utils/naming.utils';
+import type { PackageManager } from '../utils/dependency.utils';
 import { pathAliases } from '../layout/layout';
-import { FOUNDATION_DEPENDENCIES, generateFoundation } from '../generation/foundation';
+import { generateFoundation } from '../generation/foundation';
+import { projectSkeleton } from '../generation/project-skeleton';
 import { loadProject } from '../generation/project';
-import { renderTemplate } from '../generation/render';
+
+const execFileAsync = promisify(execFile);
 
 export interface InitProjectOptions {
   path?: string;
   skipInstall?: boolean;
+  /** Accepted for older scripts; init no longer checks for updates. */
   skipUpdate?: boolean;
   withDdd?: boolean;
-  packageManager?: 'npm' | 'bun';
+  packageManager?: PackageManager;
+  /** Accepted for older scripts; init no longer runs Nest schematics. */
   collection?: string;
 }
 
@@ -28,153 +28,67 @@ export function resolveProjectDirectory(projectName: string, parentPath = proces
   return path.resolve(parentPath, toKebabCase(projectName));
 }
 
-export async function initProject(projectName: string, options: InitProjectOptions) {
-  try {
-    if (!['npm', 'bun'].includes(options.packageManager ?? 'npm')) {
-      throw new Error('Initialization package manager must be npm or bun');
-    }
-    // First, check for CLI updates if not skipped
-    if (!options.skipUpdate) {
-      const { needsUpdate, latestVersion, currentVersion } = await checkForCliUpdate();
-      if (needsUpdate) {
-        console.log(
-          chalk.yellow(
-            `You are using nestjs-ddd-cli version ${currentVersion}, but version ${latestVersion} is available.`,
-          ),
-        );
-
-        const { shouldUpdate } = await inquirer.prompt<{ shouldUpdate: boolean }>([
-          {
-            type: 'confirm',
-            name: 'shouldUpdate',
-            message: 'Would you like to update the CLI before continuing?',
-            default: true,
-          },
-        ]);
-
-        if (shouldUpdate) {
-          await updatePackageGlobally('nestjs-ddd-cli');
-          console.log(chalk.green('CLI updated successfully! Please run your command again.'));
-          process.exit(0);
-        }
-      }
-    }
-
-    // Determine the project directory
-    const projectDir = resolveProjectDirectory(projectName, options.path);
-
-    // Create a new NestJS project
-    await createNestJSProject(projectName, {
-      directory: projectDir,
-      skipInstall: options.skipInstall,
-      packageManager: options.packageManager,
-      collection: options.collection,
-    });
-
-    // If withDdd option is enabled, install DDD-related dependencies
-    if (options.withDdd) {
-      if (!options.skipInstall) {
-        await installDependencies(
-          projectDir,
-          FOUNDATION_DEPENDENCIES,
-          false,
-          options.packageManager,
-        );
-      }
-
-      // Create DDD folder structure
-      console.log(chalk.blue('Setting up DDD folder structure...'));
-
-      // Create directories
-      await ensureDir(path.join(projectDir, 'src/modules'));
-      await ensureDir(path.join(projectDir, 'src/connectors'));
-      await ensureDir(path.join(projectDir, 'src/migrations'));
-
-      // Create .dddrc.json config file
-      console.log(chalk.cyan('  Creating configuration file...'));
-      await createDefaultConfig(projectDir);
-
-      // Create AI context files
-      console.log(chalk.cyan('  Creating AI context files...'));
-      await createAiContextFiles(projectDir, projectName);
-
-      // Create tsconfig paths for module aliases
-      await updateTsConfig(projectDir);
-
-      // Kernel, platform and a main.ts that reads validated configuration
-      console.log(chalk.cyan('  Writing the shared kernel and platform...'));
-      const project = await loadProject({ path: projectDir });
-      await generateFoundation(project);
-      await writeFile(
-        path.join(projectDir, 'src/main.ts'),
-        await renderTemplate(project, 'project/main.ts.hbs', {
-          projectName: toKebabCase(projectName),
-        }),
-      );
-
-      console.log(chalk.green('✅ DDD folder structure set up successfully!'));
-    }
-
-    console.log(chalk.green(`\n✅ Project ${projectName} initialized successfully!`));
-    console.log(chalk.blue(`\nNext steps:`));
-    console.log(chalk.blue(`  1. cd ${projectDir}`));
-    console.log(
-      chalk.blue(`  2. ${options.packageManager === 'bun' ? 'bun' : 'npm'} run start:dev`),
-    );
-
-    if (options.withDdd) {
-      console.log(chalk.blue(`\nTo generate DDD components, use:`));
-      console.log(
-        chalk.blue(`  ddd scaffold user -m users --fields "name:string email:string:unique"`),
-      );
-      console.log(chalk.blue(`  ddd generate module <module-name>`));
-      console.log(chalk.blue(`  ddd generate entity <entity-name> -m <module-name>`));
-      console.log(chalk.blue(`  ddd generate usecase <usecase-name> -m <module-name>`));
-      console.log(chalk.blue(`  ddd provider <provider> -m <module-name> --port <port>`));
-    }
-  } catch (error) {
-    console.error(chalk.red('Error:'), (error as Error).message);
-    process.exit(1);
+/**
+ * Writes a new project from the CLI's own templates: no global Nest CLI, no
+ * network until the install, and the same files on every machine.
+ */
+export async function initProject(projectName: string, options: InitProjectOptions): Promise<void> {
+  const packageManager = options.packageManager ?? 'npm';
+  if (packageManager !== 'npm' && packageManager !== 'bun') {
+    throw new Error('Initialization package manager must be npm or bun');
   }
-}
-
-async function createAiContextFiles(projectDir: string, projectName: string) {
-  const templateData = { projectName };
-
-  // Create CLAUDE.md (AI context file for Claude Code and similar tools)
-  const claudeTemplatePath = path.join(__dirname, '../templates/ai-context/CLAUDE.md.hbs');
-  const claudeOutputPath = path.join(projectDir, 'CLAUDE.md');
-  await generateFromTemplate(claudeTemplatePath, claudeOutputPath, templateData as any);
-
-  // Create conventions.md
-  const conventionsTemplatePath = path.join(
-    __dirname,
-    '../templates/ai-context/conventions.md.hbs',
-  );
-  const conventionsOutputPath = path.join(projectDir, 'docs/conventions.md');
-  await ensureDir(path.join(projectDir, 'docs'));
-  await generateFromTemplate(conventionsTemplatePath, conventionsOutputPath, templateData as any);
-}
-
-async function updateTsConfig(projectDir: string) {
-  const tsconfigPath = path.join(projectDir, 'tsconfig.json');
-
-  try {
-    const tsconfig = require(tsconfigPath);
-
-    // Add path aliases
-    tsconfig.compilerOptions = tsconfig.compilerOptions || {};
-    tsconfig.compilerOptions.paths = {
-      ...pathAliases(await loadConfig(projectDir)),
-      ...(tsconfig.compilerOptions.paths || {}),
-    };
-
-    await writeFile(tsconfigPath, JSON.stringify(tsconfig, null, 2));
-  } catch (error) {
-    // If we can't update tsconfig, that's okay - continue with the setup
+  const ddd = options.withDdd !== false;
+  const name = toKebabCase(projectName);
+  const projectDir = resolveProjectDirectory(projectName, options.path);
+  if ((await fs.pathExists(projectDir)) && (await fs.readdir(projectDir)).length > 0) {
+    throw new Error(`${projectDir} already exists and is not empty`);
+  }
+  if (options.collection) {
     console.log(
-      chalk.yellow(
-        '  Note: Could not update tsconfig.json paths. You may need to add them manually.',
+      chalk.yellow('  --collection is ignored: init writes the project from its own templates.'),
+    );
+  }
+
+  console.log(chalk.blue(`Creating ${name} in ${projectDir}...`));
+  await fs.ensureDir(projectDir);
+  if (ddd) {
+    await createDefaultConfig(projectDir);
+  }
+  const aliases = pathAliases(await loadConfig(projectDir));
+  for (const { file, content } of await projectSkeleton({ name, packageManager, ddd, aliases })) {
+    await fs.outputFile(path.join(projectDir, file), content);
+  }
+
+  if (ddd) {
+    console.log(chalk.cyan('  Writing the shared kernel and platform...'));
+    for (const folder of ['src/modules', 'src/connectors', 'src/migrations']) {
+      await fs.ensureDir(path.join(projectDir, folder));
+    }
+    await generateFoundation(await loadProject({ path: projectDir }));
+  }
+
+  if (!options.skipInstall) {
+    console.log(chalk.blue(`Installing dependencies with ${packageManager}...`));
+    await execFileAsync(packageManager, ['install'], { cwd: projectDir });
+  }
+
+  const run = packageManager === 'bun' ? 'bun run' : 'npm run';
+  console.log(chalk.green(`\n✅ ${name} is ready.`));
+  console.log(chalk.blue('\nNext steps:'));
+  console.log(chalk.blue(`  cd ${path.relative(process.cwd(), projectDir) || '.'}`));
+  if (options.skipInstall) {
+    console.log(chalk.blue(`  ${packageManager} install`));
+  }
+  if (ddd) {
+    console.log(chalk.blue('  Point DATABASE_URL in .env at your PostgreSQL database'));
+    console.log(chalk.blue(`  ${run} migration:run`));
+  }
+  console.log(chalk.blue(`  ${run} start:dev`));
+  if (ddd) {
+    console.log(chalk.blue('\nThen add a module:'));
+    console.log(
+      chalk.blue(
+        '  ddd scaffold Invoice -m billing --fields "amount:money reference:string:unique"',
       ),
     );
   }

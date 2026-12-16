@@ -363,11 +363,8 @@ async function executeStep(
 function printPlan(plan: GenerationPlan): void {
   console.log(chalk.bold('Generation Steps:\n'));
 
-  let currentModule = '';
-
   for (const step of plan.steps) {
     if (step.type === 'module') {
-      currentModule = step.name;
       console.log(chalk.cyan(`📁 Module: ${step.name}`));
     } else {
       console.log(chalk.gray(`  📄 ${step.name}`));

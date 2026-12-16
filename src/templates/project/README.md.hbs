@@ -1,0 +1,42 @@
+# {{projectName}}
+
+A NestJS service built with [nestjs-ddd-cli](https://www.npmjs.com/package/nestjs-ddd-cli).{{#if ddd}} The layout and rules are in `CLAUDE.md` and `docs/conventions.md`.{{/if}}
+
+## Run it
+
+```bash
+{{#if ddd}}
+cp .env.example .env    # then point DATABASE_URL at your PostgreSQL database
+{{/if}}
+{{install}}
+{{#if ddd}}
+{{run}} migration:run
+{{/if}}
+{{run}} start:dev
+```
+{{#if ddd}}
+
+The API description is at http://localhost:3000/docs outside production.
+
+## Add to it
+
+```bash
+ddd scaffold Invoice -m billing --fields "amount:money status:enum:open,paid reference:string:unique"
+{{run}} migration:run
+```
+
+Every route is closed until a caller is authenticated and a permission checker is bound: see `ddd recipe oidc-resource-server` and `ddd recipe platform-parc-authorization`.
+{{/if}}
+
+## Scripts
+
+| Script | What it does |
+| --- | --- |
+| `start:dev` | Runs the service and restarts it on change |
+| `typecheck` | Type-checks the whole project |
+| `test` | Runs the `*.spec.ts` files |
+| `lint` | Lints `src` |
+{{#if ddd}}
+| `migration:run` | Applies the migrations in `src/migrations` |
+| `migration:revert` | Reverts the last applied migration |
+{{/if}}

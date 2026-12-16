@@ -1,0 +1,172 @@
+import {
+  type BeforeApplicationShutdown,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+} from '@nestjs/common';
+import { DiscoveryService, MetadataScanner } from '@nestjs/core';
+import type { ChannelWrapper } from 'amqp-connection-manager';
+import type { ConsumeMessage } from 'amqplib';
+import type { Message, SubscribeOptions } from './message.types';
+import { RabbitMqConnection } from './rabbitmq.connection';
+import { SUBSCRIBE_METADATA } from './subscribe.decorator';
+
+const DEFAULT_RETRY_DELAYS_MS = [5_000, 30_000, 300_000];
+const QUEUE_NAME = /^[A-Za-z0-9._-]{1,200}$/;
+
+type Handler = (message: Message) => Promise<void>;
+
+interface Subscription {
+  options: SubscribeOptions;
+  handler: Handler;
+  name: string;
+}
+
+interface Consumer {
+  channel: ChannelWrapper;
+  /** Bumped on every reconnect: a delivery from an older channel is neither acked nor nacked. */
+  generation: number;
+}
+
+/**
+ * Runs every @Subscribe method. A failed message waits in "<queue>.retry.<n>" and comes back;
+ * after the last retry it is parked in "<queue>.dlq". It is acked only once the copy is stored,
+ * so nothing is lost when a handler, the process or the broker fails.
+ */
+@Injectable()
+export class MessageConsumerHost implements OnApplicationBootstrap, BeforeApplicationShutdown {
+  private readonly logger = new Logger(MessageConsumerHost.name);
+  private readonly consumers: Consumer[] = [];
+  private readonly inFlight = new Set<Promise<void>>();
+
+  constructor(
+    private readonly discovery: DiscoveryService,
+    private readonly scanner: MetadataScanner,
+    private readonly connection: RabbitMqConnection,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    for (const subscription of this.subscriptions()) this.start(subscription);
+  }
+
+  /** Stops taking messages, lets the ones in hand finish, then closes the channels. */
+  async beforeApplicationShutdown(): Promise<void> {
+    await Promise.allSettled(this.consumers.map(({ channel }) => channel.cancelAll()));
+    await Promise.allSettled([...this.inFlight]);
+    await Promise.allSettled(this.consumers.map(({ channel }) => channel.close()));
+  }
+
+  private subscriptions(): Subscription[] {
+    const found: Subscription[] = [];
+    const queues = new Set<string>();
+    for (const wrapper of this.discovery.getProviders()) {
+      const instance: unknown = wrapper.instance;
+      if (!instance || typeof instance !== 'object' || !wrapper.isDependencyTreeStatic()) continue;
+      const prototype = Object.getPrototypeOf(instance) as Record<string, unknown>;
+      for (const methodName of this.scanner.getAllMethodNames(prototype)) {
+        const method = prototype[methodName];
+        if (typeof method !== 'function') continue;
+        const options = Reflect.getMetadata(SUBSCRIBE_METADATA, method) as SubscribeOptions | undefined;
+        if (!options) continue;
+        const name = `${String(wrapper.name)}.${methodName}`;
+        if (!QUEUE_NAME.test(options.queue)) throw new Error(`${name}: invalid queue name "${options.queue}"`);
+        if (options.routingKeys.length === 0) throw new Error(`${name}: subscribe to at least one routing key`);
+        if (queues.has(options.queue)) throw new Error(`Queue ${options.queue} has two @Subscribe handlers`);
+        queues.add(options.queue);
+        found.push({ options, name, handler: (message) => (method as Handler).call(instance, message) });
+      }
+    }
+    return found;
+  }
+
+  private start({ options, handler, name }: Subscription): void {
+    const { queue, routingKeys } = options;
+    const delays = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+    const channel = this.connection.channel(queue, async (amqp) => {
+      await this.connection.assertExchange(amqp);
+      await amqp.assertQueue(queue, { durable: true });
+      for (const key of routingKeys) await amqp.bindQueue(queue, this.connection.exchange, key);
+      await amqp.assertQueue(`${queue}.dlq`, { durable: true });
+      for (const [index, delay] of delays.entries()) {
+        // One queue per delay, since a queue's TTL is fixed when declared; expired messages go back to the queue.
+        await amqp.assertQueue(`${queue}.retry.${index + 1}`, {
+          durable: true,
+          messageTtl: delay,
+          deadLetterExchange: '',
+          deadLetterRoutingKey: queue,
+        });
+      }
+    });
+    const consumer: Consumer = { channel, generation: 0 };
+    channel.on('connect', () => {
+      consumer.generation += 1;
+    });
+    this.consumers.push(consumer);
+    channel
+      .consume(
+        queue,
+        (raw) => {
+          const work = this.handle(consumer, consumer.generation, raw, handler, queue, delays, name);
+          this.inFlight.add(work);
+          void work.finally(() => this.inFlight.delete(work));
+        },
+        { prefetch: options.prefetch ?? 10 },
+      )
+      .then(() => this.logger.log(`${name} consumes ${queue} (${routingKeys.join(', ')})`))
+      .catch((error: unknown) => this.logger.error(`${name} could not consume ${queue}`, error instanceof Error ? error.stack : String(error)));
+  }
+
+  private async handle(
+    consumer: Consumer,
+    generation: number,
+    raw: ConsumeMessage,
+    handler: Handler,
+    queue: string,
+    delays: number[],
+    name: string,
+  ): Promise<void> {
+    let message: Message;
+    try {
+      message = JSON.parse(raw.content.toString('utf8')) as Message;
+      if (typeof message?.id !== 'string' || typeof message.type !== 'string') throw new Error('not a message envelope');
+    } catch (error) {
+      // Unreadable content will not get better with retries.
+      await this.park(consumer, generation, raw, `${queue}.dlq`, `Unreadable: ${(error as Error).message}`, 0);
+      return;
+    }
+    try {
+      await handler(message);
+      if (consumer.generation === generation) consumer.channel.ack(raw);
+    } catch (error) {
+      const failures = Number(raw.properties.headers?.['x-failures'] ?? 0) + 1;
+      const reason = error instanceof Error ? error.message : String(error);
+      const target = failures <= delays.length ? `${queue}.retry.${failures}` : `${queue}.dlq`;
+      this.logger.warn(`${name} failed message ${message.id} (failure ${failures}, next: ${target}): ${reason}`);
+      await this.park(consumer, generation, raw, target, reason, failures);
+    }
+  }
+
+  /** Stores a copy (confirmed by the broker) in the retry or dead-letter queue, then acks the original. */
+  private async park(
+    consumer: Consumer,
+    generation: number,
+    raw: ConsumeMessage,
+    target: string,
+    reason: string,
+    failures: number,
+  ): Promise<void> {
+    try {
+      await consumer.channel.sendToQueue(target, raw.content, {
+        persistent: true,
+        messageId: raw.properties.messageId,
+        contentType: raw.properties.contentType,
+        type: raw.properties.type,
+        headers: { ...raw.properties.headers, 'x-failures': failures, 'x-last-error': reason.slice(0, 500) },
+      });
+      if (consumer.generation === generation) consumer.channel.ack(raw);
+    } catch {
+      // The copy was not stored: hand the message back to the broker instead of losing it.
+      if (consumer.generation === generation) consumer.channel.nack(raw, false, true);
+    }
+  }
+}

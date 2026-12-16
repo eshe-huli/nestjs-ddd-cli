@@ -1,4 +1,4 @@
-import { DataSource, EntityTarget, Repository } from 'typeorm';
+import { DataSource, EntityTarget, ObjectLiteral, Repository } from 'typeorm';
 
 export interface SeederOptions {
   truncate?: boolean;
@@ -7,7 +7,7 @@ export interface SeederOptions {
 
 export type SeederFactory<T> = () => T | T[] | Promise<T | T[]>;
 
-export interface SeederDefinition<T = any> {
+export interface SeederDefinition<T extends ObjectLiteral = ObjectLiteral> {
   entity: EntityTarget<T>;
   factory: SeederFactory<T>;
   count?: number;
@@ -26,7 +26,7 @@ export class DatabaseSeeder {
   /**
    * Register a seeder
    */
-  register<T>(definition: SeederDefinition<T>): this {
+  register<T extends ObjectLiteral>(definition: SeederDefinition<T>): this {
     this.seeders.set(definition.entity, definition);
     return this;
   }
@@ -52,7 +52,7 @@ export class DatabaseSeeder {
   /**
    * Run a single seeder
    */
-  private async runSeeder<T>(definition: SeederDefinition<T>): Promise<void> {
+  private async runSeeder<T extends ObjectLiteral>(definition: SeederDefinition<T>): Promise<void> {
     const repository = this.dataSource.getRepository(definition.entity);
     const count = definition.count || 1;
     const data: T[] = [];
@@ -194,7 +194,7 @@ export class TestDatabase {
     return this.dataSource;
   }
 
-  getRepository<T>(entity: EntityTarget<T>): Repository<T> {
+  getRepository<T extends ObjectLiteral>(entity: EntityTarget<T>): Repository<T> {
     return this.getDataSource().getRepository(entity);
   }
 }

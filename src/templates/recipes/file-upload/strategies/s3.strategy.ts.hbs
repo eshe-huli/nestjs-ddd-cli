@@ -1,70 +1,66 @@
-import { Injectable } from "@nestjs/common";
-import { StorageProvider, UploadResult } from "../storage.interface";
-import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { v4 as uuid } from "uuid";
-import * as path from "path";
+import { randomUUID } from 'node:crypto';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { type IncomingFile, type StorageProvider, type UploadResult, objectKey } from '../storage.interface';
 
-@Injectable()
+export interface S3StorageOptions {
+  bucket: string;
+  region: string;
+  /** S3-compatible endpoint (MinIO, Garage, R2). Unset means AWS. */
+  endpoint?: string;
+  /** Static keys. Unset means the SDK's default chain: IAM role, web identity, profile. */
+  accessKeyId?: string;
+  secretAccessKey?: string;
+}
+
 export class S3StorageStrategy implements StorageProvider {
-  private readonly s3Client: S3Client;
-  private readonly bucket: string;
-  private readonly region: string;
+  private readonly client: S3Client;
 
-  constructor() {
-    this.region = process.env.AWS_REGION || "us-east-1";
-    this.bucket = process.env.AWS_S3_BUCKET || "uploads";
-
-    this.s3Client = new S3Client({
-      region: this.region,
-      credentials: {
-        accessKeyId: process.env.AWS_ACCESS_KEY_ID || "",
-        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || "",
-      },
+  constructor(private readonly options: S3StorageOptions) {
+    const { accessKeyId, secretAccessKey, endpoint, region } = options;
+    this.client = new S3Client({
+      region,
+      ...(endpoint ? { endpoint, forcePathStyle: true } : {}),
+      ...(accessKeyId && secretAccessKey ? { credentials: { accessKeyId, secretAccessKey } } : {}),
     });
   }
 
-  async upload(file: Express.Multer.File, filePath?: string): Promise<UploadResult> {
-    const ext = path.extname(file.originalname);
-    const fileName = `${uuid()}${ext}`;
-    const key = filePath ? `${filePath}/${fileName}` : fileName;
-
-    await this.s3Client.send(
+  async upload(file: IncomingFile, folder?: string): Promise<UploadResult> {
+    const key = objectKey(folder, file.originalname, randomUUID());
+    await this.client.send(
       new PutObjectCommand({
-        Bucket: this.bucket,
+        Bucket: this.options.bucket,
         Key: key,
         Body: file.buffer,
         ContentType: file.mimetype,
-        Metadata: {
-          originalName: file.originalname,
-        },
-      })
+        ContentLength: file.size,
+        // S3 metadata must be ASCII; names like "reçu.pdf" are stored percent-encoded.
+        Metadata: { 'original-name': encodeURIComponent(file.originalname) },
+      }),
     );
-
     return {
       key,
-      url: `https://${this.bucket}.s3.${this.region}.amazonaws.com/${key}`,
+      url: this.objectUrl(key),
       size: file.size,
       mimeType: file.mimetype,
       originalName: file.originalname,
     };
   }
 
-  async delete(fileKey: string): Promise<void> {
-    await this.s3Client.send(
-      new DeleteObjectCommand({
-        Bucket: this.bucket,
-        Key: fileKey,
-      })
-    );
+  async delete(key: string): Promise<void> {
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.options.bucket, Key: key }));
   }
 
-  async getSignedUrl(fileKey: string, expiresIn: number = 3600): Promise<string> {
-    const command = new GetObjectCommand({
-      Bucket: this.bucket,
-      Key: fileKey,
+  async getSignedUrl(key: string, expiresInSeconds = 3600): Promise<string> {
+    return getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.options.bucket, Key: key }), {
+      expiresIn: expiresInSeconds,
     });
+  }
 
-    return getSignedUrl(this.s3Client, command, { expiresIn });
+  private objectUrl(key: string): string {
+    const { bucket, endpoint, region } = this.options;
+    return endpoint
+      ? `${endpoint.replace(/\/+$/, '')}/${bucket}/${key}`
+      : `https://${bucket}.s3.${region}.amazonaws.com/${key}`;
   }
 }

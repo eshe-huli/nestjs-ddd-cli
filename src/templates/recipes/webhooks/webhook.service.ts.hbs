@@ -1,178 +1,180 @@
-import { Injectable, Logger } from "@nestjs/common";
-import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
-import { WebhookEntity, WebhookEvent } from "./webhook.entity";
-import { WebhookDeliveryEntity } from "./webhook-delivery.entity";
-import axios from "axios";
-import * as crypto from "crypto";
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { CLOCK, type ClockPort } from '@shared/application/ports/clock.port';
+import { ID_GENERATOR, type IdGeneratorPort } from '@shared/application/ports/id-generator.port';
+import { TypeOrmTransactionContext } from '@platform/database/typeorm-transaction.context';
+import { WebhookDeliveryOrmEntity } from './webhook-delivery.orm-entity';
+import { WebhookDeliveryWorker } from './webhook-delivery.worker';
+import { WebhookEndpointOrmEntity } from './webhook-endpoint.orm-entity';
+import { newSigningSecret } from './webhook-signature';
+import { assertDeliverableUrl } from './webhook-url.policy';
+import { WEBHOOK_SETTINGS, type WebhookSettings } from './webhook.settings';
 
+export interface RegisterWebhookEndpoint {
+  name: string;
+  url: string;
+  /** Event types, e.g. "invoice.paid"; "*" for every type. */
+  events: string[];
+}
+
+export interface WebhookEndpointView {
+  id: string;
+  name: string;
+  url: string;
+  events: string[];
+  active: boolean;
+  disabledReason: string | null;
+}
+
+const EVENT_TYPE = /^(\*|[a-z0-9_-]+(\.[a-z0-9_-]+)*)$/;
+
+/** Endpoints and the outbox: register receivers, and enqueue events in the caller's transaction. */
 @Injectable()
 export class WebhookService {
-  private readonly logger = new Logger(WebhookService.name);
-  private readonly maxRetries = 3;
-  private readonly retryDelays = [60, 300, 900]; // seconds
-
   constructor(
-    @InjectRepository(WebhookEntity)
-    private readonly webhookRepo: Repository<WebhookEntity>,
-    @InjectRepository(WebhookDeliveryEntity)
-    private readonly deliveryRepo: Repository<WebhookDeliveryEntity>
+    private readonly transaction: TypeOrmTransactionContext,
+    private readonly worker: WebhookDeliveryWorker,
+    @Inject(CLOCK) private readonly clock: ClockPort,
+    @Inject(ID_GENERATOR) private readonly ids: IdGeneratorPort,
+    @Inject(WEBHOOK_SETTINGS) private readonly settings: WebhookSettings,
   ) {}
 
-  async registerWebhook(
-    name: string,
-    url: string,
-    events: WebhookEvent[],
-    secret?: string
-  ): Promise<WebhookEntity> {
-    const webhook = this.webhookRepo.create({
+  /** Returns the signing secret once; only its sealed form is stored. */
+  async registerEndpoint(input: RegisterWebhookEndpoint): Promise<{ endpoint: WebhookEndpointView; signingSecret: string }> {
+    const url = this.checkedUrl(input.url);
+    const events = this.checkedEvents(input.events);
+    const name = input.name.trim();
+    if (name === '' || name.length > 200) throw new BadRequestException('Endpoint name must be 1 to 200 characters');
+    const signingSecret = newSigningSecret();
+    const now = this.clock.now();
+    const row: WebhookEndpointOrmEntity = {
+      id: this.ids.newAggregateId(),
       name,
-      url,
+      url: url.toString(),
       events,
-      secret: secret || this.generateSecret(),
-    });
-    return this.webhookRepo.save(webhook);
+      signingSecret: this.settings.secrets.seal(signingSecret),
+      active: true,
+      consecutiveFailures: 0,
+      disabledReason: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.transaction.manager().insert(WebhookEndpointOrmEntity, row);
+    return { endpoint: this.view(row), signingSecret };
   }
 
-  async trigger(event: WebhookEvent, payload: Record<string, any>): Promise<void> {
-    const webhooks = await this.webhookRepo.find({
-      where: { isActive: true },
-    });
-
-    const relevantWebhooks = webhooks.filter((w) => w.events.includes(event));
-
-    for (const webhook of relevantWebhooks) {
-      await this.deliver(webhook, event, payload);
-    }
+  /** Replaces the signing secret; the next send is signed with the new one. */
+  async rotateSecret(endpointId: string): Promise<string> {
+    await this.endpoint(endpointId);
+    const signingSecret = newSigningSecret();
+    await this.transaction
+      .manager()
+      .update(WebhookEndpointOrmEntity, { id: endpointId }, { signingSecret: this.settings.secrets.seal(signingSecret), updatedAt: this.clock.now() });
+    return signingSecret;
   }
 
-  private async deliver(
-    webhook: WebhookEntity,
-    event: string,
-    payload: Record<string, any>
-  ): Promise<void> {
-    const delivery = this.deliveryRepo.create({
-      webhookId: webhook.id,
-      event,
-      payload,
-      status: "pending",
-    });
-    await this.deliveryRepo.save(delivery);
-
-    await this.attemptDelivery(webhook, delivery);
-  }
-
-  private async attemptDelivery(
-    webhook: WebhookEntity,
-    delivery: WebhookDeliveryEntity
-  ): Promise<void> {
-    try {
-      const signature = this.generateSignature(delivery.payload, webhook.secret);
-
-      const response = await axios.post(webhook.url, delivery.payload, {
-        headers: {
-          "Content-Type": "application/json",
-          "X-Webhook-Signature": signature,
-          "X-Webhook-Event": delivery.event,
-          "X-Webhook-Delivery": delivery.id,
-        },
-        timeout: 30000,
-      });
-
-      delivery.status = "success";
-      delivery.responseStatus = response.status;
-      delivery.responseBody = JSON.stringify(response.data).slice(0, 1000);
-      delivery.attempts += 1;
-
-      webhook.lastTriggeredAt = new Date();
-      webhook.failureCount = 0;
-
-      await Promise.all([
-        this.deliveryRepo.save(delivery),
-        this.webhookRepo.save(webhook),
-      ]);
-
-      this.logger.log(`Webhook delivered successfully: ${delivery.id}`);
-    } catch (error: any) {
-      delivery.attempts += 1;
-      delivery.responseStatus = error.response?.status;
-      delivery.responseBody = error.message;
-
-      if (delivery.attempts < this.maxRetries) {
-        delivery.status = "retrying";
-        delivery.nextRetryAt = new Date(
-          Date.now() + this.retryDelays[delivery.attempts - 1] * 1000
-        );
-      } else {
-        delivery.status = "failed";
-        webhook.failureCount += 1;
-
-        if (webhook.failureCount >= 10) {
-          webhook.isActive = false;
-          this.logger.warn(`Webhook disabled due to failures: ${webhook.id}`);
-        }
-      }
-
-      await Promise.all([
-        this.deliveryRepo.save(delivery),
-        this.webhookRepo.save(webhook),
-      ]);
-
-      this.logger.error(`Webhook delivery failed: ${delivery.id}`, error.message);
-    }
-  }
-
-  private generateSignature(payload: Record<string, any>, secret?: string): string {
-    if (!secret) return "";
-    const hmac = crypto.createHmac("sha256", secret);
-    hmac.update(JSON.stringify(payload));
-    return `sha256=${hmac.digest("hex")}`;
-  }
-
-  private generateSecret(): string {
-    return crypto.randomBytes(32).toString("hex");
-  }
-
-  verifySignature(
-    payload: string,
-    signature: string,
-    secret: string
-  ): boolean {
-    const expected = this.generateSignature(JSON.parse(payload), secret);
-    return crypto.timingSafeEqual(
-      Buffer.from(signature),
-      Buffer.from(expected)
+  async setActive(endpointId: string, active: boolean): Promise<void> {
+    await this.endpoint(endpointId);
+    await this.transaction.manager().update(
+      WebhookEndpointOrmEntity,
+      { id: endpointId },
+      active
+        ? { active: true, consecutiveFailures: 0, disabledReason: null, updatedAt: this.clock.now() }
+        : { active: false, disabledReason: 'Turned off by an operator', updatedAt: this.clock.now() },
     );
   }
 
-  async getDeliveries(webhookId: string): Promise<WebhookDeliveryEntity[]> {
-    return this.deliveryRepo.find({
-      where: { webhookId },
-      order: { createdAt: "DESC" },
-      take: 100,
+  async listEndpoints(): Promise<WebhookEndpointView[]> {
+    const rows = await this.transaction.manager().find(WebhookEndpointOrmEntity, { order: { createdAt: 'ASC' } });
+    return rows.map((row) => this.view(row));
+  }
+
+  async listDeliveries(endpointId: string, limit = 100): Promise<WebhookDeliveryOrmEntity[]> {
+    return this.transaction.manager().find(WebhookDeliveryOrmEntity, {
+      where: { endpointId },
+      order: { createdAt: 'DESC' },
+      take: Math.min(Math.max(limit, 1), 500),
     });
   }
 
-  async retryDelivery(deliveryId: string): Promise<void> {
-    const delivery = await this.deliveryRepo.findOne({
-      where: { id: deliveryId },
-      relations: ["webhook"],
-    });
+  /**
+   * Records one delivery per endpoint that wants this event type, in the caller's transaction:
+   * the event goes out only if the business change commits (EFFECT). The operation key names the
+   * business operation; enqueueing it again adds nothing. Returns how many deliveries were added.
+   */
+  async enqueue(eventType: string, data: unknown, operationKey: string): Promise<number> {
+    if (!EVENT_TYPE.test(eventType) || eventType === '*') throw new Error(`Invalid webhook event type: ${eventType}`);
+    if (operationKey === '' || operationKey.length > 200) throw new Error('Webhook operation key must be 1 to 200 characters');
+    const manager = this.transaction.manager();
+    const endpoints = await manager
+      .createQueryBuilder(WebhookEndpointOrmEntity, 'endpoint')
+      .where('endpoint.active = true')
+      .andWhere(`(:eventType = ANY(endpoint.events) OR '*' = ANY(endpoint.events))`, { eventType })
+      .getMany();
+    if (endpoints.length === 0) return 0;
+    const now = this.clock.now();
+    const body = JSON.stringify({ type: eventType, timestamp: now.toISOString(), data });
+    const result = await manager
+      .createQueryBuilder()
+      .insert()
+      .into(WebhookDeliveryOrmEntity)
+      .values(
+        endpoints.map((endpoint) => ({
+          id: this.ids.newOutboxId(),
+          endpointId: endpoint.id,
+          eventType,
+          operationKey,
+          body,
+          status: 'pending' as const,
+          attempts: 0,
+          nextAttemptAt: now,
+          lastResponseStatus: null,
+          lastError: null,
+          deliveredAt: null,
+          createdAt: now,
+        })),
+      )
+      .orIgnore()
+      .returning(['id'])
+      .execute();
+    const added = Array.isArray(result.raw) ? result.raw.length : 0;
+    if (added > 0) await this.transaction.afterCommit(async () => this.worker.wake());
+    return added;
+  }
 
-    if (!delivery) {
-      throw new Error("Delivery not found");
+  /** Sends a delivery again now, e.g. after the receiver fixed a bug; keeps its webhook-id. */
+  async redeliver(deliveryId: string): Promise<void> {
+    const updated = await this.transaction.manager().update(
+      WebhookDeliveryOrmEntity,
+      { id: deliveryId },
+      { status: 'pending', nextAttemptAt: this.clock.now(), attempts: 0 },
+    );
+    if (!updated.affected) throw new NotFoundException('Webhook delivery not found');
+    await this.transaction.afterCommit(async () => this.worker.wake());
+  }
+
+  private async endpoint(id: string): Promise<WebhookEndpointOrmEntity> {
+    const row = await this.transaction.manager().findOneBy(WebhookEndpointOrmEntity, { id });
+    if (!row) throw new NotFoundException('Webhook endpoint not found');
+    return row;
+  }
+
+  private checkedUrl(raw: string): URL {
+    try {
+      return assertDeliverableUrl(raw, this.settings.allowPrivateUrls);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : 'Invalid webhook URL');
     }
+  }
 
-    delivery.status = "pending";
-    delivery.attempts = 0;
-    await this.deliveryRepo.save(delivery);
-
-    const webhook = await this.webhookRepo.findOne({
-      where: { id: delivery.webhookId },
-    });
-
-    if (webhook) {
-      await this.attemptDelivery(webhook, delivery);
+  private checkedEvents(events: string[]): string[] {
+    const unique = [...new Set(events.map((event) => event.trim()))];
+    if (unique.length === 0 || unique.length > 100 || !unique.every((event) => EVENT_TYPE.test(event) && event.length <= 200)) {
+      throw new BadRequestException('Events must be 1 to 100 event types such as "invoice.paid", or "*"');
     }
+    return unique;
+  }
+
+  private view(row: WebhookEndpointOrmEntity): WebhookEndpointView {
+    return { id: row.id, name: row.name, url: row.url, events: row.events, active: row.active, disabledReason: row.disabledReason };
   }
 }

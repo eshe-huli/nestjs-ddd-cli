@@ -32,7 +32,10 @@ interface PerfReport {
   recommendations: string[];
 }
 
-export async function analyzePerformance(basePath: string, options: PerfAnalyzerOptions = {}): Promise<void> {
+export async function analyzePerformance(
+  basePath: string,
+  options: PerfAnalyzerOptions = {},
+): Promise<void> {
   console.log(chalk.bold.blue('\n⚡ Performance Analysis\n'));
 
   const report: PerfReport = {
@@ -75,10 +78,7 @@ export async function analyzePerformance(basePath: string, options: PerfAnalyzer
   if (options.output) {
     const outputDir = path.join(basePath, path.dirname(options.output));
     await ensureDir(outputDir);
-    await writeFile(
-      path.join(basePath, options.output),
-      JSON.stringify(report, null, 2)
-    );
+    await writeFile(path.join(basePath, options.output), JSON.stringify(report, null, 2));
     console.log(chalk.green(`\nReport saved to ${options.output}`));
   }
 }
@@ -92,7 +92,8 @@ async function checkN1Queries(modulesPath: string, report: PerfReport): Promise<
     const relativePath = path.relative(process.cwd(), file);
 
     // Pattern 1: Loop with await inside
-    const loopAwaitPattern = /for\s*\([^)]+\)\s*\{[\s\S]*?await\s+(?:this\.)?(?:\w+\.)?(?:find|query|get|fetch)/g;
+    const loopAwaitPattern =
+      /for\s*\([^)]+\)\s*\{[\s\S]*?await\s+(?:this\.)?(?:\w+\.)?(?:find|query|get|fetch)/g;
     let match;
 
     while ((match = loopAwaitPattern.exec(content)) !== null) {
@@ -146,8 +147,12 @@ async function checkMemoryLeaks(modulesPath: string, report: PerfReport): Promis
 
     // Pattern 1: Event listeners without cleanup
     if (content.includes('.on(') || content.includes('.addEventListener(')) {
-      if (!content.includes('.off(') && !content.includes('.removeEventListener(') &&
-          !content.includes('OnModuleDestroy') && !content.includes('onModuleDestroy')) {
+      if (
+        !content.includes('.off(') &&
+        !content.includes('.removeEventListener(') &&
+        !content.includes('OnModuleDestroy') &&
+        !content.includes('onModuleDestroy')
+      ) {
         report.issues.push({
           type: 'memory-leak',
           severity: 'warning',
@@ -187,8 +192,12 @@ async function checkMemoryLeaks(modulesPath: string, report: PerfReport): Promis
     // Pattern 4: Large arrays growing unbounded
     const unboundedArrayPattern = /private\s+\w+:\s*\w+\[\]\s*=\s*\[\][\s\S]*?\.push\(/;
     if (unboundedArrayPattern.test(content)) {
-      if (!content.includes('.splice(') && !content.includes('.shift(') &&
-          !content.includes('= []') && !content.includes('.length = ')) {
+      if (
+        !content.includes('.splice(') &&
+        !content.includes('.shift(') &&
+        !content.includes('= []') &&
+        !content.includes('.length = ')
+      ) {
         report.issues.push({
           type: 'memory-leak',
           severity: 'info',
@@ -222,8 +231,12 @@ async function checkSlowPatterns(modulesPath: string, report: PerfReport): Promi
     }
 
     // Pattern 2: Missing pagination
-    if (content.includes('.find(') && !content.includes('take:') &&
-        !content.includes('limit:') && !content.includes('skip:')) {
+    if (
+      content.includes('.find(') &&
+      !content.includes('take:') &&
+      !content.includes('limit:') &&
+      !content.includes('skip:')
+    ) {
       if (content.includes('Repository') || content.includes('.repository')) {
         report.issues.push({
           type: 'slow-query',
@@ -268,7 +281,7 @@ async function checkSlowPatterns(modulesPath: string, report: PerfReport): Promi
 }
 
 async function checkMissingIndexes(modulesPath: string, report: PerfReport): Promise<void> {
-  const files = getAllTypeScriptFiles(modulesPath).filter(f => f.includes('.entity.ts'));
+  const files = getAllTypeScriptFiles(modulesPath).filter((f) => f.includes('.entity.ts'));
 
   for (const file of files) {
     const content = fs.readFileSync(file, 'utf-8');
@@ -298,7 +311,7 @@ async function checkMissingIndexes(modulesPath: string, report: PerfReport): Pro
       let match;
 
       while ((match = fkPattern.exec(content)) !== null) {
-        if (!content.includes(`@Index`) || !content.includes(match[1])) {
+        if (!content.includes(`@Index`) || !content.includes(match[1] ?? '')) {
           report.issues.push({
             type: 'missing-index',
             severity: 'warning',
@@ -313,8 +326,8 @@ async function checkMissingIndexes(modulesPath: string, report: PerfReport): Pro
 }
 
 async function checkLargePayloads(modulesPath: string, report: PerfReport): Promise<void> {
-  const files = getAllTypeScriptFiles(modulesPath).filter(f =>
-    f.includes('.controller.ts') || f.includes('.resolver.ts')
+  const files = getAllTypeScriptFiles(modulesPath).filter(
+    (f) => f.includes('.controller.ts') || f.includes('.resolver.ts'),
   );
 
   for (const file of files) {
@@ -323,8 +336,7 @@ async function checkLargePayloads(modulesPath: string, report: PerfReport): Prom
 
     // Check for endpoints returning arrays without limits
     if (content.includes('findAll') || content.includes('getAll') || content.includes('list')) {
-      if (!content.includes('pagination') && !content.includes('PaginatedResponse') &&
-          !content.includes('limit') && !content.includes('take')) {
+      if (!/pagination|PaginatedResponse|PageQuery|pageSize|limit|take/i.test(content)) {
         report.issues.push({
           type: 'large-payload',
           severity: 'warning',
@@ -356,7 +368,10 @@ async function checkSyncOperations(modulesPath: string, report: PerfReport): Pro
     const relativePath = path.relative(process.cwd(), file);
 
     // Check for blocking crypto operations
-    if (content.includes('crypto.') && (content.includes('Sync') || content.includes('pbkdf2Sync'))) {
+    if (
+      content.includes('crypto.') &&
+      (content.includes('Sync') || content.includes('pbkdf2Sync'))
+    ) {
       report.issues.push({
         type: 'sync-operation',
         severity: 'critical',
@@ -384,13 +399,13 @@ async function checkSyncOperations(modulesPath: string, report: PerfReport): Pro
 }
 
 function generateRecommendations(report: PerfReport): void {
-  const issueTypes = new Set(report.issues.map(i => i.type));
+  const issueTypes = new Set(report.issues.map((i) => i.type));
 
   if (issueTypes.has('n+1')) {
     report.recommendations.push(
       'Install DataLoader for batching database queries',
       'Use eager loading sparingly and prefer explicit joins',
-      'Consider implementing query result caching'
+      'Consider implementing query result caching',
     );
   }
 
@@ -398,7 +413,7 @@ function generateRecommendations(report: PerfReport): void {
     report.recommendations.push(
       'Implement OnModuleDestroy interface for cleanup',
       'Use WeakMap/WeakSet for caches when appropriate',
-      'Consider using memory profiling tools in development'
+      'Consider using memory profiling tools in development',
     );
   }
 
@@ -406,7 +421,7 @@ function generateRecommendations(report: PerfReport): void {
     report.recommendations.push(
       'Review query execution plans with EXPLAIN ANALYZE',
       'Add indexes to frequently queried columns',
-      'Consider composite indexes for multi-column queries'
+      'Consider composite indexes for multi-column queries',
     );
   }
 
@@ -414,7 +429,7 @@ function generateRecommendations(report: PerfReport): void {
     report.recommendations.push(
       'Implement cursor-based pagination for large datasets',
       'Use DTOs to control response shape and size',
-      'Consider GraphQL for clients to request only needed fields'
+      'Consider GraphQL for clients to request only needed fields',
     );
   }
 }
@@ -443,8 +458,12 @@ function printReport(report: PerfReport): void {
       console.log(chalk.cyan(`${typeLabel} (${issues.length})`));
 
       for (const issue of issues.slice(0, 5)) {
-        const color = issue.severity === 'critical' ? chalk.red :
-                      issue.severity === 'warning' ? chalk.yellow : chalk.gray;
+        const color =
+          issue.severity === 'critical'
+            ? chalk.red
+            : issue.severity === 'warning'
+              ? chalk.yellow
+              : chalk.gray;
         console.log(color(`  • ${issue.file}${issue.line ? `:${issue.line}` : ''}`));
         console.log(chalk.gray(`    ${issue.message}`));
         console.log(chalk.cyan(`    💡 ${issue.suggestion}`));

@@ -28,7 +28,7 @@ interface EnvSchema {
 
 export async function initEnvManager(
   basePath: string,
-  options: EnvManagerOptions = {},
+  _options: EnvManagerOptions = {},
 ): Promise<void> {
   console.log(chalk.bold.blue('\n🔐 Initializing Environment Management\n'));
 

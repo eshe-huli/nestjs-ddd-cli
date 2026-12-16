@@ -36,11 +36,14 @@ declare module "typeorm" {
   }
   export interface EntityManager {
     getRepository<T>(target: new () => T): Repository<T>;
+    query<T = any>(sql: string, parameters?: unknown[]): Promise<T>;
+    findOneByOrFail<T>(target: new () => T, where: Partial<T>): Promise<T>;
   }
   export class DataSource {
     constructor(options: { type: "postgres"; url: string; entities: string[]; migrations: string[] });
     readonly manager: EntityManager;
     transaction<T>(run: (manager: EntityManager) => Promise<T>): Promise<T>;
+    query<T = any>(sql: string, parameters?: unknown[]): Promise<T>;
   }
   export interface QueryRunner {
     query(sql: string, parameters?: unknown[]): Promise<unknown>;
@@ -53,6 +56,8 @@ declare module "typeorm" {
   export function Entity(nameOrOptions?: string | { name: string }): ClassDecorator;
   export function Column(options?: Record<string, unknown>): PropertyDecorator;
   export function PrimaryColumn(options?: Record<string, unknown>): PropertyDecorator;
+  export function Index(name: string, columns: string[], options?: { unique?: boolean; where?: string }): ClassDecorator;
+  export function Check(name: string, expression: string): ClassDecorator;
 }
 declare module "@nestjs/typeorm" {
   import type { DynamicModule } from "@nestjs/common";
@@ -77,24 +82,39 @@ declare module "class-validator" {
 }
 declare module "class-transformer" {
   export function Type(type: () => unknown): PropertyDecorator;
+  export function Transform(transform: (params: { value: unknown }) => unknown): PropertyDecorator;
   export function plainToInstance<T>(cls: new () => T, plain: unknown, options?: Record<string, unknown>): T;
 }
 declare module "@nestjs/swagger" {
   type Doc = (options?: Record<string, unknown>) => MethodDecorator & ClassDecorator & PropertyDecorator;
   export const ApiProperty: Doc, ApiPropertyOptional: Doc, ApiOkResponse: Doc,
-    ApiCreatedResponse: Doc, ApiNoContentResponse: Doc;
+    ApiCreatedResponse: Doc, ApiNoContentResponse: Doc, ApiHeader: Doc, ApiUnprocessableEntityResponse: Doc;
   export function ApiTags(...tags: string[]): ClassDecorator & MethodDecorator;
+  export function ApiExcludeController(): ClassDecorator;
+  export interface OpenAPIObject { openapi: string; paths: Record<string, unknown> }
+  export class DocumentBuilder {
+    setTitle(title: string): this;
+    setVersion(version: string): this;
+    build(): Omit<OpenAPIObject, "paths">;
+  }
+  export class SwaggerModule {
+    static createDocument(app: unknown, config: Omit<OpenAPIObject, "paths">): OpenAPIObject;
+    static setup(path: string, app: unknown, document: OpenAPIObject): void;
+  }
 }
 declare module "express" {
   export interface Request {
     readonly method: string;
     readonly path: string;
+    readonly originalUrl: string;
+    readonly body: unknown;
     readonly headers: Record<string, string | string[] | undefined>;
     header(name: string): string | undefined;
   }
   export interface Response {
     statusCode: number;
     setHeader(name: string, value: string): void;
+    once(event: "finish", listener: () => void): Response;
     status(code: number): Response;
     json(body: unknown): void;
   }

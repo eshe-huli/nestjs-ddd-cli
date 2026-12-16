@@ -1,63 +1,29 @@
-export interface Message<T = any> {
+/** What travels on the wire. The id is the same on every redelivery: handlers dedupe on it (EFFECT). */
+export interface Message<T = unknown> {
   id: string;
   type: string;
   payload: T;
-  metadata: MessageMetadata;
-  timestamp: Date;
-}
-
-export interface MessageMetadata {
+  occurredAt: string;
   correlationId?: string;
-  causationId?: string;
-  userId?: string;
   tenantId?: string;
-  retryCount?: number;
-  maxRetries?: number;
-  priority?: number;
-  headers?: Record<string, string>;
-}
-
-export interface MessageHandler<T = any> {
-  handle(message: Message<T>): Promise<void>;
 }
 
 export interface PublishOptions {
-  exchange?: string;
+  /** Defaults to the message type, e.g. "invoice.paid". */
   routingKey?: string;
-  persistent?: boolean;
-  priority?: number;
-  expiration?: number;
-  headers?: Record<string, any>;
-  delay?: number;
+  /** Pass the business operation's key so a re-sent message keeps its id. */
+  messageId?: string;
+  correlationId?: string;
+  tenantId?: string;
 }
 
-export interface ConsumeOptions {
+export interface SubscribeOptions {
+  /** A durable queue owned by this service, e.g. "billing.invoice-paid". */
   queue: string;
+  /** Topic patterns bound to the events exchange, e.g. ["invoice.paid"] or ["invoice.*"]. */
+  routingKeys: string[];
+  /** Messages handled at once by this consumer. */
   prefetch?: number;
-  noAck?: boolean;
-  exclusive?: boolean;
-  deadLetterExchange?: string;
-  deadLetterRoutingKey?: string;
-  retryDelay?: number;
-  maxRetries?: number;
-}
-
-export type ExchangeType = "direct" | "topic" | "fanout" | "headers";
-
-export interface ExchangeConfig {
-  name: string;
-  type: ExchangeType;
-  durable?: boolean;
-  autoDelete?: boolean;
-}
-
-export interface QueueConfig {
-  name: string;
-  durable?: boolean;
-  exclusive?: boolean;
-  autoDelete?: boolean;
-  deadLetterExchange?: string;
-  deadLetterRoutingKey?: string;
-  messageTtl?: number;
-  maxLength?: number;
+  /** Wait before each retry; after the last one the message goes to "<queue>.dlq". */
+  retryDelaysMs?: number[];
 }

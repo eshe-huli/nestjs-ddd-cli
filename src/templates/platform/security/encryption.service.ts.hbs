@@ -23,12 +23,12 @@ export class EncryptionService {
   private readonly logger = new Logger(EncryptionService.name);
   private readonly algorithm = 'aes-256-gcm';
   private readonly keyLength = 32;
-  private readonly ivLength = 16;
-  private readonly tagLength = 16;
+  private readonly ivLength = 12;
   private readonly saltLength = 32;
 
-  // PBKDF2 iterations - OWASP recommends at least 600,000 for SHA-256
-  private readonly pbkdf2Iterations = 600000;
+  // v1 ciphertexts derived their key with PBKDF2 (600,000 rounds, ~50 ms of blocked event loop per call).
+  // v2 derives it with HKDF: the key is a random application secret, not a password, so stretching adds nothing.
+  private readonly legacyPbkdf2Iterations = 600000;
   private readonly passwordHashIterations = 310000;
 
   /**
@@ -59,7 +59,7 @@ export class EncryptionService {
 
     // Format: version:salt:iv:tag:encrypted (version for future algorithm changes)
     return [
-      'v1',
+      'v2',
       salt.toString('hex'),
       iv.toString('hex'),
       tag.toString('hex'),
@@ -81,14 +81,14 @@ export class EncryptionService {
 
     const parts = ciphertext.split(':');
 
-    // Support versioned format
-    let saltHex: string, ivHex: string, tagHex: string, encrypted: string;
+    // v2 (HKDF), v1 (PBKDF2) and the unversioned format before v1 (PBKDF2)
+    let version: 'v1' | 'v2', saltHex: string, ivHex: string, tagHex: string, encrypted: string;
+    const [first = '', second = '', third = '', fourth = '', fifth = ''] = parts;
 
-    if (parts[0] === 'v1' && parts.length === 5) {
-      [, saltHex, ivHex, tagHex, encrypted] = parts;
+    if ((first === 'v1' || first === 'v2') && parts.length === 5) {
+      [version, saltHex, ivHex, tagHex, encrypted] = [first, second, third, fourth, fifth];
     } else if (parts.length === 4) {
-      // Legacy format without version
-      [saltHex, ivHex, tagHex, encrypted] = parts;
+      [version, saltHex, ivHex, tagHex, encrypted] = ['v1', first, second, third, fourth];
     } else {
       throw new Error('Invalid ciphertext format');
     }
@@ -97,7 +97,7 @@ export class EncryptionService {
       const salt = Buffer.from(saltHex, 'hex');
       const iv = Buffer.from(ivHex, 'hex');
       const tag = Buffer.from(tagHex, 'hex');
-      const derivedKey = this.deriveKey(key, salt);
+      const derivedKey = version === 'v2' ? this.deriveKey(key, salt) : this.deriveLegacyKey(key, salt);
 
       const decipher = crypto.createDecipheriv(this.algorithm, derivedKey, iv);
       decipher.setAuthTag(tag);
@@ -130,7 +130,10 @@ export class EncryptionService {
 
     return new Promise((resolve, reject) => {
       crypto.pbkdf2(password, salt, iterations, 64, 'sha512', (err, key) => {
-        if (err) reject(err);
+        if (err) {
+          reject(err);
+          return;
+        }
         // Include algorithm info for future migration
         resolve(`pbkdf2:sha512:${iterations}:${salt.toString('hex')}:${key.toString('hex')}`);
       });
@@ -147,23 +150,29 @@ export class EncryptionService {
 
     try {
       const parts = hash.split(':');
-      let saltHex: string, keyHex: string, iterations: number;
+      let digest: string, saltHex: string, keyHex: string, iterations: number;
+      const [first = '', second = '', third = '', fourth = '', fifth = ''] = parts;
 
-      // Support new format with algorithm prefix
-      if (parts[0] === 'pbkdf2' && parts.length === 5) {
-        [, , iterations, saltHex, keyHex] = [parts[0], parts[1], parseInt(parts[2], 10), parts[3], parts[4]] as [string, string, number, string, string];
+      // pbkdf2:<digest>:<iterations>:<salt>:<key>, or the older <salt>:<iterations>:<key> (sha512)
+      if (first === 'pbkdf2' && parts.length === 5) {
+        [digest, iterations, saltHex, keyHex] = [second, Number(third), fourth, fifth];
       } else if (parts.length === 3) {
-        // Legacy format
-        [saltHex, iterations, keyHex] = [parts[0], parseInt(parts[1], 10), parts[2]] as [string, number, string];
+        [digest, saltHex, iterations, keyHex] = ['sha512', first, Number(second), third];
       } else {
+        return false;
+      }
+      if (!['sha256', 'sha512'].includes(digest) || !Number.isSafeInteger(iterations) || iterations < 1) {
         return false;
       }
 
       const salt = Buffer.from(saltHex, 'hex');
       const storedKey = Buffer.from(keyHex, 'hex');
+      if (storedKey.length === 0) {
+        return false;
+      }
 
       return new Promise((resolve, reject) => {
-        crypto.pbkdf2(password, salt, iterations, 64, 'sha512', (err, derivedKey) => {
+        crypto.pbkdf2(password, salt, iterations, storedKey.length, digest, (err, derivedKey) => {
           if (err) {
             reject(err);
             return;
@@ -205,16 +214,16 @@ export class EncryptionService {
    * Verify API key checksum
    */
   verifyApiKeyChecksum(apiKey: string): boolean {
-    const parts = apiKey.split('_');
-    if (parts.length !== 3) return false;
+    // The key itself is base64url and may contain '_': the prefix ends at the first '_', the checksum follows the last.
+    const firstSeparator = apiKey.indexOf('_');
+    const lastSeparator = apiKey.lastIndexOf('_');
+    if (firstSeparator <= 0 || lastSeparator <= firstSeparator) return false;
 
-    const [, key, checksum] = parts;
+    const key = apiKey.slice(firstSeparator + 1, lastSeparator);
+    const checksum = apiKey.slice(lastSeparator + 1);
     const expectedChecksum = this.hash(key).substring(0, 4);
 
-    return crypto.timingSafeEqual(
-      Buffer.from(checksum),
-      Buffer.from(expectedChecksum)
-    );
+    return this.secureCompare(checksum, expectedChecksum);
   }
 
   /**
@@ -267,8 +276,12 @@ export class EncryptionService {
     return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
   }
 
-  private deriveKey(password: string, salt: Buffer): Buffer {
-    return crypto.pbkdf2Sync(password, salt, this.pbkdf2Iterations, this.keyLength, 'sha256');
+  private deriveKey(key: string, salt: Buffer): Buffer {
+    return Buffer.from(crypto.hkdfSync('sha256', key, salt, 'field-encryption:v2', this.keyLength));
+  }
+
+  private deriveLegacyKey(password: string, salt: Buffer): Buffer {
+    return crypto.pbkdf2Sync(password, salt, this.legacyPbkdf2Iterations, this.keyLength, 'sha256');
   }
 }
 

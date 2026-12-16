@@ -209,7 +209,7 @@ export class AbacService {
     }
 
     // Check environment
-    if (policy.environment && !this.matchConditions(policy.environment, context.environment)) {
+    if (policy.environment && !this.matchConditions(policy.environment, context.environment ?? {})) {
       return false;
     }
 

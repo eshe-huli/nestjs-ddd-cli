@@ -7,20 +7,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { platformDir } from '../layout/layout';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface ResilienceOptions {
   path?: string;
-  includeCircuitBreaker?: boolean;
-  includeRetry?: boolean;
-  includeTimeout?: boolean;
-  includeFallback?: boolean;
-  includeBulkhead?: boolean;
 }
 
 export async function setupResiliencePatterns(
   basePath: string,
-  options: ResilienceOptions = {},
+  _options: ResilienceOptions = {},
 ): Promise<void> {
   console.log(chalk.bold.blue('\n🛡️ Setting up Resilience Patterns\n'));
 
@@ -31,35 +26,25 @@ export async function setupResiliencePatterns(
   }
 
   // Generate circuit breaker
-  fs.writeFileSync(path.join(sharedPath, 'circuit-breaker.ts'), generateCircuitBreaker());
-  console.log(chalk.green(`  ✓ Created circuit breaker`));
+  writeOnceSync(path.join(sharedPath, 'circuit-breaker.ts'), generateCircuitBreaker());
 
   // Generate retry strategy
-  fs.writeFileSync(path.join(sharedPath, 'retry.strategy.ts'), generateRetryStrategy());
-  console.log(chalk.green(`  ✓ Created retry strategy`));
+  writeOnceSync(path.join(sharedPath, 'retry.strategy.ts'), generateRetryStrategy());
 
   // Generate timeout handler
-  fs.writeFileSync(path.join(sharedPath, 'timeout.handler.ts'), generateTimeoutHandler());
-  console.log(chalk.green(`  ✓ Created timeout handler`));
+  writeOnceSync(path.join(sharedPath, 'timeout.handler.ts'), generateTimeoutHandler());
 
   // Generate fallback decorator
-  fs.writeFileSync(path.join(sharedPath, 'fallback.decorator.ts'), generateFallbackDecorator());
-  console.log(chalk.green(`  ✓ Created fallback decorator`));
+  writeOnceSync(path.join(sharedPath, 'fallback.decorator.ts'), generateFallbackDecorator());
 
   // Generate bulkhead pattern
-  fs.writeFileSync(path.join(sharedPath, 'bulkhead.ts'), generateBulkhead());
-  console.log(chalk.green(`  ✓ Created bulkhead pattern`));
+  writeOnceSync(path.join(sharedPath, 'bulkhead.ts'), generateBulkhead());
 
   // Generate resilience module
-  fs.writeFileSync(path.join(sharedPath, 'resilience.module.ts'), generateResilienceModule());
-  console.log(chalk.green(`  ✓ Created resilience module`));
+  writeOnceSync(path.join(sharedPath, 'resilience.module.ts'), generateResilienceModule());
 
   // Generate resilience decorators
-  fs.writeFileSync(
-    path.join(sharedPath, 'resilience.decorators.ts'),
-    generateResilienceDecorators(),
-  );
-  console.log(chalk.green(`  ✓ Created resilience decorators`));
+  writeOnceSync(path.join(sharedPath, 'resilience.decorators.ts'), generateResilienceDecorators());
 
   console.log(chalk.bold.green('\n✅ Resilience patterns ready!\n'));
 }

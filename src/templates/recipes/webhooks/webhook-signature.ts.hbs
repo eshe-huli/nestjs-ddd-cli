@@ -1,0 +1,77 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+
+// Signing follows the Standard Webhooks spec (standardwebhooks.com): any receiver library verifies it.
+const SECRET_PREFIX = 'whsec_';
+
+export interface WebhookSignatureHeaders {
+  'webhook-id': string;
+  'webhook-timestamp': string;
+  'webhook-signature': string;
+}
+
+export type WebhookVerification =
+  | { valid: true; id: string; timestamp: number }
+  | { valid: false; reason: 'missing_headers' | 'stale_timestamp' | 'bad_signature' };
+
+/** A new signing secret: 32 random bytes, shown to the endpoint's owner once. */
+export function newSigningSecret(): string {
+  return `${SECRET_PREFIX}${randomBytes(32).toString('base64')}`;
+}
+
+function keyOf(secret: string): Buffer {
+  const key = Buffer.from(secret.startsWith(SECRET_PREFIX) ? secret.slice(SECRET_PREFIX.length) : secret, 'base64');
+  if (key.length < 24) throw new Error('Webhook signing secret is too short');
+  return key;
+}
+
+function signatureOf(secret: string, id: string, timestamp: number, body: string | Buffer): Buffer {
+  return createHmac('sha256', keyOf(secret)).update(`${id}.${timestamp}.`).update(body).digest();
+}
+
+/** Headers for one send. The timestamp is in seconds and is signed, so a captured request cannot be replayed later. */
+export function signWebhook(secret: string, id: string, timestamp: number, body: string): WebhookSignatureHeaders {
+  return {
+    'webhook-id': id,
+    'webhook-timestamp': String(timestamp),
+    'webhook-signature': `v1,${signatureOf(secret, id, timestamp, body).toString('base64')}`,
+  };
+}
+
+function header(headers: Record<string, string | string[] | undefined>, name: string): string | undefined {
+  const value = headers[name];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+/**
+ * Checks a received webhook. Pass the raw body exactly as it arrived, before JSON parsing,
+ * and dedupe on the returned id: senders retry.
+ */
+export function verifyWebhook(
+  secret: string,
+  headers: Record<string, string | string[] | undefined>,
+  rawBody: string | Buffer,
+  options: { toleranceSeconds?: number; nowSeconds?: number } = {},
+): WebhookVerification {
+  const id = header(headers, 'webhook-id');
+  const timestampText = header(headers, 'webhook-timestamp');
+  const signatures = header(headers, 'webhook-signature');
+  if (!id || !signatures || !timestampText || !/^\d{1,12}$/.test(timestampText)) {
+    return { valid: false, reason: 'missing_headers' };
+  }
+  const timestamp = Number(timestampText);
+  const now = options.nowSeconds ?? Math.floor(Date.now() / 1000);
+  if (Math.abs(now - timestamp) > (options.toleranceSeconds ?? 300)) {
+    return { valid: false, reason: 'stale_timestamp' };
+  }
+  const expected = signatureOf(secret, id, timestamp, rawBody);
+  // The header may carry several signatures (during a secret rotation); one match is enough.
+  for (const candidate of signatures.split(' ')) {
+    const [version, value] = candidate.split(',', 2);
+    if (version !== 'v1' || !value) continue;
+    const presented = Buffer.from(value, 'base64');
+    if (presented.length === expected.length && timingSafeEqual(presented, expected)) {
+      return { valid: true, id, timestamp };
+    }
+  }
+  return { valid: false, reason: 'bad_signature' };
+}

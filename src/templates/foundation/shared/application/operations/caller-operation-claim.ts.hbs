@@ -1,0 +1,28 @@
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import type { OperationKeyFactoryPort } from "@shared/application/ports/operation-key-factory.port";
+import type { OperationClaim } from "@shared/application/ports/operation-receipt-store.port";
+
+/**
+ * The claim of an operation keyed by the caller's own attempt key (the
+ * Idempotency-Key header or the causing message's ID), scoped to its
+ * tenant, principal and mode, so two callers never share a receipt.
+ * Null when the caller named no attempt.
+ */
+export function callerOperationClaim(
+  operation: string,
+  context: ExecutionContext,
+  keys: OperationKeyFactoryPort,
+): OperationClaim | null {
+  if (context.operation === null) {
+    return null;
+  }
+  return {
+    key: keys.keyFor(operation, context.mode, [
+      context.tenantId ?? "platform",
+      context.principalId,
+      context.operation.reference,
+    ]),
+    operation,
+    fingerprint: context.operation.fingerprint,
+  };
+}

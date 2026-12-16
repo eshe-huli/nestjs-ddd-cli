@@ -3,7 +3,6 @@
  * Complete test infrastructure generation
  */
 
-import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { ensureDir, writeFile } from '../utils/file.utils';
@@ -12,7 +11,6 @@ import { renderTemplateSync } from '../generation/render';
 
 export interface TestInfrastructureOptions {
   path?: string;
-  orm?: 'typeorm' | 'prisma';
 }
 
 export async function setupTestInfrastructure(
@@ -88,7 +86,7 @@ async function generateMockRepository(testPath: string): Promise<void> {
 
 async function generateDatabaseSeeder(
   testPath: string,
-  options: TestInfrastructureOptions,
+  _options: TestInfrastructureOptions,
 ): Promise<void> {
   const content = renderTemplateSync('test/support/utils/database.seeder.ts.hbs');
 

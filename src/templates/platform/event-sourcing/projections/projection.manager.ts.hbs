@@ -1,7 +1,7 @@
 import { Injectable, Logger, Type, OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { DomainEvent, StoredEvent } from '../event.types';
-import { IEventStore, EVENT_STORE } from '../stores/event.store';
+import { type IEventStore, EVENT_STORE } from '../stores/event.store';
 import { Inject } from '@nestjs/common';
 
 export interface IProjection {

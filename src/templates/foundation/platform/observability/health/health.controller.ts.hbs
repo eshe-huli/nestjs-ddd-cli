@@ -1,0 +1,31 @@
+import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
+import { ApiExcludeController } from "@nestjs/swagger";
+import { DataSource } from "typeorm";
+import { Public } from "@platform/auth/public.decorator";
+
+/**
+ * Probes for the container runtime: /health answers while the process
+ * serves requests (liveness), /health/ready once it can also reach its
+ * database (readiness).
+ */
+@ApiExcludeController()
+@Public()
+@Controller("health")
+export class HealthController {
+  constructor(private readonly dataSource: DataSource) {}
+
+  @Get()
+  live(): { status: "ok" } {
+    return { status: "ok" };
+  }
+
+  @Get("ready")
+  async ready(): Promise<{ status: "ok" }> {
+    try {
+      await this.dataSource.query("SELECT 1");
+    } catch {
+      throw new ServiceUnavailableException("The database is unreachable");
+    }
+    return { status: "ok" };
+  }
+}

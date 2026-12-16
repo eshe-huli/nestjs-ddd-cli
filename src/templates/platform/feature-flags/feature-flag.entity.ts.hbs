@@ -9,13 +9,13 @@ import {
 @Entity('feature_flags')
 export class FeatureFlagEntity {
   @PrimaryColumn()
-  key: string;
+  key!: string;
 
   @Column({ default: false })
-  enabled: boolean;
+  enabled!: boolean;
 
   @Column({ nullable: true })
-  description: string;
+  description!: string;
 
   @Column({ type: 'jsonb', nullable: true })
   conditions: any;
@@ -24,14 +24,14 @@ export class FeatureFlagEntity {
   variants: any;
 
   @Column({ type: 'float', nullable: true })
-  percentage: number;
+  percentage!: number;
 
   @Column({ type: 'jsonb', nullable: true })
   metadata: any;
 
   @CreateDateColumn()
-  createdAt: Date;
+  createdAt!: Date;
 
   @UpdateDateColumn()
-  updatedAt: Date;
+  updatedAt!: Date;
 }

@@ -277,7 +277,7 @@ describe('Command Generators', () => {
         getDryRunFiles().some(
           (change) =>
             path.dirname(change.filePath) === migrationsPath &&
-            path.basename(change.filePath).endsWith('-AccountingBaseline.ts'),
+            path.basename(change.filePath).endsWith('-accounting-baseline.ts'),
         ),
       ).toBe(true);
     });
@@ -299,7 +299,7 @@ describe('Command Generators', () => {
         getDryRunFiles().some(
           (change) =>
             path.dirname(change.filePath) === migrationsPath &&
-            path.basename(change.filePath).endsWith('-CustomerSettlementFields.ts'),
+            path.basename(change.filePath).endsWith('-customer-settlement-fields.ts'),
         ),
       ).toBe(true);
     });

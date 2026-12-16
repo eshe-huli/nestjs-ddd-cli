@@ -1,0 +1,19 @@
+import type { Config } from "jest";
+import { pathsToModuleNameMapper } from "ts-jest";
+import ts from "typescript";
+
+// The path aliases live in tsconfig.json; Jest reads them from there.
+const { config: tsconfig } = ts.readConfigFile("./tsconfig.json", ts.sys.readFile);
+
+const config: Config = {
+  moduleFileExtensions: ["js", "json", "ts"],
+  rootDir: ".",
+  testRegex: ".*\\.spec\\.ts$",
+  transform: { "^.+\\.(t|j)s$": "ts-jest" },
+  moduleNameMapper: pathsToModuleNameMapper(tsconfig?.compilerOptions?.paths ?? {}, { prefix: "<rootDir>/" }),
+  collectCoverageFrom: ["src/**/*.(t|j)s"],
+  coverageDirectory: "./coverage",
+  testEnvironment: "node",
+};
+
+export default config;

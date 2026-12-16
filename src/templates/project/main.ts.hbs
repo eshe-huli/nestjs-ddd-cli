@@ -1,14 +1,17 @@
 import { NestFactory } from "@nestjs/core";
-import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import { SwaggerModule } from "@nestjs/swagger";
 import { APP_CONFIG, type AppConfig } from "@platform/config/app.config";
+import { openApiDocument } from "@platform/http/openapi.document";
 import { AppModule } from "./app.module";
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { rawBody: true });
   const config = app.get<AppConfig>(APP_CONFIG);
   app.enableShutdownHooks();
-  const document = SwaggerModule.createDocument(app, new DocumentBuilder().setTitle("{{projectName}}").build());
-  SwaggerModule.setup("docs", app, document);
+  // The API description is served everywhere but production; `{{run}} openapi` writes it to a file.
+  if (config.environment !== "production") {
+    SwaggerModule.setup("docs", app, openApiDocument(app, "{{projectName}}", process.env["npm_package_version"]));
+  }
   await app.listen(config.http.port);
 }
 

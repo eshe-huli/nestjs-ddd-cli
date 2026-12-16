@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { DataSource, DataSourceOptions } from 'typeorm';
-import { DatabaseConnectionConfig, DatabaseHealthStatus } from './database.types';
+import { DatabaseConnectionConfig, DatabaseHealthStatus } from '../database.types';
 
 @Injectable()
 export class ConnectionManager implements OnModuleInit, OnModuleDestroy {
@@ -20,7 +20,7 @@ export class ConnectionManager implements OnModuleInit, OnModuleDestroy {
   /**
    * Get or create a connection
    */
-  async getConnection(name: string = 'default'): Promise<DataSource> {
+  async getConnection(name: string = this.defaultConnection): Promise<DataSource> {
     if (this.connections.has(name)) {
       const conn = this.connections.get(name)!;
       if (conn.isInitialized) {
@@ -151,15 +151,13 @@ export class ConnectionManager implements OnModuleInit, OnModuleDestroy {
           ...base,
           type: 'mongodb',
           url: config.url || `mongodb://${config.host}:${config.port}/${config.database}`,
-          useNewUrlParser: true,
-          useUnifiedTopology: true,
           entities: config.entities || [],
         } as DataSourceOptions;
 
       case 'sqlite':
         return {
           ...base,
-          type: 'sqlite',
+          type: 'better-sqlite3',
           database: config.database || ':memory:',
           entities: config.entities || [],
         } as DataSourceOptions;

@@ -15,6 +15,7 @@ export class MetricsCollector {
   private readonly logger = new Logger(MetricsCollector.name);
   private readonly metrics: MetricEntry[] = [];
   private readonly keyStats = new Map<string, KeyStats>();
+  private readonly ipBlocks = new Map<string, number>();
   private readonly maxEntries = 10000;
 
   /**
@@ -40,6 +41,20 @@ export class MetricsCollector {
 
     // Cleanup old entries
     this.cleanup();
+  }
+
+  /**
+   * Record that an IP address was blocked
+   */
+  recordIpBlock(ip: string): void {
+    this.ipBlocks.set(ip, (this.ipBlocks.get(ip) ?? 0) + 1);
+  }
+
+  /**
+   * How often each IP address was blocked since the last reset
+   */
+  getIpBlocks(): ReadonlyMap<string, number> {
+    return this.ipBlocks;
   }
 
   /**
@@ -88,6 +103,7 @@ export class MetricsCollector {
   reset(): void {
     this.metrics.length = 0;
     this.keyStats.clear();
+    this.ipBlocks.clear();
   }
 
   private cleanup(): void {

@@ -2,20 +2,37 @@ import { OperationKeyValueObject } from "@shared/domain/value-objects/operation-
 
 /**
  * The receipt of each business operation, keyed by its operation key
- * (EFFECT). A repeated attempt finds the receipt and returns the first
- * result instead of applying the effect again.
+ * (EFFECT). The first attempt claims the key and records its result in the
+ * same unit of work as its state change; a later attempt finds the receipt
+ * and answers that result instead of applying the effect again.
  */
 export const OPERATION_RECEIPT_STORE = Symbol("OPERATION_RECEIPT_STORE");
+
+/** What an operation answers, stored as JSON so a later attempt gets the same answer. */
+export type OperationResult = string | number | boolean | null | void | readonly OperationResult[] | { readonly [field: string]: OperationResult };
+
+export interface OperationClaim {
+  readonly key: OperationKeyValueObject;
+  /** The operation's name, such as "billing.create-invoice". */
+  readonly operation: string;
+  readonly fingerprint: string;
+}
 
 export interface OperationReceipt {
   readonly operationKey: string;
   readonly operation: string;
-  readonly result: Readonly<Record<string, unknown>>;
+  readonly fingerprint: string;
+  readonly result: OperationResult;
   readonly recordedAt: Date;
 }
 
 export interface OperationReceiptStorePort {
-  find(key: OperationKeyValueObject): Promise<OperationReceipt | null>;
-  /** Records the receipt inside the current unit of work. */
-  record(receipt: OperationReceipt): Promise<void>;
+  /**
+   * Claims the key inside the current unit of work. Answers null when this
+   * attempt holds it, or the receipt of the attempt that completed first.
+   * A concurrent attempt with the same key waits until the first one ends.
+   */
+  claim(claim: OperationClaim): Promise<OperationReceipt | null>;
+  /** Records the claimed operation's result in the same unit of work. */
+  complete(key: OperationKeyValueObject, result: OperationResult): Promise<void>;
 }

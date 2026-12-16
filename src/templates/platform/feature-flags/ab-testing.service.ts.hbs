@@ -206,7 +206,11 @@ export class ABTestingService {
       }
     }
 
-    return variants[variants.length - 1];
+    const last = variants.at(-1);
+    if (!last) {
+      throw new Error(`Experiment ${experimentId} has no variants`);
+    }
+    return last;
   }
 
   private hashString(str: string): number {

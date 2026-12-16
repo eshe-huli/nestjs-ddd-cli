@@ -1,0 +1,39 @@
+import { WebhookSecretBox } from './webhook-secret.box';
+
+export const WEBHOOK_SETTINGS = Symbol('WEBHOOK_SETTINGS');
+
+export interface WebhookSettings {
+  secrets: WebhookSecretBox;
+  /** Lets endpoints use http and private addresses. Local development only. */
+  allowPrivateUrls: boolean;
+  timeoutMs: number;
+  pollIntervalMs: number;
+  batchSize: number;
+  /** Failed deliveries in a row after which an endpoint is turned off. */
+  disableAfterFailures: number;
+  /** Off in processes that only enqueue (e.g. a separate worker deployment sends). */
+  workerEnabled: boolean;
+}
+
+function integer(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be an integer from ${min} to ${max}, got ${raw}`);
+  }
+  return value;
+}
+
+/** Read and checked once at boot: a bad setting stops the service instead of failing at the first send. */
+export function webhookSettingsFromEnvironment(env: NodeJS.ProcessEnv = process.env): WebhookSettings {
+  return {
+    secrets: WebhookSecretBox.fromBase64(env['WEBHOOK_SECRETS_KEY']),
+    allowPrivateUrls: env['WEBHOOK_ALLOW_PRIVATE_URLS'] === 'true',
+    timeoutMs: integer(env, 'WEBHOOK_TIMEOUT_MS', 15_000, 1_000, 60_000),
+    pollIntervalMs: integer(env, 'WEBHOOK_POLL_INTERVAL_MS', 2_000, 100, 60_000),
+    batchSize: integer(env, 'WEBHOOK_BATCH_SIZE', 25, 1, 500),
+    disableAfterFailures: integer(env, 'WEBHOOK_DISABLE_AFTER_FAILURES', 10, 1, 1_000),
+    workerEnabled: env['WEBHOOK_WORKER'] !== 'off',
+  };
+}

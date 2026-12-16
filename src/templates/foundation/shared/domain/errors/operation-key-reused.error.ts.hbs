@@ -1,0 +1,10 @@
+import { RuleViolationError } from "@shared/domain/errors/domain.error";
+
+/** The same operation key arrived with a different request (EFFECT); answered 422. */
+export class OperationKeyReusedError extends RuleViolationError {
+  override readonly code = "operations.key_reused";
+
+  constructor() {
+    super("This Idempotency-Key was already used for a different request");
+  }
+}

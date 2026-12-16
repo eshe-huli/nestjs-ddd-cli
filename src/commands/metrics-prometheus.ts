@@ -3,11 +3,10 @@ import * as path from 'path';
 import chalk from 'chalk';
 import { toPascalCase, toCamelCase, toKebabCase } from '../utils/naming.utils';
 import { platformDir } from '../layout/layout';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface MetricsPrometheusOptions {
   module?: string;
-  customMetrics?: string[];
   includeDefaultMetrics?: boolean;
 }
 
@@ -21,10 +20,13 @@ export async function setupMetricsPrometheus(
   const pascalName = toPascalCase(moduleName);
   const camelName = toCamelCase(moduleName);
   const kebabName = toKebabCase(moduleName);
-  const customMetrics = options.customMetrics || [];
   const includeDefaultMetrics = options.includeDefaultMetrics !== false;
 
-  const baseDir = platformDir(basePath, 'metrics');
+  // 4.0 wrote src/platform/metrics; a project that has it keeps it there.
+  const earlier = platformDir(basePath, 'metrics');
+  const baseDir = fs.existsSync(path.join(earlier, 'metrics.module.ts'))
+    ? earlier
+    : platformDir(basePath, 'observability', 'metrics');
   fs.mkdirSync(baseDir, { recursive: true });
 
   // Metrics registry
@@ -39,48 +41,40 @@ export async function setupMetricsPrometheus(
     });`
       : '// Default metrics disabled',
   });
-  fs.writeFileSync(path.join(baseDir, 'metrics-registry.ts'), metricsRegistryContent);
+  writeOnceSync(path.join(baseDir, 'metrics-registry.ts'), metricsRegistryContent);
 
   // HTTP metrics interceptor
   const httpMetricsContent = renderTemplateSync('platform/metrics/http-metrics.interceptor.ts.hbs');
-  fs.writeFileSync(path.join(baseDir, 'http-metrics.interceptor.ts'), httpMetricsContent);
+  writeOnceSync(path.join(baseDir, 'http-metrics.interceptor.ts'), httpMetricsContent);
 
   // Business metrics service
   const businessMetricsContent = renderTemplateSync('platform/metrics/metrics.service.ts.hbs', {
     pascalName,
     camelName,
   });
-  fs.writeFileSync(path.join(baseDir, `${kebabName}-metrics.service.ts`), businessMetricsContent);
+  writeOnceSync(path.join(baseDir, `${kebabName}-metrics.service.ts`), businessMetricsContent);
 
   // Metrics controller
   const metricsControllerContent = renderTemplateSync('platform/metrics/metrics.controller.ts.hbs');
-  fs.writeFileSync(path.join(baseDir, 'metrics.controller.ts'), metricsControllerContent);
+  writeOnceSync(path.join(baseDir, 'metrics.controller.ts'), metricsControllerContent);
 
   // Metrics decorator
   const metricsDecoratorContent = renderTemplateSync('platform/metrics/metrics.decorator.ts.hbs');
-  fs.writeFileSync(path.join(baseDir, 'metrics.decorator.ts'), metricsDecoratorContent);
+  writeOnceSync(path.join(baseDir, 'metrics.decorator.ts'), metricsDecoratorContent);
 
   // Metrics module
   const metricsModuleContent = renderTemplateSync('platform/metrics/metrics.module.ts.hbs', {
     pascalName,
     kebabName,
   });
-  fs.writeFileSync(path.join(baseDir, 'metrics.module.ts'), metricsModuleContent);
+  writeOnceSync(path.join(baseDir, 'metrics.module.ts'), metricsModuleContent);
 
   // Grafana dashboard JSON
   const grafanaDashboardContent = renderTemplateSync(
     'platform/metrics/grafana-dashboard.json.hbs',
     { pascalName, kebabName, camelName },
   );
-  fs.writeFileSync(path.join(baseDir, 'grafana-dashboard.json'), grafanaDashboardContent);
-
-  console.log(chalk.green(`  ✓ Created metrics registry`));
-  console.log(chalk.green(`  ✓ Created HTTP metrics interceptor`));
-  console.log(chalk.green(`  ✓ Created ${kebabName}-metrics.service.ts`));
-  console.log(chalk.green(`  ✓ Created metrics controller`));
-  console.log(chalk.green(`  ✓ Created metrics decorator`));
-  console.log(chalk.green(`  ✓ Created metrics module`));
-  console.log(chalk.green(`  ✓ Created Grafana dashboard`));
+  writeOnceSync(path.join(baseDir, 'grafana-dashboard.json'), grafanaDashboardContent);
 
   console.log(chalk.bold.green(`\n✅ Prometheus metrics setup complete for ${pascalName}`));
   console.log(chalk.cyan(`Generated files in: ${baseDir}`));

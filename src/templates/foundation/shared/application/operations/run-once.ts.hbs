@@ -1,0 +1,34 @@
+import type {
+  OperationClaim,
+  OperationReceiptStorePort,
+  OperationResult,
+} from "@shared/application/ports/operation-receipt-store.port";
+import { OperationKeyReusedError } from "@shared/domain/errors/operation-key-reused.error";
+
+/**
+ * Runs the work once per operation key (EFFECT). Call it inside the unit of
+ * work that holds the state change: the receipt commits with it, and a
+ * failed attempt leaves no receipt, so a retry runs again. A later attempt
+ * with the same key answers the first result; the same key with another
+ * request is refused. Without a claim the work simply runs.
+ */
+export async function runOnce<TResult extends OperationResult>(
+  receipts: OperationReceiptStorePort,
+  claim: OperationClaim | null,
+  work: () => Promise<TResult>,
+): Promise<TResult> {
+  if (claim === null) {
+    return work();
+  }
+  const earlier = await receipts.claim(claim);
+  if (earlier !== null) {
+    if (earlier.operation !== claim.operation || earlier.fingerprint !== claim.fingerprint) {
+      throw new OperationKeyReusedError();
+    }
+    // The key names the operation, so the receipt holds this operation's result.
+    return earlier.result as TResult;
+  }
+  const result = await work();
+  await receipts.complete(claim.key, result);
+  return result;
+}

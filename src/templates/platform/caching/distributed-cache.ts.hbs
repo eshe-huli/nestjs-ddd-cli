@@ -87,7 +87,7 @@ export class DistributedCacheService {
 
     const currentVersion = this.versions.get(message.key) || 0;
 
-    if (message.type === 'set' && message.version > currentVersion) {
+    if (message.type === 'set' && message.version !== undefined && message.version > currentVersion) {
       this.localCache.set(message.key, {
         value: message.value,
         version: message.version,

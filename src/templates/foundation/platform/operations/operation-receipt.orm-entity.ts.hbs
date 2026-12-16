@@ -1,0 +1,22 @@
+import { Column, Entity, Index, PrimaryColumn } from "typeorm";
+
+/** The operation_receipts row: one per operation key (EFFECT). */
+@Entity({ name: "operation_receipts" })
+@Index("ix_operation_receipts_recorded_at", ["recordedAt"])
+export class OperationReceiptOrmEntity {
+  @PrimaryColumn({ name: "operation_key", type: "uuid" })
+  operationKey!: string;
+
+  @Column({ name: "operation", type: "varchar", length: 200 })
+  operation!: string;
+
+  @Column({ name: "fingerprint", type: "char", length: 64 })
+  fingerprint!: string;
+
+  /** The result wrapped as { value }, so an empty result is told apart from a claimed one. */
+  @Column({ name: "result", type: "jsonb", nullable: true })
+  result!: { value?: unknown } | null;
+
+  @Column({ name: "recorded_at", type: "timestamptz" })
+  recordedAt!: Date;
+}

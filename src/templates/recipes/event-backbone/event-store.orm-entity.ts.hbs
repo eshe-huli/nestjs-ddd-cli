@@ -10,6 +10,7 @@ import {
 @Entity({ name: "event_store" })
 @Unique("uq_event_store_stream_version", ["streamId", "version"])
 @Index("idx_event_store_stream", ["streamId"])
+@Index("idx_event_store_event_id", ["eventId"], { unique: true })
 @Index("idx_event_store_type", ["type"])
 @Index("idx_event_store_aggregate", ["aggregateType", "aggregateId"])
 export class EventStoreOrmEntity {
@@ -40,7 +41,7 @@ export class EventStoreOrmEntity {
   @Column({ type: "jsonb" })
   payload!: Record<string, unknown>;
 
-  @Column({ type: "jsonb", default: () => "'{}'::jsonb" })
+  @Column({ type: "jsonb", default: () => "'{}'" })
   metadata!: Record<string, unknown>;
 
   @Column({ type: "timestamptz", name: "occurred_at" })

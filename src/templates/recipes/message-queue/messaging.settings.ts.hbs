@@ -1,0 +1,19 @@
+export const MESSAGING_SETTINGS = Symbol('MESSAGING_SETTINGS');
+
+export interface MessagingSettings {
+  url: string;
+  /** The topic exchange every event is published to. */
+  exchange: string;
+  heartbeatSeconds: number;
+}
+
+/** Read once at boot. RABBITMQ_URL is required: a missing broker should stop the service, not hide. */
+export function messagingSettingsFromEnvironment(env: NodeJS.ProcessEnv = process.env): MessagingSettings {
+  const url = env['RABBITMQ_URL'];
+  if (!url) throw new Error('RABBITMQ_URL is required, e.g. amqp://user:password@rabbitmq:5672/vhost');
+  return {
+    url,
+    exchange: env['RABBITMQ_EXCHANGE'] || 'events',
+    heartbeatSeconds: Number(env['RABBITMQ_HEARTBEAT_SECONDS'] || 15),
+  };
+}

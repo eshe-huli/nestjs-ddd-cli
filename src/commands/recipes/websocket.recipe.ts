@@ -1,6 +1,6 @@
 import * as path from 'path';
 import chalk from 'chalk';
-import { ensureDir, writeFile } from '../../utils/file.utils';
+import { ensureDir, writeFileOnce } from '../../utils/file.utils';
 import { platformRoot } from '../../layout/layout';
 import { renderTemplateSync } from '../../generation/render';
 
@@ -15,40 +15,40 @@ export async function applyWebSocketRecipe(basePath: string) {
 
   // Base Gateway
   const baseGatewayContent = renderTemplateSync('recipes/websocket/gateways/base.gateway.ts.hbs');
-  await writeFile(path.join(wsPath, 'gateways/base.gateway.ts'), baseGatewayContent);
+  await writeFileOnce(path.join(wsPath, 'gateways/base.gateway.ts'), baseGatewayContent);
 
   // Events Gateway
   const eventsGatewayContent = renderTemplateSync(
     'recipes/websocket/gateways/events.gateway.ts.hbs',
   );
-  await writeFile(path.join(wsPath, 'gateways/events.gateway.ts'), eventsGatewayContent);
+  await writeFileOnce(path.join(wsPath, 'gateways/events.gateway.ts'), eventsGatewayContent);
 
   // Presence service
   const presenceServiceContent = renderTemplateSync('recipes/websocket/presence.service.ts.hbs');
-  await writeFile(path.join(wsPath, 'presence.service.ts'), presenceServiceContent);
+  await writeFileOnce(path.join(wsPath, 'presence.service.ts'), presenceServiceContent);
 
   // WS JWT Guard
   const wsJwtGuardContent = renderTemplateSync('recipes/websocket/guards/ws-jwt.guard.ts.hbs');
-  await writeFile(path.join(wsPath, 'guards/ws-jwt.guard.ts'), wsJwtGuardContent);
+  await writeFileOnce(path.join(wsPath, 'guards/ws-jwt.guard.ts'), wsJwtGuardContent);
 
   // WebSocket module
   const wsModuleContent = renderTemplateSync('recipes/websocket/websocket.module.ts.hbs');
-  await writeFile(path.join(wsPath, 'websocket.module.ts'), wsModuleContent);
+  await writeFileOnce(path.join(wsPath, 'websocket.module.ts'), wsModuleContent);
 
   // Index exports
-  await writeFile(
+  await writeFileOnce(
     path.join(wsPath, 'index.ts'),
     renderTemplateSync('recipes/websocket/index.ts.hbs'),
   );
 
-  await writeFile(
+  await writeFileOnce(
     path.join(wsPath, 'gateways/index.ts'),
     `export * from "./base.gateway";
 export * from "./events.gateway";
 `,
   );
 
-  await writeFile(
+  await writeFileOnce(
     path.join(wsPath, 'guards/index.ts'),
     `export * from "./ws-jwt.guard";
 `,

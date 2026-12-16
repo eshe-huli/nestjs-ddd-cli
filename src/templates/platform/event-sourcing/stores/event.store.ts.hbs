@@ -32,9 +32,7 @@ export class InMemoryEventStore implements IEventStore {
     expectedVersion: number
   ): Promise<AppendResult> {
     const existingEvents = this.events.get(aggregateId) || [];
-    const currentVersion = existingEvents.length > 0
-      ? existingEvents[existingEvents.length - 1].version
-      : 0;
+    const currentVersion = existingEvents.at(-1)?.version ?? 0;
 
     // Optimistic concurrency check
     if (currentVersion !== expectedVersion) {
@@ -83,12 +81,14 @@ export class InMemoryEventStore implements IEventStore {
 
   async getEventStream(aggregateId: string): Promise<EventStream | null> {
     const events = this.events.get(aggregateId);
-    if (!events || events.length === 0) return null;
+    const first = events?.[0];
+    const last = events?.at(-1);
+    if (!events || !first || !last) return null;
 
     return {
       aggregateId,
-      aggregateType: events[0].aggregateType,
-      version: events[events.length - 1].version,
+      aggregateType: first.aggregateType,
+      version: last.version,
       events,
     };
   }

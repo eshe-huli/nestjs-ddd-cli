@@ -4,7 +4,7 @@ import { bindIntoAuthModule } from '../../generation/auth-wiring';
 import { ensureFoundation } from '../../generation/foundation';
 import { loadProject } from '../../generation/project';
 import { connectorDir, layoutPath } from '../../layout/layout';
-import { fileExists, readTemplate, writeFile } from '../../utils/file.utils';
+import { fileExists, readTemplate, writeFileOnce } from '../../utils/file.utils';
 import { renderTemplateSync } from '../../generation/render';
 
 const CONNECTOR_FILES = [
@@ -36,15 +36,15 @@ export async function applyPlatformParcAuthorizationRecipe(basePath: string): Pr
       );
       continue;
     }
-    await writeFile(target, await readTemplate(path.join(templateRoot, source)));
+    await writeFileOnce(target, await readTemplate(path.join(templateRoot, source)));
   }
-  await writeFile(
+  await writeFileOnce(
     layoutPath(basePath, 'docs/platform/parc-authorization.md'),
     await readTemplate(path.join(templateRoot, 'README.md.hbs')),
   );
 
   const envExample = layoutPath(basePath, '.env.example');
-  await writeFile(
+  await writeFileOnce(
     (await fileExists(envExample)) ? layoutPath(basePath, '.env.parc.example') : envExample,
     ENV_EXAMPLE,
   );

@@ -1,0 +1,27 @@
+export interface RenderedMessage {
+  subject: string;
+  text: string;
+  html?: string;
+}
+
+/** Escapes a value for an HTML body; every interpolated value in `html` goes through it. */
+export function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+/**
+ * Every message the service sends, by name. The compiler checks each call's data against its
+ * template; the rendered text is stored with the notification as the record of what was sent.
+ */
+export const NOTIFICATION_TEMPLATES = {
+  welcome: (data: { name: string }) => ({
+    subject: `Welcome, ${data.name}`,
+    text: `Hello ${data.name},\n\nYour account is ready.`,
+    html: `<p>Hello ${escapeHtml(data.name)},</p><p>Your account is ready.</p>`,
+  }),
+} satisfies Record<string, (data: never) => RenderedMessage>;
+
+export type NotificationTemplateName = keyof typeof NOTIFICATION_TEMPLATES;
+export type NotificationTemplateData<Name extends NotificationTemplateName> = Parameters<
+  (typeof NOTIFICATION_TEMPLATES)[Name]
+>[0];

@@ -1,38 +1,42 @@
-import { Resolver, Subscription, Args, Context } from '@nestjs/graphql';
-import { UseGuards } from '@nestjs/common';
-import { PubSubService } from './pubsub.service';
-import { {{pascalName}}SubscriptionEvents } from './subscription-events';
+import { Args, Resolver, Subscription } from "@nestjs/graphql";
+import { RequirePermission } from "@platform/auth/require-permission.decorator";
+import { PubSubService } from "@platform/graphql/pubsub.service";
+import { {{pascalName}}SubscriptionEvents } from "../{{kebabName}}-subscription-events";
 
-// Uncomment and import your GraphQL types
-// import { {{pascalName}} } from '../types/{{kebabName}}.type';
+type Published = Record<string, { data: { id: string } } | undefined>;
 
 /**
- * GraphQL subscription resolver for {{pascalName}}
+ * GraphQL subscriptions for {{pascalName}} (replace Object with your GraphQL
+ * types). Each needs {{permission}}, checked by the platform's permission guard.
  */
 @Resolver()
 export class {{pascalName}}SubscriptionResolver {
-  constructor(private readonly pubSubService: PubSubService) {}
+  constructor(private readonly pubSub: PubSubService) {}
+{{#each events}}
 
-{{eventsLines}}
-
-  /**
-   * Subscribe to all {{pascalName}} events
-   */
+  /** {{../pascalName}} {{this.name}} events; pass id to follow one {{../camelName}}. */
+  @RequirePermission("{{../permission}}")
   @Subscription(() => Object, {
-    name: '{{camelName}}Events',
-    description: 'Subscribe to all {{pascalName}} events',
-    resolve: (payload) => {
-      // Return the payload with event type
-      const eventType = Object.keys(payload)[0];
-      return {
-        type: eventType,
-        ...payload[eventType],
-      };
+    name: "{{this.trigger}}",
+    filter: (payload: Published, variables: { id?: string }) =>
+      variables.id === undefined || payload["{{this.trigger}}"]?.data.id === variables.id,
+    resolve: (payload: Published) => payload["{{this.trigger}}"],
+  })
+  {{this.trigger}}(@Args("id", { nullable: true }) _id?: string): AsyncIterator<unknown> {
+    return this.pubSub.asyncIterator({{../pascalName}}SubscriptionEvents.{{this.key}});
+  }
+{{/each}}
+
+  /** Every {{pascalName}} event, with its type. */
+  @RequirePermission("{{permission}}")
+  @Subscription(() => Object, {
+    name: "{{camelName}}Events",
+    resolve: (payload: Published) => {
+      const [type, event] = Object.entries(payload)[0] ?? [];
+      return { type, ...event };
     },
   })
-  {{camelName}}Events(): AsyncIterator<any> {
-    return this.pubSubService.asyncIterator(
-      Object.values({{pascalName}}SubscriptionEvents),
-    );
+  {{camelName}}Events(): AsyncIterator<unknown> {
+    return this.pubSub.asyncIterator(Object.values({{pascalName}}SubscriptionEvents));
   }
 }

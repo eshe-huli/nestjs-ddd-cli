@@ -1,390 +1,188 @@
-import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
-import { Client } from "@elastic/elasticsearch";
-import {
-  SearchQuery,
-  SearchResult,
-  SearchHit,
-  IndexConfig,
-  AutocompleteQuery,
-  AutocompleteResult,
-} from "./search.types";
+import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { Client, errors, type estypes } from '@elastic/elasticsearch';
+import type { BulkResult, IndexConfig, SearchFilter, SearchQuery, SearchResult, SearchSort } from './search.types';
 
+export const ELASTICSEARCH_CLIENT = Symbol('ELASTICSEARCH_CLIENT');
+
+// Elasticsearch refuses from + size past index.max_result_window (10 000 by default).
+const MAX_WINDOW = 10_000;
+const MAX_LIMIT = 100;
+
+/** Elasticsearch access with the 9.x client: no request bodies, parameters at the top level. */
 @Injectable()
 export class ElasticsearchService implements OnModuleInit {
   private readonly logger = new Logger(ElasticsearchService.name);
-  private client: Client;
 
-  constructor() {
-    this.client = new Client({
-      node: process.env.ELASTICSEARCH_URL || "http://localhost:9200",
-      auth: process.env.ELASTICSEARCH_USERNAME
-        ? {
-            username: process.env.ELASTICSEARCH_USERNAME,
-            password: process.env.ELASTICSEARCH_PASSWORD || "",
-          }
-        : undefined,
-    });
-  }
+  constructor(@Inject(ELASTICSEARCH_CLIENT) private readonly client: Client) {}
 
-  async onModuleInit() {
+  async onModuleInit(): Promise<void> {
     try {
       const info = await this.client.info();
       this.logger.log(`Connected to Elasticsearch ${info.version.number}`);
     } catch (error) {
-      this.logger.error("Failed to connect to Elasticsearch:", error);
+      this.logger.error(`Elasticsearch is unreachable: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
-  /**
-   * Create or update an index
-   */
-  async createIndex(config: IndexConfig): Promise<void> {
-    const exists = await this.client.indices.exists({ index: config.index });
-
-    if (exists) {
-      this.logger.log(`Index ${config.index} already exists`);
-      return;
-    }
-
-    await this.client.indices.create({
-      index: config.index,
-      body: {
-        settings: config.settings,
-        mappings: config.mappings,
-      },
-    });
-
-    this.logger.log(`Created index ${config.index}`);
-  }
-
-  /**
-   * Index a document
-   */
-  async indexDocument<T>(
-    index: string,
-    id: string,
-    document: T,
-    refresh: boolean = false
-  ): Promise<void> {
-    await this.client.index({
-      index,
-      id,
-      body: document,
-      refresh: refresh ? "wait_for" : false,
-    });
-  }
-
-  /**
-   * Bulk index documents
-   */
-  async bulkIndex<T>(
-    index: string,
-    documents: Array<{ id: string; document: T }>
-  ): Promise<{ success: number; failed: number }> {
-    const body = documents.flatMap(({ id, document }) => [
-      { index: { _index: index, _id: id } },
-      document,
-    ]);
-
-    const result = await this.client.bulk({ body, refresh: true });
-
-    let success = 0;
-    let failed = 0;
-
-    if (result.items) {
-      for (const item of result.items) {
-        if (item.index?.error) {
-          failed++;
-          this.logger.error(`Failed to index: ${item.index.error.reason}`);
-        } else {
-          success++;
-        }
-      }
-    }
-
-    return { success, failed };
-  }
-
-  /**
-   * Delete a document
-   */
-  async deleteDocument(index: string, id: string): Promise<void> {
-    await this.client.delete({ index, id });
-  }
-
-  /**
-   * Update a document
-   */
-  async updateDocument<T>(
-    index: string,
-    id: string,
-    partialDoc: Partial<T>
-  ): Promise<void> {
-    await this.client.update({
-      index,
-      id,
-      body: { doc: partialDoc },
-    });
-  }
-
-  /**
-   * Search documents
-   */
-  async search<T>(index: string, query: SearchQuery): Promise<SearchResult<T>> {
-    const { page = 1, limit = 10 } = query.pagination || {};
-    const from = (page - 1) * limit;
-
-    const esQuery = this.buildQuery(query);
-
-    const result = await this.client.search({
-      index,
-      body: {
-        from,
-        size: limit,
-        query: esQuery,
-        sort: this.buildSort(query.sort),
-        highlight: query.highlight
-          ? {
-              fields: (query.fields || ["*"]).reduce(
-                (acc, field) => ({ ...acc, [field]: {} }),
-                {}
-              ),
-              pre_tags: ["<em>"],
-              post_tags: ["</em>"],
-            }
-          : undefined,
-      },
-    });
-
-    const total =
-      typeof result.hits.total === "number"
-        ? result.hits.total
-        : result.hits.total?.value || 0;
-
-    const hits: SearchHit<T>[] = result.hits.hits.map((hit: any) => ({
-      id: hit._id,
-      score: hit._score,
-      source: hit._source,
-      highlight: hit.highlight,
-    }));
-
-    return {
-      hits,
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-      aggregations: result.aggregations,
-    };
-  }
-
-  /**
-   * Autocomplete suggestions
-   */
-  async autocomplete(
-    index: string,
-    query: AutocompleteQuery
-  ): Promise<AutocompleteResult> {
-    const { query: text, field, size = 10, filters } = query;
-
-    const must: any[] = [
-      {
-        match_phrase_prefix: {
-          [field]: {
-            query: text,
-            max_expansions: 50,
-          },
-        },
-      },
-    ];
-
-    if (filters) {
-      must.push(...this.buildFilters(filters));
-    }
-
-    const result = await this.client.search({
-      index,
-      body: {
-        size,
-        query: { bool: { must } },
-        _source: [field],
-      },
-    });
-
-    const suggestions = result.hits.hits
-      .map((hit: any) => hit._source[field])
-      .filter((v: any, i: number, a: any[]) => a.indexOf(v) === i);
-
-    return { suggestions };
-  }
-
-  /**
-   * Count documents
-   */
-  async count(index: string, query?: SearchQuery): Promise<number> {
-    const esQuery = query ? this.buildQuery(query) : { match_all: {} };
-
-    const result = await this.client.count({
-      index,
-      body: { query: esQuery },
-    });
-
-    return result.count;
-  }
-
-  /**
-   * Check if document exists
-   */
-  async exists(index: string, id: string): Promise<boolean> {
-    return await this.client.exists({ index, id });
-  }
-
-  /**
-   * Get document by ID
-   */
-  async getById<T>(index: string, id: string): Promise<T | null> {
+  /** Creates the index when missing; an existing index is left as it is. */
+  async createIndex(config: IndexConfig): Promise<boolean> {
+    if (await this.client.indices.exists({ index: config.index })) return false;
     try {
-      const result = await this.client.get({ index, id });
-      return result._source as T;
-    } catch (error: any) {
-      if (error.meta?.statusCode === 404) {
-        return null;
-      }
+      await this.client.indices.create({ index: config.index, settings: config.settings, mappings: config.mappings });
+      return true;
+    } catch (error) {
+      // Another replica created it first.
+      if (error instanceof errors.ResponseError && error.body?.error?.type === 'resource_already_exists_exception') return false;
       throw error;
     }
   }
 
-  /**
-   * Aggregate data
-   */
-  async aggregate(
-    index: string,
-    aggregations: Record<string, any>,
-    query?: SearchQuery
-  ): Promise<Record<string, any>> {
-    const esQuery = query ? this.buildQuery(query) : { match_all: {} };
-
-    const result = await this.client.search({
-      index,
-      body: {
-        size: 0,
-        query: esQuery,
-        aggs: aggregations,
-      },
-    });
-
-    return result.aggregations || {};
+  async indexDocument<T>(index: string, id: string, document: T, refresh = false): Promise<void> {
+    await this.client.index({ index, id, document, refresh: refresh ? 'wait_for' : false });
   }
 
-  /**
-   * Build Elasticsearch query from SearchQuery
-   */
-  private buildQuery(query: SearchQuery): any {
-    const must: any[] = [];
-    const filter: any[] = [];
+  /** Indexes in one request. Refreshing is off by default: it is expensive and bulk loads rarely need it. */
+  async bulkIndex<T>(index: string, documents: Array<{ id: string; document: T }>, refresh = false): Promise<BulkResult> {
+    if (documents.length === 0) return { indexed: 0, failed: [] };
+    const result = await this.client.bulk({
+      refresh: refresh ? 'wait_for' : false,
+      operations: documents.flatMap(({ id, document }) => [{ index: { _index: index, _id: id } }, document as object]),
+    });
+    const failed = result.items.flatMap((item) => {
+      const outcome = item.index;
+      return outcome?.error ? [{ id: String(outcome._id), reason: outcome.error.reason ?? outcome.error.type }] : [];
+    });
+    if (failed.length > 0) this.logger.warn(`${failed.length} of ${documents.length} documents failed to index in ${index}`);
+    return { indexed: documents.length - failed.length, failed };
+  }
 
-    // Text search
-    if (query.query) {
-      const fields = query.fields || ["*"];
-
-      if (query.fuzzy) {
-        must.push({
-          multi_match: {
-            query: query.query,
-            fields,
-            fuzziness: query.fuzziness || "AUTO",
-            prefix_length: 2,
-          },
-        });
-      } else {
-        must.push({
-          multi_match: {
-            query: query.query,
-            fields,
-            type: "best_fields",
-          },
-        });
-      }
+  async deleteDocument(index: string, id: string): Promise<void> {
+    try {
+      await this.client.delete({ index, id });
+    } catch (error) {
+      if (!(error instanceof errors.ResponseError && error.statusCode === 404)) throw error;
     }
+  }
 
-    // Filters
-    if (query.filters) {
-      filter.push(...this.buildFilters(query.filters));
+  async updateDocument<T>(index: string, id: string, partial: Partial<T>): Promise<void> {
+    await this.client.update({ index, id, doc: partial });
+  }
+
+  async getById<T>(index: string, id: string): Promise<T | null> {
+    try {
+      const result = await this.client.get<T>({ index, id });
+      return result._source ?? null;
+    } catch (error) {
+      if (error instanceof errors.ResponseError && error.statusCode === 404) return null;
+      throw error;
     }
+  }
 
-    if (must.length === 0 && filter.length === 0) {
-      return { match_all: {} };
+  async search<T>(index: string, query: SearchQuery): Promise<SearchResult<T>> {
+    const page = Math.max(1, Math.trunc(query.page ?? 1));
+    const limit = Math.min(MAX_LIMIT, Math.max(1, Math.trunc(query.limit ?? 10)));
+    const from = (page - 1) * limit;
+    if (from + limit > MAX_WINDOW) {
+      throw new RangeError(`Pages past ${MAX_WINDOW} results are not served; narrow the query`);
     }
-
+    const fields = query.fields?.length ? query.fields : undefined;
+    const result = await this.client.search<T>({
+      index,
+      from,
+      size: limit,
+      track_total_hits: true,
+      query: this.buildQuery(query),
+      sort: this.buildSort(query.sort),
+      highlight:
+        query.highlight && fields
+          ? { fields: Object.fromEntries(fields.map((field) => [field, {}])), pre_tags: ['<em>'], post_tags: ['</em>'] }
+          : undefined,
+    });
+    const total = typeof result.hits.total === 'number' ? result.hits.total : (result.hits.total?.value ?? 0);
     return {
-      bool: {
-        ...(must.length > 0 ? { must } : {}),
-        ...(filter.length > 0 ? { filter } : {}),
-      },
+      hits: result.hits.hits.map((hit) => ({
+        id: String(hit._id),
+        score: hit._score ?? null,
+        source: hit._source as T,
+        ...(hit.highlight ? { highlight: hit.highlight } : {}),
+      })),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
     };
   }
 
-  /**
-   * Build filter clauses
-   */
-  private buildFilters(filters: SearchQuery["filters"]): any[] {
-    if (!filters) return [];
-
-    return filters.map((f) => {
-      switch (f.operator) {
-        case "eq":
-          return { term: { [f.field]: f.value } };
-        case "ne":
-          return { bool: { must_not: { term: { [f.field]: f.value } } } };
-        case "gt":
-          return { range: { [f.field]: { gt: f.value } } };
-        case "gte":
-          return { range: { [f.field]: { gte: f.value } } };
-        case "lt":
-          return { range: { [f.field]: { lt: f.value } } };
-        case "lte":
-          return { range: { [f.field]: { lte: f.value } } };
-        case "in":
-          return { terms: { [f.field]: f.value } };
-        case "range":
-          return { range: { [f.field]: f.value } };
-        case "exists":
-          return { exists: { field: f.field } };
-        default:
-          return { term: { [f.field]: f.value } };
-      }
-    });
-  }
-
-  /**
-   * Build sort clause
-   */
-  private buildSort(sort?: SearchQuery["sort"]): any[] | undefined {
-    if (!sort || sort.length === 0) return undefined;
-
-    return sort.map((s) => ({
-      [s.field]: { order: s.order },
-    }));
-  }
-
-  /**
-   * Delete an index
-   */
-  async deleteIndex(index: string): Promise<void> {
-    await this.client.indices.delete({ index });
-    this.logger.log(`Deleted index ${index}`);
-  }
-
-  /**
-   * Reindex documents
-   */
-  async reindex(sourceIndex: string, destIndex: string): Promise<void> {
-    await this.client.reindex({
-      body: {
-        source: { index: sourceIndex },
-        dest: { index: destIndex },
+  /** Distinct values of a field that start with the text, e.g. for a search box. */
+  async autocomplete(index: string, text: string, field: string, size = 10, scope: SearchQuery['scope'] = {}): Promise<string[]> {
+    const result = await this.client.search<Record<string, unknown>>({
+      index,
+      size: Math.min(Math.max(size, 1), 50),
+      _source: [field],
+      query: {
+        bool: {
+          must: [{ match_phrase_prefix: { [field]: { query: text, max_expansions: 50 } } }],
+          filter: this.scopeFilters(scope),
+        },
       },
     });
-    this.logger.log(`Reindexed ${sourceIndex} to ${destIndex}`);
+    const values = result.hits.hits.map((hit) => hit._source?.[field]).filter((value): value is string => typeof value === 'string');
+    return [...new Set(values)];
+  }
+
+  async count(index: string, query: SearchQuery = {}): Promise<number> {
+    return (await this.client.count({ index, query: this.buildQuery(query) })).count;
+  }
+
+  async deleteIndex(index: string): Promise<void> {
+    await this.client.indices.delete({ index });
+  }
+
+  /** Copies one index into another, e.g. to change mappings behind an alias. */
+  async reindex(sourceIndex: string, destIndex: string): Promise<void> {
+    await this.client.reindex({ source: { index: sourceIndex }, dest: { index: destIndex }, wait_for_completion: true });
+  }
+
+  private buildQuery(query: SearchQuery): estypes.QueryDslQueryContainer {
+    const must: estypes.QueryDslQueryContainer[] = [];
+    if (query.query?.trim()) {
+      must.push({
+        multi_match: {
+          query: query.query,
+          ...(query.fields?.length ? { fields: query.fields } : {}),
+          ...(query.fuzzy ? { fuzziness: 'AUTO', prefix_length: 2 } : { type: 'best_fields' as const }),
+        },
+      });
+    }
+    const filter = [...this.scopeFilters(query.scope ?? {}), ...(query.filters ?? []).map((item) => this.buildFilter(item))];
+    if (must.length === 0 && filter.length === 0) return { match_all: {} };
+    return { bool: { must, filter } };
+  }
+
+  private scopeFilters(scope: Record<string, string | number | boolean>): estypes.QueryDslQueryContainer[] {
+    return Object.entries(scope).map(([field, value]) => ({ term: { [field]: value } }));
+  }
+
+  private buildFilter(item: SearchFilter): estypes.QueryDslQueryContainer {
+    switch (item.operator) {
+      case 'eq':
+        return { term: { [item.field]: item.value } };
+      case 'ne':
+        return { bool: { must_not: [{ term: { [item.field]: item.value } }] } };
+      case 'gt':
+      case 'gte':
+      case 'lt':
+      case 'lte':
+        return { range: { [item.field]: { [item.operator]: item.value } } };
+      case 'in':
+        return { terms: { [item.field]: item.value } };
+      case 'exists':
+        return { exists: { field: item.field } };
+    }
+  }
+
+  private buildSort(sort?: SearchSort[]): estypes.Sort | undefined {
+    if (!sort?.length) return undefined;
+    return sort.map((item) => ({ [item.field]: { order: item.order } }));
   }
 }

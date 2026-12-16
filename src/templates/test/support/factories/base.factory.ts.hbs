@@ -35,19 +35,19 @@ export abstract class BaseFactory<T, CreateInput = Partial<T>> {
   /**
    * Create a builder for fluent interface
    */
-  builder(): FactoryBuilder<T> {
-    return new FactoryBuilder<T>(this);
+  builder(): FactoryBuilder<T, CreateInput> {
+    return new FactoryBuilder<T, CreateInput>(this);
   }
 }
 
 /**
  * Factory builder for fluent creation
  */
-export class FactoryBuilder<T> {
+export class FactoryBuilder<T, CreateInput = Partial<T>> {
   private traits: Partial<T> = {};
   private afterCreate: Array<(entity: T) => T | Promise<T>> = [];
 
-  constructor(private factory: BaseFactory<T>) {}
+  constructor(private factory: BaseFactory<T, CreateInput>) {}
 
   with(traits: Partial<T>): this {
     this.traits = { ...this.traits, ...traits };

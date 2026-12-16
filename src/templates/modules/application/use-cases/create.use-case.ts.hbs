@@ -1,10 +1,14 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { type ExecutionContext{{#if tenant}}, requireTenantId{{/if}} } from "@shared/application/context/execution.context";
+import { runOnce } from "@shared/application/operations/run-once";
 import { CLOCK, type ClockPort } from "@shared/application/ports/clock.port";
 import { EVENT_BUS, type EventBusPort } from "@shared/application/ports/event-bus.port";
 import { ID_GENERATOR, type IdGeneratorPort } from "@shared/application/ports/id-generator.port";
+import { OPERATION_KEY_FACTORY, type OperationKeyFactoryPort } from "@shared/application/ports/operation-key-factory.port";
+import { OPERATION_RECEIPT_STORE, type OperationReceiptStorePort } from "@shared/application/ports/operation-receipt-store.port";
 import { UNIT_OF_WORK, type UnitOfWorkPort } from "@shared/application/ports/unit-of-work.port";
 import type { Create{{e.pascal}}Fields } from "{{a.createCommand.importPath}}";
+import { {{a.createOperationKey.className}} } from "{{a.createOperationKey.importPath}}";
 import { {{a.aggregate.className}}{{#if otherServerOwned.length}}, type Create{{e.pascal}}Input{{/if}} } from "{{a.aggregate.importPath}}";
 {{#each uniqueFields}}
 import { {{this.errorClass}} } from "{{this.errorImport}}";
@@ -24,46 +28,51 @@ export class {{a.createUseCase.className}} {
     @Inject(CLOCK) private readonly clock: ClockPort,
     @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWorkPort,
     @Inject(EVENT_BUS) private readonly events: EventBusPort,
+    @Inject(OPERATION_KEY_FACTORY) private readonly operationKeys: OperationKeyFactoryPort,
+    @Inject(OPERATION_RECEIPT_STORE) private readonly receipts: OperationReceiptStorePort,
   ) {}
 
   /** Answers the new {{e.label}}'s {{externalIdLabel}}. */
   async execute(fields: Create{{e.pascal}}Fields, context: ExecutionContext): Promise<string> {
-    return this.unitOfWork.run(async () => {
+    const claim = {{a.createOperationKey.className}}.claim(context, this.operationKeys);
+    return this.unitOfWork.run(() =>
+      runOnce(this.receipts, claim, async () => {
 {{#if tenant}}
-      const tenantId = requireTenantId(context);
+        const tenantId = requireTenantId(context);
 {{/if}}
 {{#each uniqueFields}}
 {{#if this.isServerOwned}}
 {{else}}
 {{#if this.isOptional}}
-      if (fields.{{this.name}} !== null) {
-        await this.assert{{this.pascal}}Free({{#if ../tenant}}tenantId, {{/if}}fields.{{this.name}});
-      }
+        if (fields.{{this.name}} !== null) {
+          await this.assert{{this.pascal}}Free({{#if ../tenant}}tenantId, {{/if}}fields.{{this.name}});
+        }
 {{else}}
-      await this.assert{{this.pascal}}Free({{#if ../tenant}}tenantId, {{/if}}fields.{{this.name}});
+        await this.assert{{this.pascal}}Free({{#if ../tenant}}tenantId, {{/if}}fields.{{this.name}});
 {{/if}}
 {{/if}}
 {{/each}}
-      const {{e.camel}} = {{a.aggregate.className}}.create(
-        {{a.idVo.className}}.fromString(this.ids.newAggregateId()),
-        {
-          ...fields,
+        const {{e.camel}} = {{a.aggregate.className}}.create(
+          {{a.idVo.className}}.fromString(this.ids.newAggregateId()),
+          {
+            ...fields,
 {{#if publicId}}
-          publicId: this.ids.newPublicId(),
+            publicId: this.ids.newPublicId(),
 {{/if}}
 {{#if tenant}}
-          tenantId,
+            tenantId,
 {{/if}}
 {{#if otherServerOwned.length}}
-          ...this.serverOwnedFields(context),
+            ...this.serverOwnedFields(context),
 {{/if}}
-        },
-        this.clock.now(),
-      );
-      await this.{{e.pluralCamel}}.save({{e.camel}});
-      await this.events.publish({{e.camel}}.pullEvents(), context);
-      return {{e.camel}}.{{externalIdAccess}};
-    });
+          },
+          this.clock.now(),
+        );
+        await this.{{e.pluralCamel}}.save({{e.camel}});
+        await this.events.publish({{e.camel}}.pullEvents(), context);
+        return {{e.camel}}.{{externalIdAccess}};
+      }),
+    );
   }
 {{#each uniqueFields}}
 {{#unless this.isServerOwned}}

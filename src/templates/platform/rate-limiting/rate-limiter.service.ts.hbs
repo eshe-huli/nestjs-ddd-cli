@@ -1,4 +1,5 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
+import { isIP } from 'node:net';
 import { MetricsCollector } from './metrics.collector';
 
 export interface RateLimitResult {
@@ -48,7 +49,8 @@ export class RateLimiterService {
     const resetAt = new Date(windowStart + (config.ttl * 1000));
 
     if (currentCount >= config.limit) {
-      const retryAfter = Math.ceil((entry.requests[0] + (config.ttl * 1000) - now) / 1000);
+      const oldest = entry.requests[0] ?? now;
+      const retryAfter = Math.ceil((oldest + (config.ttl * 1000) - now) / 1000);
 
       this.metrics.recordRateLimitHit(config.key, false);
 
@@ -203,19 +205,14 @@ export class RateLimiterService {
   private sanitizeIp(ip: string): string | null {
     if (!ip || typeof ip !== 'string') return null;
 
-    // Remove any port suffix
-    const cleanIp = ip.split(':')[0].trim();
-
-    // Basic IPv4 validation
-    const ipv4Regex = /^(\d{1,3}\.){3}\d{1,3}$/;
-    // Basic IPv6 validation (simplified)
-    const ipv6Regex = /^([0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}$/;
-
-    if (ipv4Regex.test(cleanIp) || ipv6Regex.test(cleanIp)) {
-      return cleanIp;
-    }
-
-    return null;
+    const candidate = ip.trim();
+    // Accepts 1.2.3.4, 1.2.3.4:8080, 2001:db8::1, [2001:db8::1]:8080 and ::ffff:1.2.3.4.
+    const bracketed = /^\[([^\]]+)\](?::\d+)?$/.exec(candidate);
+    const withoutPort = bracketed?.[1] ?? (/^[\d.]+:\d+$/.test(candidate) ? candidate.slice(0, candidate.lastIndexOf(':')) : candidate);
+    const mapped = withoutPort.toLowerCase().startsWith('::ffff:') && isIP(withoutPort.slice(7)) === 4
+      ? withoutPort.slice(7)
+      : withoutPort;
+    return isIP(mapped) === 0 ? null : mapped.toLowerCase();
   }
 
   /**

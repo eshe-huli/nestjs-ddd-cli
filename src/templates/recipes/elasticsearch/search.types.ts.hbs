@@ -1,28 +1,41 @@
+import type { estypes } from '@elastic/elasticsearch';
+
+export type FilterValue = string | number | boolean;
+
 export interface SearchQuery {
-  query: string;
+  /** Free text; empty matches everything. */
+  query?: string;
+  /** Text fields to search, from the repository's searchable fields. */
   fields?: string[];
   filters?: SearchFilter[];
   sort?: SearchSort[];
-  pagination?: SearchPagination;
+  page?: number;
+  /** 1 to 100. */
+  limit?: number;
   highlight?: boolean;
   fuzzy?: boolean;
-  fuzziness?: number | "AUTO";
+  /**
+   * Term filters always applied, e.g. { tenantId } from the execution context. Set it from
+   * verified credentials, never from request input.
+   */
+  scope?: Record<string, FilterValue>;
 }
 
-export interface SearchFilter {
-  field: string;
-  operator: "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "in" | "range" | "exists";
-  value: any;
-}
+export type SearchFilter =
+  | { field: string; operator: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte'; value: FilterValue }
+  | { field: string; operator: 'in'; value: FilterValue[] }
+  | { field: string; operator: 'exists' };
 
 export interface SearchSort {
   field: string;
-  order: "asc" | "desc";
+  order: 'asc' | 'desc';
 }
 
-export interface SearchPagination {
-  page: number;
-  limit: number;
+export interface SearchHit<T> {
+  id: string;
+  score: number | null;
+  source: T;
+  highlight?: Record<string, string[]>;
 }
 
 export interface SearchResult<T> {
@@ -31,49 +44,16 @@ export interface SearchResult<T> {
   page: number;
   limit: number;
   totalPages: number;
-  aggregations?: Record<string, any>;
-}
-
-export interface SearchHit<T> {
-  id: string;
-  score: number;
-  source: T;
-  highlight?: Record<string, string[]>;
 }
 
 export interface IndexConfig {
   index: string;
-  settings?: {
-    numberOfShards?: number;
-    numberOfReplicas?: number;
-    refreshInterval?: string;
-    analysis?: {
-      analyzer?: Record<string, any>;
-      tokenizer?: Record<string, any>;
-      filter?: Record<string, any>;
-    };
-  };
-  mappings?: {
-    properties: Record<string, MappingProperty>;
-  };
+  /** Elasticsearch's own settings (snake_case), e.g. { number_of_shards: 1 }. */
+  settings?: estypes.IndicesIndexSettings;
+  mappings?: estypes.MappingTypeMapping;
 }
 
-export interface MappingProperty {
-  type: "text" | "keyword" | "long" | "integer" | "double" | "boolean" | "date" | "nested" | "object";
-  analyzer?: string;
-  searchAnalyzer?: string;
-  fields?: Record<string, MappingProperty>;
-  properties?: Record<string, MappingProperty>;
-  index?: boolean;
-}
-
-export interface AutocompleteQuery {
-  query: string;
-  field: string;
-  size?: number;
-  filters?: SearchFilter[];
-}
-
-export interface AutocompleteResult {
-  suggestions: string[];
+export interface BulkResult {
+  indexed: number;
+  failed: Array<{ id: string; reason: string }>;
 }

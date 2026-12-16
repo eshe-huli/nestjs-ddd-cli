@@ -126,11 +126,12 @@ export function Retry(options?: Partial<RetryOptions>): MethodDecorator {
  * Fibonacci backoff calculator
  */
 export function fibonacciDelay(attempt: number, baseDelay: number): number {
-  const fib = [1, 1];
+  let previous = 1;
+  let current = 1;
   for (let i = 2; i <= attempt; i++) {
-    fib[i] = fib[i - 1] + fib[i - 2];
+    [previous, current] = [current, previous + current];
   }
-  return fib[attempt] * baseDelay;
+  return current * baseDelay;
 }
 
 /**

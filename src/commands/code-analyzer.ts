@@ -158,6 +158,27 @@ export async function analyzeCode(
   return report;
 }
 
+const globalFilterCache = new Map<string, boolean>();
+
+/** Whether the project maps errors to responses in one place (APP_FILTER or useGlobalFilters). */
+function hasGlobalExceptionFilter(basePath: string): boolean {
+  const cached = globalFilterCache.get(basePath);
+  if (cached !== undefined) return cached;
+  const search = (directory: string): boolean =>
+    fs.existsSync(directory) &&
+    fs.readdirSync(directory, { withFileTypes: true }).some((entry) => {
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) return entry.name !== 'node_modules' && search(full);
+      return (
+        entry.name.endsWith('.ts') &&
+        /APP_FILTER|useGlobalFilters/.test(fs.readFileSync(full, 'utf-8'))
+      );
+    });
+  const found = search(path.join(basePath, 'src'));
+  globalFilterCache.set(basePath, found);
+  return found;
+}
+
 async function analyzeFile(
   filePath: string,
   basePath: string,
@@ -170,7 +191,6 @@ async function analyzeFile(
 
   // Determine file type
   const isDomain = filePath.includes('/domain/');
-  const isInfrastructure = filePath.includes('/infrastructure/');
   const isController = filePath.includes('.controller.ts');
   const isService = filePath.includes('.service.ts');
   const isEntity = filePath.includes('.entity.ts');
@@ -224,15 +244,11 @@ async function analyzeFile(
 
   // Rule: Leaky Repository
   if (isRepository && shouldRunRule('leaky-repository', enabledRules)) {
-    const leakyPatterns = [
-      /QueryBuilder/,
-      /EntityManager/,
-      /getRepository/,
-      /createQueryBuilder.*public/,
-    ];
-
-    for (const pattern of leakyPatterns) {
-      if (pattern.test(content)) {
+    // Adapters use the ORM inside; what must not leak is an ORM type in a method's signature.
+    const signatures =
+      content.match(/^\s*(?:public\s+)?(?:async\s+)?\w+\s*\([^)]*\)\s*:\s*[^{;]+/gm) ?? [];
+    for (const signature of signatures) {
+      if (/QueryBuilder|EntityManager|Repository<|SelectQueryBuilder/.test(signature)) {
         addViolation(report, {
           rule: 'leaky-repository',
           severity: 'error',
@@ -267,7 +283,6 @@ async function analyzeFile(
 
   // Rule: Missing Validation
   if (isDto && shouldRunRule('missing-validation', enabledRules)) {
-    const hasClassValidator = content.includes('class-validator');
     const propertyCount = (content.match(/^\s+\w+[?]?:\s+\w+/gm) || []).length;
     const validatorCount = (content.match(/@Is\w+|@Min|@Max|@Length|@Matches/g) || []).length;
 
@@ -310,7 +325,11 @@ async function analyzeFile(
   }
 
   // Rule: Missing Error Handling
-  if ((isService || isController) && shouldRunRule('missing-error-handling', enabledRules)) {
+  if (
+    (isService || isController) &&
+    !hasGlobalExceptionFilter(basePath) &&
+    shouldRunRule('missing-error-handling', enabledRules)
+  ) {
     const asyncMethods = content.match(/async\s+\w+\s*\([^)]*\)[^{]*\{[^}]+\}/g) || [];
 
     for (const method of asyncMethods) {
@@ -427,7 +446,7 @@ function printTextReport(report: AnalysisReport): void {
     }
 
     for (const [rule, violations] of byRule) {
-      const severity = violations[0].severity;
+      const severity = violations[0]?.severity ?? 'info';
       const color =
         severity === 'error' ? chalk.red : severity === 'warning' ? chalk.yellow : chalk.gray;
 

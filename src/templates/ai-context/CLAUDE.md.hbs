@@ -17,7 +17,9 @@ src/
 │   ├── database/                  data source, unit of work [EFFECT]
 │   ├── auth/                      authentication, permission guard [INTENT]
 │   ├── event-backbone/            event bus, outbox [EVENT]
-│   └── http/                      error filter, interceptors, pipes [EDGE]
+│   ├── operations/                operation receipts: each operation applied once [EFFECT]
+│   ├── http/                      error filter, access log, validation, correlation IDs [EDGE]
+│   └── health/                    GET /health and /health/ready, open to probes
 ├── connectors/<provider>/         one client per provider or owner service [PORT]
 ├── modules/<module>/
 │   ├── index.ts, contracts/       the module's only door
@@ -68,7 +70,7 @@ laid out like the CLI's `src/templates/`.
 - **TYPE**: vocabularies are `as const` types; money is exact (`Money`, decimal strings at the edge).
 - **METHOD**: new behavior is a new named method, never a flag on an old one.
 - **DATA**: data is keyed for how it is read.
-- **EFFECT**: one operation key per business operation; writes and their outbox rows commit together; unknown outcomes are reconciled, never retried blind.
+- **EFFECT**: one operation key per business operation; writes and their outbox rows commit together; unknown outcomes are reconciled, never retried blind. Each write use case runs inside `runOnce` with the claim from its `application/operations/<command>.operation-key.ts`: a retry with the same `Idempotency-Key` gets the first answer, the same key with another request gets 422. Key an operation by business fields there when it has a natural key.
 - **EDGE**: settings validated at boot; errors leak nothing; randomness and crypto come from the platform.
 
 Every route requires a permission unless marked `@Public()`; the permission

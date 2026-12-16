@@ -19,6 +19,18 @@ export interface ExecutionContext {
   readonly authorizationReference: string | null;
   /** ID of the message that caused this call; null when it started at the edge. */
   readonly causationId: string | null;
+  /** The caller's key for this attempt and a fingerprint of what it asked (EFFECT); null when it sent none. */
+  readonly operation: OperationAttempt | null;
+}
+
+/**
+ * One attempt at an operation, as the caller named it: the Idempotency-Key
+ * header at the edge, or the ID of the message that started the work.
+ */
+export interface OperationAttempt {
+  readonly reference: string;
+  /** SHA-256 of what was asked, so one key cannot stand for two different requests. */
+  readonly fingerprint: string;
 }
 
 /** The context of work caused by a message from outside, such as a consumed event. */

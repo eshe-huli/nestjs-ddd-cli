@@ -161,7 +161,8 @@ export class CsrfMiddleware implements NestMiddleware {
     }
 
     const token = req.headers['x-csrf-token'] as string;
-    const sessionId = req.session?.id || req.headers['x-session-id'] as string;
+    const session = (req as Request & { session?: { id?: string } }).session;
+    const sessionId = session?.id || (req.headers['x-session-id'] as string | undefined);
 
     if (!token || !sessionId) {
       throw new BadRequestException('CSRF token missing');

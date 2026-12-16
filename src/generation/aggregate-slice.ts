@@ -4,6 +4,7 @@ import { EntityModel } from './entity-model';
 import { emit } from './render';
 import { Project } from './project';
 import { addToRegistry } from './wiring';
+import { withArticle } from '../utils/naming.utils';
 
 export interface SliceParts {
   /** Aggregate, ID, vocabularies, errors, events, repository port. */
@@ -109,12 +110,29 @@ export async function generateAggregateSlice(
   }
 
   if (parts.application) {
+    const operationKey = (key: typeof a.createOperationKey, operation: string, action: string) =>
+      write(key, 'application/operations/operation-key.ts.hbs', {
+        ...model,
+        k: key,
+        operation,
+        action,
+      });
+    await operationKey(
+      a.createOperationKey,
+      model.operations.create,
+      `creation of ${withArticle(model.e.label)}`,
+    );
     await write(a.createCommand, 'application/commands/create.command.ts.hbs');
     await write(a.createHandler, 'application/commands/create.handler.ts.hbs');
     await write(a.createUseCase, 'application/use-cases/create.use-case.ts.hbs');
     const handlers = [a.createHandler];
     const useCases = [a.createUseCase];
     if (model.updateEnabled) {
+      await operationKey(
+        a.updateOperationKey,
+        model.operations.update,
+        `change to ${withArticle(model.e.label)}`,
+      );
       await write(a.updateCommand, 'application/commands/update.command.ts.hbs');
       await write(a.updateHandler, 'application/commands/update.handler.ts.hbs');
       await write(a.updateUseCase, 'application/use-cases/update.use-case.ts.hbs');
@@ -122,6 +140,11 @@ export async function generateAggregateSlice(
       useCases.push(a.updateUseCase);
     }
     if (model.deleteEnabled) {
+      await operationKey(
+        a.deleteOperationKey,
+        model.operations.delete,
+        `deletion of ${withArticle(model.e.label)}`,
+      );
       await write(a.deleteCommand, 'application/commands/delete.command.ts.hbs');
       await write(a.deleteHandler, 'application/commands/delete.handler.ts.hbs');
       await write(a.deleteUseCase, 'application/use-cases/delete.use-case.ts.hbs');

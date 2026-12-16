@@ -1,0 +1,23 @@
+import { MigrationInterface, QueryRunner } from "typeorm";
+
+/** Creates operation_receipts: one row per operation key, so each business operation applies once (EFFECT). */
+export class CreateOperationReceipts{{timestamp}} implements MigrationInterface {
+  name = "CreateOperationReceipts{{timestamp}}";
+
+  async up(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`
+      CREATE TABLE "operation_receipts" (
+        "operation_key" uuid PRIMARY KEY,
+        "operation" varchar(200) NOT NULL,
+        "fingerprint" char(64) NOT NULL,
+        "result" jsonb,
+        "recorded_at" timestamptz NOT NULL
+      )
+    `);
+    await queryRunner.query(`CREATE INDEX "ix_operation_receipts_recorded_at" ON "operation_receipts" ("recorded_at")`);
+  }
+
+  async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`DROP TABLE "operation_receipts"`);
+  }
+}

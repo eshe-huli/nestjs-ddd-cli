@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import * as fs from 'fs-extra';
-import { readTemplate, writeFile } from '../../utils/file.utils';
+import { readTemplate, writeFileOnce } from '../../utils/file.utils';
 import { layoutPath } from '../../layout/layout';
 
 const files = [
@@ -28,6 +28,6 @@ export async function applyKafkaConsumerRecipe(basePath: string, dryRun = false)
   }
   for (const file of planned) {
     if (dryRun) console.log(`Would generate: ${file.target}`);
-    else if (!(await fs.pathExists(file.target))) await writeFile(file.target, file.content);
+    else if (!(await fs.pathExists(file.target))) await writeFileOnce(file.target, file.content);
   }
 }

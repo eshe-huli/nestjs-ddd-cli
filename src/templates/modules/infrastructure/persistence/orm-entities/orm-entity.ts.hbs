@@ -1,10 +1,13 @@
-import { Column, Entity{{#if ormIndexes.length}}, Index{{/if}} } from "typeorm";
+import { {{#if ormChecks.length}}Check, {{/if}}Column, Entity, Index } from "typeorm";
 import { BaseOrmEntity } from "@platform/database/base.orm-entity";
 
 /** The {{table}} row. Only the persistence mapper turns it into {{withArticle a.aggregate.className}} (MODEL). */
 @Entity({ name: "{{table}}" })
 {{#each ormIndexes}}
 @Index("{{this.name}}", [{{this.properties}}], { unique: {{this.unique}}{{#if this.where}}, where: '{{this.where}}'{{/if}} })
+{{/each}}
+{{#each ormChecks}}
+@Check("{{this.name}}", `{{this.expression}}`)
 {{/each}}
 export class {{a.ormEntity.className}} extends BaseOrmEntity {
 {{#each fields}}

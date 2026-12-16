@@ -1,0 +1,54 @@
+import { Check, Column, Entity, Index, JoinColumn, ManyToOne, PrimaryColumn } from 'typeorm';
+import { WebhookEndpointOrmEntity } from './webhook-endpoint.orm-entity';
+
+export type WebhookDeliveryStatus = 'pending' | 'delivered' | 'failed';
+
+/** One event for one endpoint: an outbox row kept until the endpoint answers 2xx or retries run out (EFFECT). */
+@Entity({ name: 'webhook_deliveries' })
+@Index('ux_webhook_deliveries_operation', ['endpointId', 'operationKey'], { unique: true })
+@Index('ix_webhook_deliveries_due', ['status', 'nextAttemptAt'])
+@Check('ck_webhook_deliveries_status', `"status" IN ('pending', 'delivered', 'failed')`)
+export class WebhookDeliveryOrmEntity {
+  /** Sent as webhook-id, the same on every retry, so the receiver applies each delivery once. */
+  @PrimaryColumn({ type: 'uuid' })
+  id!: string;
+
+  @Column({ name: 'endpoint_id', type: 'uuid' })
+  endpointId!: string;
+
+  @ManyToOne(() => WebhookEndpointOrmEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'endpoint_id', foreignKeyConstraintName: 'fk_webhook_deliveries_endpoint' })
+  endpoint?: WebhookEndpointOrmEntity;
+
+  @Column({ name: 'event_type', type: 'varchar', length: 200 })
+  eventType!: string;
+
+  /** The business operation behind it: enqueueing the same operation again adds nothing. */
+  @Column({ name: 'operation_key', type: 'varchar', length: 200 })
+  operationKey!: string;
+
+  /** The exact JSON sent and signed, kept byte for byte so every retry carries the same body. */
+  @Column({ name: 'body', type: 'text' })
+  body!: string;
+
+  @Column({ name: 'status', type: 'varchar', length: 16 })
+  status!: WebhookDeliveryStatus;
+
+  @Column({ name: 'attempts', type: 'integer', default: 0 })
+  attempts!: number;
+
+  @Column({ name: 'next_attempt_at', type: 'timestamptz' })
+  nextAttemptAt!: Date;
+
+  @Column({ name: 'last_response_status', type: 'integer', nullable: true })
+  lastResponseStatus!: number | null;
+
+  @Column({ name: 'last_error', type: 'text', nullable: true })
+  lastError!: string | null;
+
+  @Column({ name: 'delivered_at', type: 'timestamptz', nullable: true })
+  deliveredAt!: Date | null;
+
+  @Column({ name: 'created_at', type: 'timestamptz' })
+  createdAt!: Date;
+}

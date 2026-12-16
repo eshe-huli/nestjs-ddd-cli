@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { platformDir } from '../layout/layout';
-import { renderTemplateSync } from '../generation/render';
+import { renderTemplateSync, writeOnceSync } from '../generation/render';
 
 export interface I18nOptions {
   path?: string;
@@ -29,28 +29,23 @@ export async function setupI18n(basePath: string, options: I18nOptions = {}): Pr
 
   // Generate i18n module
   const moduleContent = generateI18nModule(options);
-  fs.writeFileSync(path.join(sharedPath, 'i18n.module.ts'), moduleContent);
-  console.log(chalk.green(`  ✓ Created i18n module`));
+  writeOnceSync(path.join(sharedPath, 'i18n.module.ts'), moduleContent);
 
   // Generate i18n service
   const serviceContent = generateI18nService();
-  fs.writeFileSync(path.join(sharedPath, 'i18n.service.ts'), serviceContent);
-  console.log(chalk.green(`  ✓ Created i18n service`));
+  writeOnceSync(path.join(sharedPath, 'i18n.service.ts'), serviceContent);
 
   // Generate translation loader
   const loaderContent = generateTranslationLoader();
-  fs.writeFileSync(path.join(sharedPath, 'translation.loader.ts'), loaderContent);
-  console.log(chalk.green(`  ✓ Created translation loader`));
+  writeOnceSync(path.join(sharedPath, 'translation.loader.ts'), loaderContent);
 
   // Generate locale interceptor
   const interceptorContent = generateLocaleInterceptor();
-  fs.writeFileSync(path.join(sharedPath, 'locale.interceptor.ts'), interceptorContent);
-  console.log(chalk.green(`  ✓ Created locale interceptor`));
+  writeOnceSync(path.join(sharedPath, 'locale.interceptor.ts'), interceptorContent);
 
   // Generate i18n decorators
   const decoratorContent = generateI18nDecorators();
-  fs.writeFileSync(path.join(sharedPath, 'i18n.decorators.ts'), decoratorContent);
-  console.log(chalk.green(`  ✓ Created i18n decorators`));
+  writeOnceSync(path.join(sharedPath, 'i18n.decorators.ts'), decoratorContent);
 
   // Generate sample locale files
   generateSampleLocales(localesPath, options);
@@ -204,12 +199,10 @@ function generateSampleLocales(localesPath: string, options: I18nOptions): void 
       fs.mkdirSync(localeDir, { recursive: true });
     }
 
-    const trans = translations[locale] || translations.en;
+    const trans = translations[locale] ?? translations['en'] ?? {};
 
     for (const [namespace, content] of Object.entries(trans)) {
-      fs.writeFileSync(path.join(localeDir, `${namespace}.json`), JSON.stringify(content, null, 2));
+      writeOnceSync(path.join(localeDir, `${namespace}.json`), JSON.stringify(content, null, 2));
     }
-
-    console.log(chalk.green(`  ✓ Created locale files for: ${locale}`));
   }
 }

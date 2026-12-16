@@ -32,7 +32,7 @@ export class InMemorySnapshotStore implements ISnapshotStore {
   async getLatest(aggregateId: string): Promise<Snapshot | null> {
     for (const [key, snapshots] of this.snapshots) {
       if (key.endsWith(`:${aggregateId}`)) {
-        return snapshots[snapshots.length - 1];
+        return snapshots.at(-1) ?? null;
       }
     }
     return null;

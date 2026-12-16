@@ -1,0 +1,66 @@
+import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { NotificationDispatcher } from './notification.dispatcher';
+import { NOTIFICATION_SETTINGS, type NotificationSettings } from './notification.settings';
+
+/** Polls for due notifications, and sends at once when a commit enqueues some. Stops cleanly on shutdown. */
+@Injectable()
+export class NotificationWorker implements OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly logger = new Logger(NotificationWorker.name);
+  private timer: NodeJS.Timeout | undefined;
+  private running: Promise<void> | undefined;
+  private wakeRequested = false;
+  private stopped = false;
+
+  constructor(
+    private readonly dispatcher: NotificationDispatcher,
+    @Inject(NOTIFICATION_SETTINGS) private readonly settings: NotificationSettings,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    if (this.settings.workerEnabled) this.schedule(0);
+  }
+
+  /** Sends now instead of at the next poll; called after a commit that enqueued notifications. */
+  wake(): void {
+    if (!this.settings.workerEnabled || this.stopped) return;
+    if (this.running) {
+      this.wakeRequested = true;
+      return;
+    }
+    this.schedule(0);
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    this.stopped = true;
+    clearTimeout(this.timer);
+    await this.running;
+  }
+
+  private schedule(delayMs: number): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.tick(), delayMs);
+    this.timer.unref();
+  }
+
+  private async tick(): Promise<void> {
+    if (this.stopped || this.running) return;
+    this.running = this.drain();
+    await this.running;
+    this.running = undefined;
+    if (!this.stopped) {
+      this.schedule(this.wakeRequested ? 0 : this.settings.pollIntervalMs);
+      this.wakeRequested = false;
+    }
+  }
+
+  private async drain(): Promise<void> {
+    try {
+      // A full batch means more may be due: keep going until a batch comes back short.
+      while (!this.stopped && (await this.dispatcher.dispatchDue()) === this.settings.batchSize) {
+        // next batch
+      }
+    } catch (error) {
+      this.logger.error('Notification dispatch failed', error instanceof Error ? error.stack : String(error));
+    }
+  }
+}

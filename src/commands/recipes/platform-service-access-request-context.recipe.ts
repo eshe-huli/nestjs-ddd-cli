@@ -1,6 +1,6 @@
 import * as path from 'path';
 import chalk from 'chalk';
-import { ensureDir, fileExists, readTemplate, writeFile } from '../../utils/file.utils';
+import { ensureDir, fileExists, readTemplate, writeFileOnce } from '../../utils/file.utils';
 import { applyPlatformContextRecipe } from './platform-context.recipe';
 import { layoutPath } from '../../layout/layout';
 
@@ -63,7 +63,7 @@ export async function applyPlatformServiceAccessRequestContextRecipe(
 
   for (const template of recipeTemplates) {
     const content = await readTemplate(path.join(templatePath, template.source));
-    await writeFile(layoutPath(basePath, template.target), content);
+    await writeFileOnce(layoutPath(basePath, template.target), content);
   }
 
   const envExamplePath = path.join(basePath, '.env.example');
@@ -76,7 +76,7 @@ export async function applyPlatformServiceAccessRequestContextRecipe(
     : envExamplePath;
   const envContent = await readTemplate(path.join(templatePath, 'env.example.hbs'));
   await ensureDir(path.dirname(targetExamplePath));
-  await writeFile(targetExamplePath, envContent);
+  await writeFileOnce(targetExamplePath, envContent);
 
   console.log(chalk.green('  ✓ Platform request context contract'));
   console.log(chalk.green('  ✓ Service Access lease introspection client and guard'));

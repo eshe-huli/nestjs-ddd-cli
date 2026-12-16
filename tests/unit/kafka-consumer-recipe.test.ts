@@ -28,7 +28,9 @@ describe('Kafka consumer recipe', () => {
 
   it('dispatches a no-write preview and rejects inherited recipe names', async () => {
     await applyRecipe('kafka-consumer', { path: root, dryRun: true, installDeps: true });
-    await applyRecipe('toString', { path: root });
+    await expect(applyRecipe('toString', { path: root })).rejects.toThrow(
+      'Unknown recipe: toString',
+    );
     expect(await fs.readdir(root)).toEqual([]);
   });
 

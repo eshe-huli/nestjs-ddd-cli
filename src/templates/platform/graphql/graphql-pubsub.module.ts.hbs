@@ -1,0 +1,12 @@
+import { Global, Module } from '@nestjs/common';
+import { PubSubService } from './pubsub.service';
+import { ConnectionManager } from './connection-manager';
+import { SubscriptionGuard } from './subscription.guard';
+
+/** One PubSub for every module's subscriptions: import it once, next to GraphQLModule. */
+@Global()
+@Module({
+  providers: [PubSubService, ConnectionManager, SubscriptionGuard],
+  exports: [PubSubService, ConnectionManager, SubscriptionGuard],
+})
+export class GraphqlPubSubModule {}

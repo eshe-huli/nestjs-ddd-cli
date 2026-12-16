@@ -1,0 +1,53 @@
+import { MigrationInterface, QueryRunner } from "typeorm";
+
+/** Creates webhook_endpoints and webhook_deliveries, the outbox of outgoing webhooks (EFFECT). */
+export class CreateWebhooks{{timestamp}} implements MigrationInterface {
+  name = "CreateWebhooks{{timestamp}}";
+
+  async up(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`
+      CREATE TABLE "webhook_endpoints" (
+        "id" uuid PRIMARY KEY,
+        "name" varchar(200) NOT NULL,
+        "url" text NOT NULL,
+        "events" text[] NOT NULL,
+        "signing_secret" text NOT NULL,
+        "active" boolean NOT NULL DEFAULT true,
+        "consecutive_failures" integer NOT NULL DEFAULT 0,
+        "disabled_reason" text,
+        "created_at" timestamptz NOT NULL,
+        "updated_at" timestamptz NOT NULL
+      )
+    `);
+    await queryRunner.query(`
+      CREATE TABLE "webhook_deliveries" (
+        "id" uuid PRIMARY KEY,
+        "endpoint_id" uuid NOT NULL,
+        "event_type" varchar(200) NOT NULL,
+        "operation_key" varchar(200) NOT NULL,
+        "body" text NOT NULL,
+        "status" varchar(16) NOT NULL,
+        "attempts" integer NOT NULL DEFAULT 0,
+        "next_attempt_at" timestamptz NOT NULL,
+        "last_response_status" integer,
+        "last_error" text,
+        "delivered_at" timestamptz,
+        "created_at" timestamptz NOT NULL,
+        CONSTRAINT "ck_webhook_deliveries_status" CHECK ("status" IN ('pending', 'delivered', 'failed')),
+        CONSTRAINT "fk_webhook_deliveries_endpoint" FOREIGN KEY ("endpoint_id")
+          REFERENCES "webhook_endpoints" ("id") ON DELETE CASCADE
+      )
+    `);
+    await queryRunner.query(
+      `CREATE UNIQUE INDEX "ux_webhook_deliveries_operation" ON "webhook_deliveries" ("endpoint_id", "operation_key")`,
+    );
+    await queryRunner.query(
+      `CREATE INDEX "ix_webhook_deliveries_due" ON "webhook_deliveries" ("status", "next_attempt_at")`,
+    );
+  }
+
+  async down(queryRunner: QueryRunner): Promise<void> {
+    await queryRunner.query(`DROP TABLE "webhook_deliveries"`);
+    await queryRunner.query(`DROP TABLE "webhook_endpoints"`);
+  }
+}

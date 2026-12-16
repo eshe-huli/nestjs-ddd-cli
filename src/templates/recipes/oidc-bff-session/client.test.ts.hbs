@@ -1,6 +1,5 @@
-import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from 'jose';
+import { exportJWK, generateKeyPair, SignJWT, type JWK, type JWTPayload } from 'jose';
 import {
   createOidcBffClient,
   OidcInvalidGrantError,
@@ -34,13 +33,18 @@ const config: OidcBffConfig = Object.freeze({
   },
   authorizationParameters: { audience: 'https://api.example.test' },
 });
-const keyPair = await generateKeyPair('RS256', { modulusLength: 2048, extractable: true });
-const publicKey = {
-  ...(await exportJWK(keyPair.publicKey)),
-  kid: 'synthetic-signing-key',
-  alg: 'RS256',
-  use: 'sig',
-};
+// Globals (describe, test, expect, beforeAll) run under both bun test and Jest.
+let keyPair: Awaited<ReturnType<typeof generateKeyPair>>;
+let publicKey: JWK;
+beforeAll(async () => {
+  keyPair = await generateKeyPair('RS256', { modulusLength: 2048, extractable: true });
+  publicKey = {
+    ...(await exportJWK(keyPair.publicKey)),
+    kid: 'synthetic-signing-key',
+    alg: 'RS256',
+    use: 'sig',
+  };
+});
 const metadata = {
   issuer: ISSUER,
   authorization_endpoint: `${ISSUER}oauth2/auth`,
@@ -145,7 +149,7 @@ describe('OIDC authorization code flow', () => {
     expect(url.href).not.toContain(config.clientSecret);
     expect(url.href).not.toContain(pending.codeVerifier);
     expect(calls).toHaveLength(1);
-    expect(calls[0].init.headers).toEqual({ Accept: 'application/json' });
+    expect(calls[0]!.init.headers).toEqual({ Accept: 'application/json' });
   });
   test('exchanges with exact callback and Basic client authentication, verifies real RSA signature and returns immutable evidence', async () => {
     const { client, calls, idToken } = await fixture();
@@ -244,7 +248,7 @@ describe('OIDC authorization code flow', () => {
     input.clientSecret = 'changed';
     input.scopes.push('wrong');
     await client.exchangeAuthorizationCode(exchange);
-    expect(new Headers(calls[1].init.headers).get('Authorization')).toBe(
+    expect(new Headers(calls[1]!.init.headers).get('Authorization')).toBe(
       `Basic ${Buffer.from('web-client:synthetic%3Asecret%2Bencoded').toString('base64')}`,
     );
   });
@@ -294,7 +298,7 @@ describe('signed identity evidence', () => {
   test('rejects an ID token whose signature is changed', async () => {
     const idToken = await signed(),
       parts = idToken.split('.');
-    parts[2] = `${parts[2][0] === 'A' ? 'B' : 'A'}${parts[2].slice(1)}`;
+    parts[2] = `${parts[2]![0] === 'A' ? 'B' : 'A'}${parts[2]!.slice(1)}`;
     const { client } = await fixture({ tokenString: parts.join('.') });
     await expect(client.exchangeAuthorizationCode(exchange)).rejects.toMatchObject({
       reason: 'id_token',

@@ -37,10 +37,12 @@ npm install -g nestjs-ddd-cli
 ## Quick Start
 
 ```bash
-# A new service, then its first aggregate (the kernel and platform come with it)
+# A new service (add --package-manager bun to run it on Bun), then its first aggregate
 ddd init my-service
 cd my-service
 ddd scaffold Invoice -m billing --fields "amount:money status:enum:open,paid tenantId:uuid:serverOwned"
+npm run migration:run    # DATABASE_URL comes from .env
+npm run start:dev        # the API description is at /docs outside production
 
 # An outside system behind a domain port
 ddd g port PaymentGateway -m billing
@@ -98,12 +100,12 @@ The recipe never installs dependencies or rewrites application configuration.
 
 | Command | Description |
 |---------|-------------|
-| `ddd init <name>` | Initialize a NestJS project with the 4.0 layout |
+| `ddd init <name>` | Create a service from the CLI's own templates: strict TypeScript, Nest 12, TypeORM, the kernel and platform, migrations, health probes. No global Nest CLI; `--package-manager bun` runs it on Bun |
 | `ddd scaffold <entity> -m <module>` | One aggregate end to end: domain, application, persistence, read side and HTTP transport |
 | `ddd generate <type> <name> -m <module>` | One item in its place: `module`, `entity`, `controller`, `usecase`, `command`, `query`, `event`, `service`, `dto`, `value-object`, `port`, `all` |
 | `ddd provider <name> -m <module> --port <port>` | Connect a module to an outside system: the connector in `src/connectors/<name>` once, the adapter and mapper in the module |
 | `ddd recipe [name]` | Apply a platform pattern (sign-in, outbox, caching and more) |
-| `ddd shared` | Write the kernel (`src/shared`) and platform (`src/platform`); every generator does this when they are missing |
+| `ddd shared` | Write the kernel (`src/shared`) and platform (`src/platform`), or bring them to this release; every generator does this first. Files you never changed are upgraded; a file you changed is kept, and its new version goes to `.ddd/upgrade/` to merge |
 
 ```bash
 ddd generate dto CreateProduct -m inventory --kind request
@@ -116,23 +118,29 @@ both write `GetPaymentQuery` and `GetPaymentHandler`.
 
 | Command | Description |
 |---------|-------------|
-| `ddd security-patterns` | RBAC, encryption, OWASP middleware, JWT security |
-| `ddd circuit-breaker` | Resilience patterns (retry, timeout, fallback) |
-| `ddd observability` | OpenTelemetry distributed tracing |
+| `ddd security` | Local roles for the permission guard, field encryption, OWASP middleware, JWT verification |
+| `ddd resilience` | Resilience patterns (circuit breaker, retry, timeout, fallback, bulkhead) |
+| `ddd tracing` | OpenTelemetry distributed tracing |
 | `ddd feature-flags` | Feature flags with A/B testing support |
-| `ddd caching-advanced` | Multi-layer caching strategies |
-| `ddd db-optimization` | DataLoader, query analyzer, connection pooling |
-| `ddd database-seeding` | Seed runner with fixture factories |
-| `ddd health-probes` | Kubernetes liveness/readiness/startup probes |
-| `ddd metrics-prometheus` | Prometheus metrics with Grafana dashboard |
-| `ddd graphql-subscriptions` | Real-time GraphQL with PubSub |
+| `ddd caching` | Multi-layer caching strategies |
+| `ddd db-optimize` | DataLoader, query analyzer, connection pooling |
+| `ddd seeding` | Seed runner with fixture factories |
+| `ddd metrics` | Prometheus metrics with Grafana dashboard |
+| `ddd graphql-subscriptions -m <module>` | GraphQL subscriptions for a module's events, each gated by a permission; Redis pub/sub across replicas |
 
 ### Utility Commands
 
 | Command | Description |
 |---------|-------------|
+| `ddd deploy` | Dockerfile (Node or Bun), docker-compose with PostgreSQL and a migration step, GitHub or GitLab CI, Kubernetes manifests (`--kubernetes`) |
+| `ddd deploy-migrations` | A migration runner and an Argo PreSync Job pinned to an image digest |
+| `ddd doctor` | Check the project's health and DDD structure |
 | `ddd update` | Update CLI to latest version |
 | `ddd update-deps` | Update project dependencies |
+
+The generated service answers `GET /health` (the process serves requests) and
+`GET /health/ready` (it can also reach its database), outside authentication
+and the API description.
 
 ## Field-Aware Generation
 
@@ -198,19 +206,18 @@ The CLI generates security-hardened code following OWASP Top 10:
 ### Generated Security Patterns
 
 ```bash
-ddd security-patterns
+ddd security
 ```
 
 Creates:
 - **Encryption Service** - AES-256-GCM with PBKDF2 (600,000 iterations)
-- **RBAC/ABAC Service** - Role and attribute-based access control
+- **RBAC/ABAC Service** - Local roles plugged into the platform's permission guard (`RbacPermissionCheckerAdapter`)
 - **OWASP Middleware** - XSS, SQL injection, path traversal prevention
-- **JWT Security** - Algorithm confusion prevention, claim validation
+- **JWT Security** - Signature verification (HS, RS, PS, ES), algorithm confusion prevention, claim validation
 - **CORS Configuration** - Strict origin validation
 - **Cookie Security** - HttpOnly, Secure, SameSite flags
 - **Security Headers** - CSP, HSTS, X-Frame-Options, Permissions-Policy
 - **Input Sanitizer** - HTML, shell, filename, URL sanitization
-- **Secret Vault** - Encrypted secret storage with rotation
 
 ### Built-in Protections
 
@@ -228,7 +235,7 @@ Creates:
 ddd recipe
 
 # Apply with dependency installation
-ddd recipe auth-jwt --install-deps
+ddd recipe oidc-resource-server --install-deps
 ddd recipe event-backbone --install-deps
 ddd recipe oidc-dashboard --install-deps
 ddd recipe platform-service-access-request-context
@@ -238,12 +245,14 @@ ddd recipe jest-cjs-compat --path /path/to/service --dry-run
 
 | Recipe | Description |
 |--------|-------------|
-| `auth-jwt` | JWT authentication with guards and decorators |
 | `oidc-resource-server` | Verify OIDC access tokens and bind the caller into the platform's `AuthModule` |
 | `platform-parc-authorization` | Decide each route's permission with PARC through `src/connectors/parc` |
-| `audit-log` | Entity change tracking with sensitive data masking |
-| `caching` | Redis caching with decorators |
 | `event-backbone` | Postgres event store/outbox source of truth with Pulsar transport |
+| `webhooks` | Outgoing webhooks: an outbox in the use case's transaction, Standard Webhooks signatures, timed retries, private-address guard |
+| `message-queue` | RabbitMQ: confirmed publishes, `@Subscribe` consumers, timed retries and dead-letter queues, reconnects on its own |
+| `elasticsearch` | Elasticsearch 9: per-index field allowlists, tenant scope, bulk indexing, autocomplete; runs on Node and Bun |
+| `file-upload` | Uploads behind a storage port: local disk or S3-compatible (MinIO, Garage, R2), safe keys, content checks |
+| `notifications` | Notification outbox: typed templates, sent once per operation key, retries, SMTP e-mail; SMS and push as channel adapters |
 | `business-reference-identifiers` | Human-readable sidecar references beside canonical IDs |
 | `platform-service-runtime` | Service manifest, capabilities, actions, events, dependencies, and health contract |
 | `platform-service-access-request-context` | Fail-closed Service Access lease introspection before route-specific PARC authorization |
@@ -253,8 +262,13 @@ ddd recipe jest-cjs-compat --path /path/to/service --dry-run
 | `jest-cjs-compat` | Node/Jest-only CommonJS transformation of ESM Nest configuration; production TypeScript and dependency versions stay intact |
 | `bounded-json-http` | Fixed-origin GET/form/JSON transport without framework dependencies or domain admission policy |
 
-`pagination`, `soft-delete` and `joi-env` are part of the 4.0 kernel and
-platform; `ddd recipe <name>` says where each one lives.
+`pagination`, `soft-delete`, `joi-env`, `health` and `service-foundation` are
+part of the kernel and platform; `audit-log`, `caching`, `filtering`,
+`rate-limiting`, `api-versioning`, `test-factories` and `event-sourcing` are
+the `ddd` commands of the same name (one implementation per concept);
+`auth-jwt` and `oauth2` give way to the identity provider (`oidc-resource-server`,
+`oidc-bff-session`), and `multi-tenancy` to the verified tenant in the execution
+context. `ddd recipe <name>` says where each one lives.
 
 ## Generated Structure
 
@@ -359,8 +373,8 @@ ddd init ecommerce-api
 cd ecommerce-api
 
 # Core security
-ddd security-patterns
-ddd recipe auth-jwt --install-deps
+ddd security
+ddd recipe oidc-resource-server --install-deps
 
 # Domain modules
 ddd scaffold Product -m inventory --fields "name:string price:money sku:string:unique stock:int"
@@ -368,9 +382,9 @@ ddd scaffold Order -m orders --fields "total:money status:enum:pending,paid,ship
 ddd scaffold Customer -m customers --fields "email:string:unique name:string"
 
 # Enterprise features
-ddd circuit-breaker
-ddd observability
-ddd caching-advanced
+ddd resilience
+ddd tracing
+ddd caching
 ```
 
 ### Microservice with Observability
@@ -380,14 +394,13 @@ ddd init payment-service
 cd payment-service
 
 # Infrastructure
-ddd security-patterns
-ddd observability
-ddd metrics-prometheus
-ddd health-probes
+ddd security
+ddd tracing
+ddd metrics
 
 # Domain
 ddd scaffold Transaction -m payments --fields "amount:money status:enum:pending,completed,failed"
-ddd circuit-breaker
+ddd resilience
 ```
 
 ### GraphQL API with Real-time
@@ -397,8 +410,8 @@ ddd init realtime-api
 cd realtime-api
 
 ddd scaffold Message -m chat --fields "content:text senderId:uuid roomId:uuid"
-ddd graphql-subscriptions
-ddd caching-advanced
+ddd graphql-subscriptions -m chat
+ddd caching
 ```
 
 ## AI Integration
@@ -421,6 +434,22 @@ denies every request until a permission checker is bound (for example
 | POST | `/entities` | Create new entity (201 with `{ "id": "..." }`) |
 | PATCH | `/entities/:id` | Update entity (204) |
 | DELETE | `/entities/:id` | Delete entity (204; soft by default, omitted with `--no-delete`) |
+
+### Operation receipts
+
+Every write route accepts an `Idempotency-Key` header (1 to 255 visible ASCII
+characters; a UUID is a good choice). The first attempt records its answer in
+`operation_receipts` in the same transaction as the change:
+
+- a retry with the same key and request gets the first answer and changes nothing;
+- the same key with a different request gets 422 `operations.key_reused`;
+- a concurrent retry waits for the first attempt, then gets its answer;
+- a failed attempt leaves no receipt, so its retry runs again.
+
+Keys are scoped to the caller's tenant, principal and mode. Which fields make
+an operation's key is decided in `application/operations/<command>.operation-key.ts`:
+use business fields there when the operation has a natural key. Receipts are
+deleted after `OPERATION_RECEIPT_RETENTION_DAYS` (default 30).
 
 ### Pagination
 

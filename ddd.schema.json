@@ -6,18 +6,29 @@
   "properties": {
     "layout": {
       "type": "integer",
-      "enum": [4],
+      "enum": [
+        4
+      ],
       "description": "Folder layout: 4 is the ring layout (contracts, domain, application, infrastructure, transport). Projects in the 3.x layout stay on nestjs-ddd-cli 3."
     },
     "orm": {
       "type": "string",
-      "enum": ["typeorm", "prisma", "mikro-orm"],
+      "enum": [
+        "typeorm",
+        "prisma",
+        "mikro-orm"
+      ],
       "default": "typeorm",
       "description": "ORM for persistence. Version 4 generates TypeORM only; prisma and mikro-orm projects stay on nestjs-ddd-cli 3."
     },
     "database": {
       "type": "string",
-      "enum": ["postgres", "mysql", "mongodb", "sqlite"],
+      "enum": [
+        "postgres",
+        "mysql",
+        "mongodb",
+        "sqlite"
+      ],
       "default": "postgres",
       "description": "Database type"
     },
@@ -27,19 +38,29 @@
       "properties": {
         "table": {
           "type": "string",
-          "enum": ["snake_case", "camelCase", "PascalCase"],
+          "enum": [
+            "snake_case",
+            "camelCase",
+            "PascalCase"
+          ],
           "default": "snake_case",
           "description": "Database table naming convention"
         },
         "dto": {
           "type": "string",
-          "enum": ["snake_case", "camelCase"],
+          "enum": [
+            "snake_case",
+            "camelCase"
+          ],
           "default": "camelCase",
           "description": "DTO property naming convention"
         },
         "file": {
           "type": "string",
-          "enum": ["kebab-case", "snake_case"],
+          "enum": [
+            "kebab-case",
+            "snake_case"
+          ],
           "default": "kebab-case",
           "description": "File naming convention"
         }
@@ -49,16 +70,6 @@
       "type": "object",
       "description": "Feature toggles for code generation",
       "properties": {
-        "swagger": {
-          "type": "boolean",
-          "default": true,
-          "description": "Include Swagger/OpenAPI decorators"
-        },
-        "pagination": {
-          "type": "boolean",
-          "default": true,
-          "description": "Include pagination support in list queries"
-        },
         "delete": {
           "type": "boolean",
           "default": true,
@@ -73,21 +84,6 @@
           "type": "boolean",
           "default": false,
           "description": "Version 3 only: an explicit hardDelete compatibility helper beside soft delete. Version 4 removes rows only when softDelete is false."
-        },
-        "timestamps": {
-          "type": "boolean",
-          "default": true,
-          "description": "Include createdAt/updatedAt timestamps"
-        },
-        "tests": {
-          "type": "boolean",
-          "default": false,
-          "description": "Generate test files alongside code"
-        },
-        "events": {
-          "type": "boolean",
-          "default": false,
-          "description": "Generate domain events for entities"
         }
       }
     },

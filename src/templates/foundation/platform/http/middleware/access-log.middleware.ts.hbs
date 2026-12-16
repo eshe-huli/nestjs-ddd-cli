@@ -1,0 +1,37 @@
+import { Injectable, Logger, NestMiddleware } from "@nestjs/common";
+import type { NextFunction, Request, Response } from "express";
+import { requestScopeOf } from "@platform/http/request-scope";
+
+/**
+ * Logs every request once its response is sent: method, path, final status,
+ * duration and correlation ID, including requests a guard refused and routes
+ * that do not exist. Bodies and query strings can carry credentials, PINs and
+ * phone numbers, so they are never logged (EDGE). Successful health probes
+ * are not logged.
+ */
+@Injectable()
+export class AccessLogMiddleware implements NestMiddleware {
+  private readonly logger = new Logger("HTTP");
+
+  use(request: Request, response: Response, next: NextFunction): void {
+    const startedAt = performance.now();
+    response.once("finish", () => {
+      const status = response.statusCode;
+      const path = request.originalUrl.split("?", 1)[0] ?? request.originalUrl;
+      if (status < 400 && (path === "/health" || path.startsWith("/health/"))) {
+        return;
+      }
+      const duration = Math.round(performance.now() - startedAt);
+      const correlationId = requestScopeOf(request).correlationId ?? "-";
+      const line = `${request.method} ${path} ${status} ${duration}ms ${correlationId}`;
+      if (status >= 500) {
+        this.logger.error(line);
+      } else if (status >= 400) {
+        this.logger.warn(line);
+      } else {
+        this.logger.log(line);
+      }
+    });
+    next();
+  }
+}

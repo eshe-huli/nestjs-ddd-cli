@@ -1,0 +1,18 @@
+import { Global, Module } from "@nestjs/common";
+import { TypeOrmModule } from "@nestjs/typeorm";
+import { OPERATION_RECEIPT_STORE } from "@shared/application/ports/operation-receipt-store.port";
+import { OperationReceiptOrmEntity } from "@platform/operations/operation-receipt.orm-entity";
+import { OperationReceiptRetention } from "@platform/operations/operation-receipt.retention";
+import { OperationReceiptTypeOrmRepository } from "@platform/operations/operation-receipt.typeorm.repository";
+
+/** Operation receipts: each business operation applied once (EFFECT). */
+@Global()
+@Module({
+  imports: [TypeOrmModule.forFeature([OperationReceiptOrmEntity])],
+  providers: [
+    { provide: OPERATION_RECEIPT_STORE, useClass: OperationReceiptTypeOrmRepository },
+    OperationReceiptRetention,
+  ],
+  exports: [OPERATION_RECEIPT_STORE],
+})
+export class OperationsModule {}
