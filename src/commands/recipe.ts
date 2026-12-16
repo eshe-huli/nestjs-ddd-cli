@@ -3989,6 +3989,7 @@ export interface PaginatedResult<T> {
 
   // TypeORM Query Builder
   const typeormBuilderContent = `import { SelectQueryBuilder, Brackets } from "typeorm";
+import { randomUUID } from "node:crypto";
 import { FilterCondition, QueryOptions, PaginatedResult } from "./filter.types";
 
 /**
@@ -4027,7 +4028,7 @@ export function applyFilters<T>(
   alias: string
 ): SelectQueryBuilder<T> {
   for (const { field, operator, value } of conditions) {
-    const paramKey = \`\${field}_\${Date.now()}_\${Math.random().toString(36).slice(2)}\`;
+    const paramKey = \`\${field}_\${randomUUID().replace(/-/g, "")}\`;
     const col = \`\${alias}.\${field}\`;
 
     switch (operator) {

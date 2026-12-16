@@ -127,11 +127,23 @@ export interface StoredDomainEvent<TPayload extends EventPayload = EventPayload>
   createdAt: Date;
 }
 
+/**
+ * Outbox row lifecycle (EFFECT).
+ * - A fact is done once the transport accepts it: PENDING -> PUBLISHING -> PUBLISHED.
+ * - A handoff to another service is done only when that service confirms it
+ *   applied the effect: ... -> AWAITING_RECEIPT -> RECEIVED. Without a receipt
+ *   in time it is sent again with the same event id; when the sends run out it
+ *   becomes UNCONFIRMED and must be reconciled.
+ * - FAILED: the transport refused every attempt.
+ */
 export enum OutboxEventStatus {
   Pending = "PENDING",
   Publishing = "PUBLISHING",
   Published = "PUBLISHED",
+  AwaitingReceipt = "AWAITING_RECEIPT",
+  Received = "RECEIVED",
   Failed = "FAILED",
+  Unconfirmed = "UNCONFIRMED",
 }
 
 export interface OutboxPublishInput<TPayload extends EventPayload = EventPayload> {
@@ -147,6 +159,26 @@ export interface OutboxPublishInput<TPayload extends EventPayload = EventPayload
   occurredAt?: Date;
   reference?: string;
   subject?: string;
+}
+
+/**
+ * A handoff: another service must apply this event's effect and confirm it.
+ * The event id is the idempotency key the receiver applies once.
+ */
+export interface OutboxHandoffInput<TPayload extends EventPayload = EventPayload>
+  extends OutboxPublishInput<TPayload> {
+  receiver: string;
+  receiptWithinSeconds: number;
+}
+
+/**
+ * The receiver's confirmation that it applied a handoff, from its receipt
+ * event or from the answer to the direct HTTP call.
+ */
+export interface OutboxReceipt {
+  receiver: string;
+  receiptReference: string;
+  appliedAt: Date;
 }
 
 export interface EventBackbonePublisher {
@@ -377,6 +409,18 @@ export class OutboxEventOrmEntity {
   @Column({ type: "timestamptz", name: "published_at", nullable: true })
   publishedAt!: Date | null;
 
+  @Column({ type: "varchar", length: 160, nullable: true })
+  receiver!: string | null;
+
+  @Column({ type: "int", name: "receipt_within_seconds", nullable: true })
+  receiptWithinSeconds!: number | null;
+
+  @Column({ type: "timestamptz", name: "received_at", nullable: true })
+  receivedAt!: Date | null;
+
+  @Column({ type: "jsonb", nullable: true })
+  receipt!: Record<string, unknown> | null;
+
   @Column({ type: "text", name: "last_error", nullable: true })
   lastError!: string | null;
 
@@ -556,20 +600,80 @@ export class EventStoreService {
   await writeFile(path.join(eventBackbonePath, 'event-store.service.ts'), eventStoreServiceContent);
 
   const outboxServiceContent = `import { Injectable } from "@nestjs/common";
-import { DataSource, EntityManager } from "typeorm";
+import { DataSource, EntityManager, Not } from "typeorm";
 import {
   OutboxEventStatus,
+  OutboxHandoffInput,
   OutboxPublishInput,
+  OutboxReceipt,
 } from "./event-backbone.types";
 import { OutboxTransactionRequiredError } from "./event-backbone.errors";
 import { OutboxEventOrmEntity } from "./entities/outbox-event.orm-entity";
+
+interface ReceiptExpectation {
+  receiver: string;
+  receiptWithinSeconds: number;
+}
 
 @Injectable()
 export class OutboxService {
   constructor(private readonly dataSource: DataSource) {}
 
+  /**
+   * Records a fact in the command's transaction. It is done once the
+   * transport accepts it.
+   */
   async enqueue(
     input: OutboxPublishInput,
+    manager: EntityManager,
+  ): Promise<OutboxEventOrmEntity> {
+    return this.saveRow(input, null, manager);
+  }
+
+  /**
+   * Records a handoff in the command's transaction. The row stays open until
+   * recordReceipt() confirms the receiver applied it (EFFECT).
+   */
+  async enqueueHandoff(
+    input: OutboxHandoffInput,
+    manager: EntityManager,
+  ): Promise<OutboxEventOrmEntity> {
+    return this.saveRow(
+      input,
+      { receiver: input.receiver, receiptWithinSeconds: input.receiptWithinSeconds },
+      manager,
+    );
+  }
+
+  /**
+   * Closes a handoff once the receiver confirms it applied the effect, from its
+   * receipt event or from the answer to the direct HTTP call. Returns false for
+   * an unknown event id or a receipt already recorded.
+   */
+  async recordReceipt(
+    eventId: string,
+    receipt: OutboxReceipt,
+    manager: EntityManager,
+  ): Promise<boolean> {
+    const result = await manager.getRepository(OutboxEventOrmEntity).update(
+      { id: eventId, receiver: receipt.receiver, status: Not(OutboxEventStatus.Received) },
+      {
+        status: OutboxEventStatus.Received,
+        receivedAt: receipt.appliedAt,
+        receipt: {
+          receiver: receipt.receiver,
+          receiptReference: receipt.receiptReference,
+          appliedAt: receipt.appliedAt.toISOString(),
+        },
+        lastError: null,
+      },
+    );
+    return (result.affected ?? 0) > 0;
+  }
+
+  private async saveRow(
+    input: OutboxPublishInput,
+    expectation: ReceiptExpectation | null,
     manager: EntityManager,
   ): Promise<OutboxEventOrmEntity> {
     if (!manager.queryRunner?.isTransactionActive) {
@@ -595,6 +699,10 @@ export class OutboxService {
       availableAt: now,
       occurredAt: input.occurredAt ?? now,
       publishedAt: null,
+      receiver: expectation?.receiver ?? null,
+      receiptWithinSeconds: expectation?.receiptWithinSeconds ?? null,
+      receivedAt: null,
+      receipt: null,
       lastError: null,
     });
 
@@ -857,6 +965,15 @@ interface ClaimedOutboxRow {
   metadata: Record<string, unknown>;
   attempts: number;
   occurred_at: Date | string;
+  receiver: string | null;
+  receipt_within_seconds: number | null;
+}
+
+interface UnconfirmedOutboxRow {
+  id: string;
+  event_type: string;
+  receiver: string | null;
+  attempts: number;
 }
 
 @Injectable()
@@ -879,6 +996,7 @@ export class OutboxRelayService {
 
     this.running = true;
     try {
+      await this.markUnconfirmedHandoffs();
       const rows = await this.claimBatch();
       for (const row of rows) {
         await this.publishRow(row);
@@ -910,7 +1028,7 @@ export class OutboxRelayService {
           "SET status = $1, attempts = attempts + 1, updated_at = now() " +
           "WHERE id IN (" +
           "SELECT id FROM outbox_events " +
-          "WHERE ((status IN ($2, $3) AND available_at <= now()) " +
+          "WHERE ((status IN ($2, $3, $7) AND available_at <= now()) " +
           "OR (status = $4 AND updated_at < now() - interval '5 minutes')) " +
           "AND attempts < $5 " +
           "ORDER BY available_at ASC " +
@@ -924,6 +1042,7 @@ export class OutboxRelayService {
           OutboxEventStatus.Publishing,
           maxAttempts,
           batchSize,
+          OutboxEventStatus.AwaitingReceipt,
         ],
       );
 
@@ -932,12 +1051,54 @@ export class OutboxRelayService {
     });
   }
 
+  /**
+   * A handoff whose receipt never came after every send needs reconciliation:
+   * it is unknown, not failed (EFFECT).
+   */
+  private async markUnconfirmedHandoffs(): Promise<void> {
+    const maxAttempts = this.integerEnv(EVENT_BACKBONE_ENV.relayMaxAttempts, 10);
+    const result = await this.dataSource.query(
+      "UPDATE outbox_events SET status = $1, updated_at = now() " +
+        "WHERE status = $2 AND available_at <= now() AND attempts >= $3 " +
+        "RETURNING id, event_type, receiver, attempts",
+      [OutboxEventStatus.Unconfirmed, OutboxEventStatus.AwaitingReceipt, maxAttempts],
+    );
+    const rows = (Array.isArray(result[0]) ? result[0] : result) as UnconfirmedOutboxRow[];
+
+    for (const row of rows) {
+      this.logger.error(
+        "No receipt from " +
+          String(row.receiver) +
+          " for " +
+          row.event_type +
+          " " +
+          row.id +
+          " after " +
+          String(row.attempts) +
+          " sends; reconcile it",
+      );
+    }
+  }
+
   private async publishRow(row: ClaimedOutboxRow): Promise<void> {
     const repository = this.dataSource.getRepository(OutboxEventOrmEntity);
+    const stillClaimed = { id: row.id, status: OutboxEventStatus.Publishing };
 
     try {
       await this.publisher.publish(this.envelopeFromRow(row));
-      await repository.update(row.id, {
+      // A receipt recorded while this send was in flight wins: these updates
+      // only touch a row that is still claimed.
+      if (row.receiver && row.receipt_within_seconds) {
+        await repository.update(stillClaimed, {
+          status: OutboxEventStatus.AwaitingReceipt,
+          publishedAt: () => "COALESCE(published_at, now())",
+          availableAt: new Date(Date.now() + row.receipt_within_seconds * 1000),
+          lastError: null,
+        });
+        return;
+      }
+
+      await repository.update(stillClaimed, {
         status: OutboxEventStatus.Published,
         publishedAt: new Date(),
         lastError: null,
@@ -949,7 +1110,7 @@ export class OutboxRelayService {
         row.attempts >= maxAttempts ? OutboxEventStatus.Failed : OutboxEventStatus.Pending;
       const delayMs = this.integerEnv(EVENT_BACKBONE_ENV.relayRetryBaseMs, 30000) * row.attempts;
 
-      await repository.update(row.id, {
+      await repository.update(stillClaimed, {
         status: nextStatus,
         availableAt: new Date(Date.now() + delayMs),
         lastError: message,
@@ -1089,10 +1250,19 @@ export class ${migrationName} implements MigrationInterface {
     await queryRunner.query('CREATE INDEX IF NOT EXISTS "idx_event_store_type" ON "event_store" ("type")');
     await queryRunner.query('CREATE INDEX IF NOT EXISTS "idx_event_store_aggregate" ON "event_store" ("aggregate_type", "aggregate_id")');
 
-    await queryRunner.query('CREATE TABLE IF NOT EXISTS "outbox_events" ("id" uuid PRIMARY KEY, "reference" varchar(96), "event_type" varchar(160) NOT NULL, "source" varchar(160) NOT NULL, "aggregate_type" varchar(96) NOT NULL, "aggregate_id" varchar(96) NOT NULL, "stream_id" varchar(160) NOT NULL, "version" int NOT NULL, "subject" varchar(160), "payload" jsonb NOT NULL, "metadata" jsonb NOT NULL DEFAULT \\'{}\\'::jsonb, "status" varchar(20) NOT NULL DEFAULT \\'PENDING\\', "attempts" int NOT NULL DEFAULT 0, "available_at" timestamptz NOT NULL, "occurred_at" timestamptz NOT NULL, "published_at" timestamptz, "last_error" text, "created_at" timestamptz NOT NULL DEFAULT now(), "updated_at" timestamptz NOT NULL DEFAULT now(), CONSTRAINT "chk_outbox_events_status" CHECK ("status" IN (\\'PENDING\\', \\'PUBLISHING\\', \\'PUBLISHED\\', \\'FAILED\\')))');
+    await queryRunner.query('CREATE TABLE IF NOT EXISTS "outbox_events" ("id" uuid PRIMARY KEY, "reference" varchar(96), "event_type" varchar(160) NOT NULL, "source" varchar(160) NOT NULL, "aggregate_type" varchar(96) NOT NULL, "aggregate_id" varchar(96) NOT NULL, "stream_id" varchar(160) NOT NULL, "version" int NOT NULL, "subject" varchar(160), "payload" jsonb NOT NULL, "metadata" jsonb NOT NULL DEFAULT \\'{}\\'::jsonb, "status" varchar(20) NOT NULL DEFAULT \\'PENDING\\', "attempts" int NOT NULL DEFAULT 0, "available_at" timestamptz NOT NULL, "occurred_at" timestamptz NOT NULL, "published_at" timestamptz, "receiver" varchar(160), "receipt_within_seconds" int, "received_at" timestamptz, "receipt" jsonb, "last_error" text, "created_at" timestamptz NOT NULL DEFAULT now(), "updated_at" timestamptz NOT NULL DEFAULT now(), CONSTRAINT "chk_outbox_events_status" CHECK ("status" IN (\\'PENDING\\', \\'PUBLISHING\\', \\'PUBLISHED\\', \\'AWAITING_RECEIPT\\', \\'RECEIVED\\', \\'FAILED\\', \\'UNCONFIRMED\\')))');
     await queryRunner.query('CREATE INDEX IF NOT EXISTS "idx_outbox_events_status_available" ON "outbox_events" ("status", "available_at")');
     await queryRunner.query('CREATE INDEX IF NOT EXISTS "idx_outbox_events_aggregate" ON "outbox_events" ("aggregate_type", "aggregate_id")');
     await queryRunner.query('CREATE UNIQUE INDEX IF NOT EXISTS "idx_outbox_events_reference" ON "outbox_events" ("reference") WHERE "reference" IS NOT NULL');
+    // Upgrades an outbox created before the receipt lane; no-ops on a new one.
+    await queryRunner.query('ALTER TABLE "outbox_events" ADD COLUMN IF NOT EXISTS "receiver" varchar(160)');
+    await queryRunner.query('ALTER TABLE "outbox_events" ADD COLUMN IF NOT EXISTS "receipt_within_seconds" int');
+    await queryRunner.query('ALTER TABLE "outbox_events" ADD COLUMN IF NOT EXISTS "received_at" timestamptz');
+    await queryRunner.query('ALTER TABLE "outbox_events" ADD COLUMN IF NOT EXISTS "receipt" jsonb');
+    await queryRunner.query('ALTER TABLE "outbox_events" DROP CONSTRAINT IF EXISTS "chk_outbox_events_status"');
+    await queryRunner.query('ALTER TABLE "outbox_events" ADD CONSTRAINT "chk_outbox_events_status" CHECK ("status" IN (\\'PENDING\\', \\'PUBLISHING\\', \\'PUBLISHED\\', \\'AWAITING_RECEIPT\\', \\'RECEIVED\\', \\'FAILED\\', \\'UNCONFIRMED\\'))');
+    await queryRunner.query('ALTER TABLE "outbox_events" DROP CONSTRAINT IF EXISTS "chk_outbox_events_receipt_window"');
+    await queryRunner.query('ALTER TABLE "outbox_events" ADD CONSTRAINT "chk_outbox_events_receipt_window" CHECK (("receiver" IS NULL) = ("receipt_within_seconds" IS NULL) AND ("receipt_within_seconds" IS NULL OR "receipt_within_seconds" > 0))');
 
     await queryRunner.query('CREATE TABLE IF NOT EXISTS "projection_checkpoints" ("projection" varchar(120) PRIMARY KEY, "last_seq" bigint NOT NULL DEFAULT 0, "updated_at" timestamptz NOT NULL DEFAULT now())');
   }
@@ -1114,6 +1284,9 @@ export class ${migrationName} implements MigrationInterface {
   console.log(chalk.green('  ✓ Joi environment schema fragment'));
   console.log(chalk.green('  ✓ Postgres event store entities and service'));
   console.log(chalk.green('  ✓ Transactional outbox service and relay'));
+  console.log(
+    chalk.green('  ✓ Handoff receipts: rows stay open until the receiver confirms, then reconcile'),
+  );
   console.log(chalk.green('  ✓ Relay HTTP and Pulsar publishers with transport selection'));
   console.log(chalk.green('  ✓ TypeORM migration for event backbone tables'));
 }

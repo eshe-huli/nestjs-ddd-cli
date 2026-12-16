@@ -15,7 +15,7 @@ export interface TestInfrastructureOptions {
 
 export async function setupTestInfrastructure(
   basePath: string,
-  options: TestInfrastructureOptions = {}
+  options: TestInfrastructureOptions = {},
 ): Promise<void> {
   console.log(chalk.bold.blue('\n🧪 Setting up Test Infrastructure\n'));
 
@@ -51,14 +51,17 @@ export async function setupTestInfrastructure(
   await generateSampleFactories(testPath);
 
   // Generate index
-  await writeFile(path.join(testPath, 'index.ts'), `export * from './factories/base.factory';
+  await writeFile(
+    path.join(testPath, 'index.ts'),
+    `export * from './factories/base.factory';
 export * from './factories/factory.builder';
 export * from './fixtures/fixture.loader';
 export * from './mocks/mock.repository';
 export * from './utils/database.seeder';
 export * from './utils/test-module.builder';
 export * from './utils/test.utils';
-`);
+`,
+  );
 
   console.log(chalk.green('\n✅ Test Infrastructure set up!'));
 }
@@ -601,6 +604,8 @@ async function generateMockRepository(testPath: string): Promise<void> {
  * For testing without database
  */
 
+import { randomUUID } from 'node:crypto';
+
 export interface IMockRepository<T extends { id: string | number }> {
   findAll(): Promise<T[]>;
   findById(id: string | number): Promise<T | null>;
@@ -626,7 +631,7 @@ export class MockRepository<T extends { id: string | number }> implements IMockR
       initialData?: T[];
     } = {}
   ) {
-    this.idGenerator = options.idGenerator || (() => \`mock_\${Date.now()}_\${Math.random().toString(36).slice(2, 9)}\`);
+    this.idGenerator = options.idGenerator || (() => \`mock_\${randomUUID()}\`);
 
     if (options.initialData) {
       this.seed(options.initialData);
@@ -836,7 +841,10 @@ export function createMockQueryBuilder<T>(data: T[] = []): MockQueryBuilder<T> {
   console.log(chalk.green('  ✓ Mock repository'));
 }
 
-async function generateDatabaseSeeder(testPath: string, options: TestInfrastructureOptions): Promise<void> {
+async function generateDatabaseSeeder(
+  testPath: string,
+  options: TestInfrastructureOptions,
+): Promise<void> {
   const content = `import { DataSource, EntityTarget, Repository } from 'typeorm';
 
 export interface SeederOptions {
@@ -1252,6 +1260,8 @@ async function generateTestUtils(testPath: string): Promise<void> {
  * Common test utilities
  */
 
+import { randomUUID } from 'node:crypto';
+
 /**
  * Wait for a condition to be true
  */
@@ -1412,13 +1422,8 @@ export const random = {
   number: (min = 0, max = 100) =>
     Math.floor(Math.random() * (max - min + 1)) + min,
   boolean: () => Math.random() > 0.5,
-  email: () => \`test_\${Date.now()}_\${Math.random().toString(36).slice(2, 7)}@test.com\`,
-  uuid: () =>
-    'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-      const r = (Math.random() * 16) | 0;
-      const v = c === 'x' ? r : (r & 0x3) | 0x8;
-      return v.toString(16);
-    }),
+  email: () => \`test_\${randomUUID()}@test.com\`,
+  uuid: () => randomUUID(),
   date: () => new Date(Date.now() - Math.random() * 365 * 24 * 60 * 60 * 1000),
   pick: <T>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)],
 };

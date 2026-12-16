@@ -13,7 +13,10 @@ export interface FilterDSLOptions {
   entity?: string;
 }
 
-export async function generateFilterDSL(basePath: string, options: FilterDSLOptions = {}): Promise<void> {
+export async function generateFilterDSL(
+  basePath: string,
+  options: FilterDSLOptions = {},
+): Promise<void> {
   console.log(chalk.bold.blue('\n🔍 Generating Filter DSL System\n'));
 
   const sharedPath = path.join(basePath, 'src/shared');
@@ -40,13 +43,16 @@ export async function generateFilterDSL(basePath: string, options: FilterDSLOpti
   await generateFilterDTOTemplates(filtersPath);
 
   // Generate index
-  await writeFile(path.join(filtersPath, 'index.ts'), `export * from './filter.types';
+  await writeFile(
+    path.join(filtersPath, 'index.ts'),
+    `export * from './filter.types';
 export * from './filter.builder';
 export * from './specification';
 export * from './typeorm.adapter';
 export * from './prisma.adapter';
 export * from './filter.dto';
-`);
+`,
+  );
 
   console.log(chalk.green('\n✅ Filter DSL system generated!'));
 }
@@ -789,6 +795,7 @@ export const spec = {
 
 async function generateTypeORMAdapter(filtersPath: string): Promise<void> {
   const content = `import { SelectQueryBuilder, ObjectLiteral } from 'typeorm';
+import { randomUUID } from 'node:crypto';
 import { FilterCondition, FilterQuery, FilterResult, FilterGroup } from './filter.types';
 
 /**
@@ -947,7 +954,7 @@ export class TypeORMFilterAdapter {
 
       const cond = condition as FilterCondition;
       const field = \`\${alias}.\${cond.field}\`;
-      const paramName = \`\${cond.field.replace('.', '_')}_\${Date.now()}_\${Math.random().toString(36).slice(2, 7)}\`;
+      const paramName = \`\${cond.field.replace('.', '_')}_\${randomUUID().replace(/-/g, '')}\`;
 
       switch (cond.operator) {
         case 'eq':

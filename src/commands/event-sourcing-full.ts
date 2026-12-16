@@ -15,7 +15,7 @@ export interface EventSourcingOptions {
 
 export async function setupEventSourcingFramework(
   basePath: string,
-  options: EventSourcingOptions = {}
+  options: EventSourcingOptions = {},
 ): Promise<void> {
   console.log(chalk.bold.blue('\n📦 Setting up Event Sourcing Framework\n'));
 
@@ -51,7 +51,9 @@ export async function setupEventSourcingFramework(
   await generateEventSourcingModule(esPath);
 
   // Generate index
-  await writeFile(path.join(esPath, 'index.ts'), `export * from './event.types';
+  await writeFile(
+    path.join(esPath, 'index.ts'),
+    `export * from './event.types';
 export * from './aggregate-root';
 export * from './stores/event.store';
 export * from './stores/snapshot.store';
@@ -59,7 +61,8 @@ export * from './event-bus';
 export * from './projections/projection.manager';
 export * from './decorators';
 export * from './event-sourcing.module';
-`);
+`,
+  );
 
   console.log(chalk.green('\n✅ Event Sourcing Framework set up!'));
 }
@@ -68,6 +71,8 @@ async function generateEventTypes(esPath: string): Promise<void> {
   const content = `/**
  * Core Event Sourcing Types
  */
+
+import { randomUUID } from 'node:crypto';
 
 export interface DomainEvent<T = any> {
   eventId: string;
@@ -177,7 +182,7 @@ export function createEvent<T>(
 }
 
 function generateEventId(): string {
-  return \`evt_\${Date.now()}_\${Math.random().toString(36).slice(2, 11)}\`;
+  return randomUUID();
 }
 
 /**

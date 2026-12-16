@@ -16,7 +16,7 @@ export interface OrchestratorOptions {
 export async function generateOrchestrator(
   name: string,
   basePath: string,
-  options: OrchestratorOptions = {}
+  options: OrchestratorOptions = {},
 ): Promise<void> {
   console.log(chalk.bold.blue('\n🎭 Generating Use Case Orchestrator\n'));
 
@@ -54,6 +54,7 @@ function generateCommandOrchestrator(name: string): string {
   return `import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource } from 'typeorm';
+import { randomUUID } from 'node:crypto';
 
 /**
  * ${className} Command Orchestrator
@@ -191,7 +192,7 @@ export class ${className}Orchestrator {
   }
 
   private generateCorrelationId(): string {
-    return \`cmd_\${Date.now()}_\${Math.random().toString(36).substr(2, 9)}\`;
+    return \`cmd_\${randomUUID()}\`;
   }
 }
 
@@ -447,6 +448,7 @@ function generateSagaOrchestrator(name: string): string {
 
   return `import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
+import { randomUUID } from 'node:crypto';
 
 /**
  * ${className} Saga Orchestrator
@@ -620,7 +622,7 @@ export class ${className}SagaOrchestrator {
   }
 
   private generateSagaId(): string {
-    return \`saga_\${Date.now()}_\${Math.random().toString(36).substr(2, 9)}\`;
+    return \`saga_\${randomUUID()}\`;
   }
 
   /**
@@ -675,7 +677,7 @@ interface StepFailedEvent {
  */
 export async function setupOrchestratorInfrastructure(
   basePath: string,
-  options: OrchestratorOptions = {}
+  options: OrchestratorOptions = {},
 ): Promise<void> {
   console.log(chalk.bold.blue('\n🎭 Setting up Orchestrator Infrastructure\n'));
 
@@ -706,6 +708,7 @@ function generateBaseOrchestrator(): string {
 
 import { Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { randomUUID } from 'node:crypto';
 
 export abstract class BaseOrchestrator<TInput, TOutput> {
   protected abstract readonly logger: Logger;
@@ -734,7 +737,7 @@ export abstract class BaseOrchestrator<TInput, TOutput> {
   }
 
   protected generateCorrelationId(): string {
-    return \`orch_\${Date.now()}_\${Math.random().toString(36).substr(2, 9)}\`;
+    return \`orch_\${randomUUID()}\`;
   }
 }
 
@@ -877,6 +880,6 @@ function toKebabCase(str: string): string {
 
 function toPascalCase(str: string): string {
   return str
-    .replace(/[-_\s]+(.)?/g, (_, c) => c ? c.toUpperCase() : '')
-    .replace(/^(.)/, c => c.toUpperCase());
+    .replace(/[-_\s]+(.)?/g, (_, c) => (c ? c.toUpperCase() : ''))
+    .replace(/^(.)/, (c) => c.toUpperCase());
 }

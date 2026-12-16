@@ -135,6 +135,7 @@ function generateWorkflowService(name: string): string {
 
   return `import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { randomUUID } from 'node:crypto';
 
 /**
  * ${className} Workflow Service
@@ -261,7 +262,7 @@ class ${className}Workflow {
   }
 
   private generateId(): string {
-    return \`wf_\${Date.now()}_\${Math.random().toString(36).substr(2, 9)}\`;
+    return \`wf_\${randomUUID()}\`;
   }
 
   private defineSteps(): WorkflowStep[] {
@@ -621,6 +622,7 @@ function generateSagaPattern(): string {
 
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { randomUUID } from 'node:crypto';
 
 /**
  * Saga step definition
@@ -737,7 +739,7 @@ export class SagaOrchestrator {
   }
 
   private generateSagaId(): string {
-    return \`saga_\${Date.now()}_\${Math.random().toString(36).substr(2, 9)}\`;
+    return \`saga_\${randomUUID()}\`;
   }
 }
 

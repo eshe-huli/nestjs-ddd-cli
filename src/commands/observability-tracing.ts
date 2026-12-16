@@ -15,7 +15,7 @@ export interface ObservabilityOptions {
 
 export async function setupObservability(
   basePath: string,
-  options: ObservabilityOptions = {}
+  options: ObservabilityOptions = {},
 ): Promise<void> {
   console.log(chalk.bold.blue('\n📊 Setting up Observability & Tracing\n'));
 
@@ -409,6 +409,7 @@ function generateTraceContext(): string {
  * Handle trace context across service boundaries
  */
 
+import { randomUUID } from 'node:crypto';
 import { trace, context, propagation, SpanContext } from '@opentelemetry/api';
 
 export interface TraceHeaders {
@@ -493,7 +494,7 @@ export class CorrelationIdManager {
   }
 
   static generate(): string {
-    return \`\${Date.now()}-\${Math.random().toString(36).substr(2, 9)}\`;
+    return randomUUID();
   }
 }
 

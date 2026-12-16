@@ -151,8 +151,20 @@ function generateBaseValueObject(): string {
  * Foundation for all value objects in the domain
  */
 
+import { randomUUID } from "node:crypto";
+
 export interface ValueObjectProps {
   [key: string]: any;
+}
+
+/**
+ * Serializes props for equality and hashing. Exact amounts are bigint, which
+ * JSON.stringify cannot serialize on its own.
+ */
+function serializeProps(props: ValueObjectProps): string {
+  return JSON.stringify(props, (_key, value) =>
+    typeof value === "bigint" ? value.toString() + "n" : value,
+  );
 }
 
 /**
@@ -176,7 +188,7 @@ export abstract class ValueObject<T extends ValueObjectProps> {
     if (vo.props === undefined) {
       return false;
     }
-    return JSON.stringify(this.props) === JSON.stringify(vo.props);
+    return serializeProps(this.props) === serializeProps(vo.props);
   }
 
   /**
@@ -191,7 +203,7 @@ export abstract class ValueObject<T extends ValueObjectProps> {
    * Get hash code for the value object
    */
   public hashCode(): number {
-    const str = JSON.stringify(this.props);
+    const str = serializeProps(this.props);
     let hash = 0;
     for (let i = 0; i < str.length; i++) {
       const char = str.charCodeAt(i);
@@ -230,24 +242,21 @@ export abstract class Identifier<T> extends ValueObject<{ value: T }> {
 }
 
 /**
- * UUID Identifier
+ * UUID Identifier. New identifiers come from the platform's cryptographic
+ * generator (EDGE); an existing one is restored with fromString().
  */
 export class UniqueEntityID extends Identifier<string> {
-  constructor(id?: string) {
-    super(id || generateUUID());
+  private constructor(id: string) {
+    super(id);
   }
 
-  public static create(id?: string): UniqueEntityID {
+  public static generate(): UniqueEntityID {
+    return new UniqueEntityID(randomUUID());
+  }
+
+  public static fromString(id: string): UniqueEntityID {
     return new UniqueEntityID(id);
   }
-}
-
-function generateUUID(): string {
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = Math.random() * 16 | 0;
-    const v = c === 'x' ? r : (r & 0x3 | 0x8);
-    return v.toString(16);
-  });
 }
 
 /**
@@ -370,84 +379,155 @@ export class Email extends ValueObject<EmailProps> {
 }
 
 /**
- * Money Value Object
+ * Currency (TYPE): ISO 4217 codes and the number of digits in their minor
+ * unit. XOF and XAF have none. Add a currency here before using it.
+ */
+export const CURRENCY_MINOR_UNITS = {
+  XOF: 0,
+  XAF: 0,
+  GNF: 0,
+  NGN: 2,
+  GHS: 2,
+  KES: 2,
+  MAD: 2,
+  USD: 2,
+  EUR: 2,
+  GBP: 2,
+} as const;
+
+export type CurrencyCode = keyof typeof CURRENCY_MINOR_UNITS;
+
+const CURRENCY_CODES: ReadonlySet<string> = new Set(Object.keys(CURRENCY_MINOR_UNITS));
+
+export function isCurrencyCode(value: string): value is CurrencyCode {
+  return CURRENCY_CODES.has(value);
+}
+
+const DECIMAL_AMOUNT = /^(-?)(\\d+)(?:\\.(\\d+))?$/;
+
+/**
+ * Money (TYPE): an exact amount in integer minor units with its currency.
+ * Never a float: 19.99 USD is 1999n and 1 500 XOF is 1500n.
  */
 export interface MoneyProps {
-  amount: number;
-  currency: string;
+  minorUnits: bigint;
+  currency: CurrencyCode;
 }
 
 export class Money extends ValueObject<MoneyProps> {
-  private static readonly VALID_CURRENCIES = ['USD', 'EUR', 'GBP', 'XOF', 'XAF', 'NGN'];
-
   private constructor(props: MoneyProps) {
     super(props);
   }
 
-  get amount(): number {
-    return this.props.amount;
+  get minorUnits(): bigint {
+    return this.props.minorUnits;
   }
 
-  get currency(): string {
+  get currency(): CurrencyCode {
     return this.props.currency;
   }
 
-  public static create(amount: number, currency: string): Result<Money> {
-    const guardResult = Guard.combine([
-      Guard.againstNullOrUndefined(amount, 'amount'),
-      Guard.againstNullOrUndefined(currency, 'currency'),
-    ]);
-    if (!guardResult.success) return guardResult as Result<Money>;
-
-    if (!this.VALID_CURRENCIES.includes(currency.toUpperCase())) {
-      return err(new Error(\`Invalid currency: \${currency}\`));
-    }
-
-    return ok(new Money({
-      amount: Math.round(amount * 100) / 100,
-      currency: currency.toUpperCase(),
-    }));
+  public static ofMinorUnits(minorUnits: bigint, currency: CurrencyCode): Money {
+    return new Money({ minorUnits, currency });
   }
 
-  public add(money: Money): Result<Money> {
-    if (this.currency !== money.currency) {
-      return err(new Error('Cannot add money with different currencies'));
-    }
-    return Money.create(this.amount + money.amount, this.currency);
+  public static zero(currency: CurrencyCode): Money {
+    return new Money({ minorUnits: 0n, currency });
   }
 
-  public subtract(money: Money): Result<Money> {
-    if (this.currency !== money.currency) {
-      return err(new Error('Cannot subtract money with different currencies'));
+  /**
+   * Parses an exact decimal string such as "19.99" or "1500". Refuses more
+   * decimal places than the currency has instead of rounding them away.
+   */
+  public static fromDecimal(amount: string, currency: string): Result<Money> {
+    if (!isCurrencyCode(currency)) {
+      return err(new Error("Unsupported currency: " + currency));
     }
-    return Money.create(this.amount - money.amount, this.currency);
+
+    const match = DECIMAL_AMOUNT.exec(amount);
+    if (!match) {
+      return err(new Error("Amount must be a decimal string"));
+    }
+
+    const [, sign, whole, fraction = ""] = match;
+    const digits = CURRENCY_MINOR_UNITS[currency];
+    if (fraction.length > digits) {
+      return err(new Error(currency + " amounts have at most " + digits + " decimal places"));
+    }
+
+    const magnitude = BigInt(whole + fraction.padEnd(digits, "0"));
+    return ok(new Money({ minorUnits: sign === "-" ? -magnitude : magnitude, currency }));
   }
 
-  public multiply(factor: number): Result<Money> {
-    return Money.create(this.amount * factor, this.currency);
+  public add(other: Money): Result<Money> {
+    if (other.currency !== this.currency) {
+      return err(new Error("Cannot add " + other.currency + " to " + this.currency));
+    }
+    return ok(Money.ofMinorUnits(this.minorUnits + other.minorUnits, this.currency));
+  }
+
+  public subtract(other: Money): Result<Money> {
+    if (other.currency !== this.currency) {
+      return err(new Error("Cannot subtract " + other.currency + " from " + this.currency));
+    }
+    return ok(Money.ofMinorUnits(this.minorUnits - other.minorUnits, this.currency));
+  }
+
+  public times(factor: bigint): Money {
+    return Money.ofMinorUnits(this.minorUnits * factor, this.currency);
+  }
+
+  /**
+   * Splits a non-negative amount by integer ratios without losing a minor
+   * unit: what integer division leaves over goes one unit at a time to the
+   * first shares.
+   */
+  public allocate(ratios: readonly bigint[]): Result<Money[]> {
+    const total = ratios.reduce((sum, ratio) => sum + ratio, 0n);
+    if (ratios.length === 0 || total <= 0n || ratios.some((ratio) => ratio < 0n)) {
+      return err(new Error("Allocation ratios must be non-negative and sum to more than zero"));
+    }
+    if (this.minorUnits < 0n) {
+      return err(new Error("Only a non-negative amount can be allocated"));
+    }
+
+    const shares = ratios.map((ratio) => (this.minorUnits * ratio) / total);
+    let remainder = this.minorUnits - shares.reduce((sum, share) => sum + share, 0n);
+    for (let index = 0; remainder > 0n; index += 1) {
+      shares[index] += 1n;
+      remainder -= 1n;
+    }
+
+    return ok(shares.map((share) => Money.ofMinorUnits(share, this.currency)));
   }
 
   public isZero(): boolean {
-    return this.amount === 0;
+    return this.minorUnits === 0n;
   }
 
   public isNegative(): boolean {
-    return this.amount < 0;
+    return this.minorUnits < 0n;
   }
 
   public isPositive(): boolean {
-    return this.amount > 0;
+    return this.minorUnits > 0n;
   }
 
-  public toPrimitive(): MoneyProps {
-    return { ...this.props };
+  /**
+   * Exact decimal text such as "19.99" or "1500", for contracts and storage
+   * in numeric columns. Formatting for people belongs to the client.
+   */
+  public toDecimalString(): string {
+    const digits = CURRENCY_MINOR_UNITS[this.currency];
+    const negative = this.minorUnits < 0n;
+    const units = (negative ? -this.minorUnits : this.minorUnits).toString().padStart(digits + 1, "0");
+    const whole = digits === 0 ? units : units.slice(0, -digits);
+    const fraction = digits === 0 ? "" : "." + units.slice(-digits);
+    return (negative ? "-" : "") + whole + fraction;
   }
 
-  public format(locale = 'en-US'): string {
-    return new Intl.NumberFormat(locale, {
-      style: 'currency',
-      currency: this.currency,
-    }).format(this.amount);
+  public toPrimitive(): { amount: string; currency: CurrencyCode } {
+    return { amount: this.toDecimalString(), currency: this.currency };
   }
 }
 
@@ -588,42 +668,62 @@ export class DateRange extends ValueObject<DateRangeProps> {
 }
 
 /**
- * Percentage Value Object
+ * Percentage (TYPE): exact, in basis points (1% is 100 bp), so a fee on
+ * money never passes through a float.
  */
 export interface PercentageProps {
-  value: number;
+  basisPoints: bigint;
 }
+
+const PERCENT_TEXT = /^(\\d{1,3})(?:\\.(\\d{1,2}))?$/;
 
 export class Percentage extends ValueObject<PercentageProps> {
   private constructor(props: PercentageProps) {
     super(props);
   }
 
-  get value(): number {
-    return this.props.value;
+  get basisPoints(): bigint {
+    return this.props.basisPoints;
   }
 
-  public static create(value: number): Result<Percentage> {
-    if (value < 0 || value > 100) {
-      return err(new Error('Percentage must be between 0 and 100'));
+  public static fromBasisPoints(basisPoints: bigint): Result<Percentage> {
+    if (basisPoints < 0n || basisPoints > 10000n) {
+      return err(new Error("Percentage must be between 0 and 100"));
     }
-    return ok(new Percentage({ value }));
+    return ok(new Percentage({ basisPoints }));
   }
 
-  public static fromDecimal(decimal: number): Result<Percentage> {
-    return this.create(decimal * 100);
+  /**
+   * Parses a percent such as "1.5" (at most two decimal places).
+   */
+  public static fromPercentText(percent: string): Result<Percentage> {
+    const match = PERCENT_TEXT.exec(percent);
+    if (!match) {
+      return err(new Error("Percentage must look like 1.5"));
+    }
+    const [, whole, fraction = ""] = match;
+    return Percentage.fromBasisPoints(BigInt(whole + fraction.padEnd(2, "0")));
   }
 
-  public toDecimal(): number {
-    return this.value / 100;
+  /**
+   * This percentage of an amount, rounded half away from zero to the
+   * currency's minor unit. Name another method when a contract rounds
+   * differently.
+   */
+  public shareOfRoundedHalfUp(money: Money): Money {
+    const scaled = money.minorUnits * this.basisPoints;
+    const share = (scaled + (scaled >= 0n ? 5000n : -5000n)) / 10000n;
+    return Money.ofMinorUnits(share, money.currency);
   }
 
-  public apply(amount: number): number {
-    return amount * this.toDecimal();
+  public toPercentText(): string {
+    const whole = this.basisPoints / 100n;
+    const fraction = (this.basisPoints % 100n).toString().padStart(2, "0");
+    return whole.toString() + "." + fraction;
   }
 
-  public toPrimitive(): number {
-    return this.value;
+  public toPrimitive(): string {
+    return this.toPercentText();
   }
 }
 

@@ -31,16 +31,16 @@ export async function generateShared(options: GenerateSharedOptions) {
 
 export abstract class BaseOrmEntity {
   @PrimaryGeneratedColumn("uuid")
-  id: string;
+  id!: string;
 
   @Column({ name: "is_active", default: true })
-  isActive: boolean;
+  isActive!: boolean;
 
   @CreateDateColumn({ name: "created_at" })
-  createdAt: Date;
+  createdAt!: Date;
 
   @UpdateDateColumn({ name: "updated_at" })
-  updatedAt: Date;
+  updatedAt!: Date;
 
   @DeleteDateColumn({ name: "deleted_at" })
   deletedAt?: Date;
@@ -103,6 +103,13 @@ export abstract class BaseDomainEntity<T extends BaseEntityProps> {
 } from "@nestjs/common";
 import { Request, Response } from "express";
 
+const GENERIC_SERVER_ERROR = "Internal server error";
+
+/**
+ * The one HTTP error boundary (EDGE). Client errors keep the message their
+ * author chose; server errors and anything unknown answer with a generic
+ * message, and the real error is logged here only.
+ */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
@@ -113,26 +120,26 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const request = ctx.getRequest<Request>();
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
-    let message = "Internal server error";
-    let errors: any = undefined;
+    let message = GENERIC_SERVER_ERROR;
+    let errors: unknown = undefined;
 
-    if (exception instanceof HttpException) {
+    if (exception instanceof HttpException && exception.getStatus() < HttpStatus.INTERNAL_SERVER_ERROR) {
       status = exception.getStatus();
       const exceptionResponse = exception.getResponse();
 
       if (typeof exceptionResponse === "string") {
         message = exceptionResponse;
-      } else if (typeof exceptionResponse === "object") {
-        message = (exceptionResponse as any).message || message;
-        errors = (exceptionResponse as any).errors;
+      } else if (typeof exceptionResponse === "object" && exceptionResponse !== null) {
+        message = (exceptionResponse as { message?: string }).message || message;
+        errors = (exceptionResponse as { errors?: unknown }).errors;
       }
-    } else if (exception instanceof Error) {
-      message = exception.message;
+    } else if (exception instanceof HttpException) {
+      status = exception.getStatus();
     }
 
     this.logger.error(
-      \`\${request.method} \${request.url} - \${status}: \${message}\`,
-      exception instanceof Error ? exception.stack : undefined
+      request.method + " " + request.path + " - " + String(status),
+      exception instanceof Error ? exception.stack : String(exception),
     );
 
     response.status(status).json({
@@ -142,13 +149,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message,
         errors,
         timestamp: new Date().toISOString(),
-        path: request.url,
+        path: request.path,
       },
     });
   }
 }
 `;
-  await writeFile(path.join(sharedPath, 'filters/all-exceptions.filter.ts'), httpExceptionFilterContent);
+  await writeFile(
+    path.join(sharedPath, 'filters/all-exceptions.filter.ts'),
+    httpExceptionFilterContent,
+  );
 
   // Transform Interceptor
   const transformInterceptorContent = `import {
@@ -192,7 +202,10 @@ export class TransformInterceptor<T>
   }
 }
 `;
-  await writeFile(path.join(sharedPath, 'interceptors/transform.interceptor.ts'), transformInterceptorContent);
+  await writeFile(
+    path.join(sharedPath, 'interceptors/transform.interceptor.ts'),
+    transformInterceptorContent,
+  );
 
   // Logging Interceptor
   const loggingInterceptorContent = `import {
@@ -209,26 +222,30 @@ import { tap } from "rxjs/operators";
 export class LoggingInterceptor implements NestInterceptor {
   private readonly logger = new Logger(LoggingInterceptor.name);
 
-  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+  /**
+   * Logs method, path and duration only. Bodies and query strings can carry
+   * credentials, PINs and phone numbers, so they are never logged (EDGE).
+   */
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const request = context.switchToHttp().getRequest();
-    const { method, url, body } = request;
+    const { method, path } = request;
     const now = Date.now();
 
-    this.logger.log(\`Incoming: \${method} \${url}\`);
-    if (Object.keys(body).length > 0) {
-      this.logger.debug(\`Body: \${JSON.stringify(body)}\`);
-    }
+    this.logger.log("Incoming: " + method + " " + path);
 
     return next.handle().pipe(
       tap(() => {
         const responseTime = Date.now() - now;
-        this.logger.log(\`Outgoing: \${method} \${url} - \${responseTime}ms\`);
+        this.logger.log("Outgoing: " + method + " " + path + " - " + String(responseTime) + "ms");
       })
     );
   }
 }
 `;
-  await writeFile(path.join(sharedPath, 'interceptors/logging.interceptor.ts'), loggingInterceptorContent);
+  await writeFile(
+    path.join(sharedPath, 'interceptors/logging.interceptor.ts'),
+    loggingInterceptorContent,
+  );
 
   // Validation Pipe
   const validationPipeContent = `import {
@@ -296,7 +313,9 @@ export function getDaysDifference(date1: Date, date2: Date): number {
   await writeFile(path.join(sharedPath, 'utils/date.utils.ts'), dateUtilsContent);
 
   // Utils - String helpers
-  const stringUtilsContent = `export function generateSlug(text: string): string {
+  const stringUtilsContent = `import { randomInt } from "node:crypto";
+
+export function generateSlug(text: string): string {
   return text
     .toLowerCase()
     .trim()
@@ -314,11 +333,16 @@ export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
 }
 
+const RANDOM_STRING_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+
+/**
+ * Random text from the platform's cryptographic generator (EDGE); randomInt
+ * draws each character without modulo bias.
+ */
 export function generateRandomString(length: number): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   let result = "";
   for (let i = 0; i < length; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
+    result += RANDOM_STRING_ALPHABET.charAt(randomInt(RANDOM_STRING_ALPHABET.length));
   }
   return result;
 }
@@ -326,30 +350,48 @@ export function generateRandomString(length: number): string {
   await writeFile(path.join(sharedPath, 'utils/string.utils.ts'), stringUtilsContent);
 
   // Index files
-  await writeFile(path.join(sharedPath, 'base/index.ts'), `export * from "./base-orm.entity";
+  await writeFile(
+    path.join(sharedPath, 'base/index.ts'),
+    `export * from "./base-orm.entity";
 export * from "./base-domain.entity";
-`);
+`,
+  );
 
-  await writeFile(path.join(sharedPath, 'filters/index.ts'), `export * from "./all-exceptions.filter";
-`);
+  await writeFile(
+    path.join(sharedPath, 'filters/index.ts'),
+    `export * from "./all-exceptions.filter";
+`,
+  );
 
-  await writeFile(path.join(sharedPath, 'interceptors/index.ts'), `export * from "./transform.interceptor";
+  await writeFile(
+    path.join(sharedPath, 'interceptors/index.ts'),
+    `export * from "./transform.interceptor";
 export * from "./logging.interceptor";
-`);
+`,
+  );
 
-  await writeFile(path.join(sharedPath, 'pipes/index.ts'), `export * from "./validation.pipe";
-`);
+  await writeFile(
+    path.join(sharedPath, 'pipes/index.ts'),
+    `export * from "./validation.pipe";
+`,
+  );
 
-  await writeFile(path.join(sharedPath, 'utils/index.ts'), `export * from "./date.utils";
+  await writeFile(
+    path.join(sharedPath, 'utils/index.ts'),
+    `export * from "./date.utils";
 export * from "./string.utils";
-`);
+`,
+  );
 
-  await writeFile(path.join(sharedPath, 'index.ts'), `export * from "./base";
+  await writeFile(
+    path.join(sharedPath, 'index.ts'),
+    `export * from "./base";
 export * from "./filters";
 export * from "./interceptors";
 export * from "./pipes";
 export * from "./utils";
-`);
+`,
+  );
 
   console.log(chalk.green('  ✓ Base entities (ORM and Domain)'));
   console.log(chalk.green('  ✓ Exception filters'));
@@ -359,7 +401,8 @@ export * from "./utils";
 
   console.log(chalk.green('\n✅ Shared module generated successfully!'));
   console.log(chalk.cyan('\nUsage in app.module.ts:'));
-  console.log(chalk.gray(`
+  console.log(
+    chalk.gray(`
   import { AllExceptionsFilter } from "@shared/filters";
   import { TransformInterceptor } from "@shared/interceptors";
   import { CustomValidationPipe } from "@shared/pipes";
@@ -367,5 +410,6 @@ export * from "./utils";
   app.useGlobalFilters(new AllExceptionsFilter());
   app.useGlobalInterceptors(new TransformInterceptor());
   app.useGlobalPipes(new CustomValidationPipe());
-`));
+`),
+  );
 }
