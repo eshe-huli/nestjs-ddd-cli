@@ -18,7 +18,8 @@ src/
 │   ├── auth/                      authentication, permission guard [INTENT]
 │   ├── event-backbone/            event bus, outbox [EVENT]
 │   ├── operations/                operation receipts: each operation applied once [EFFECT]
-│   └── http/                      error filter, interceptors, pipes [EDGE]
+│   ├── http/                      error filter, access log, validation, correlation IDs [EDGE]
+│   └── health/                    GET /health and /health/ready, open to probes
 ├── connectors/<provider>/         one client per provider or owner service [PORT]
 ├── modules/<module>/
 │   ├── index.ts, contracts/       the module's only door

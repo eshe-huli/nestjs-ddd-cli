@@ -7,17 +7,6 @@ import { Project } from './project';
 import { importIntoAppModule } from './wiring';
 
 /** Packages the kernel and platform import. */
-export const FOUNDATION_DEPENDENCIES = [
-  '@nestjs/cqrs',
-  '@nestjs/swagger',
-  '@nestjs/typeorm',
-  'typeorm',
-  'pg',
-  'class-validator',
-  'class-transformer',
-  'uuid@^11',
-];
-
 /** Kernel and platform files, by their path under src/templates/foundation. */
 async function templatesUnder(root: string): Promise<string[]> {
   const base = path.join(BUILT_IN_TEMPLATES, root);
@@ -90,24 +79,47 @@ async function emitFoundationMigration(project: Project, name: string): Promise<
  * a new project gets all of it, and a project from an earlier 4.x release
  * gets the files added since, without touching the ones it has.
  */
+/** Platform pieces added after 4.0.0, and how an existing project wires each one in. */
+const PLATFORM_UPGRADES = [
+  {
+    marker: 'operations/operations.module.ts',
+    wiring:
+      'operation receipts: OperationsModule in platform.module.ts, the `operation` field in ExecutionContext',
+  },
+  {
+    marker: 'health/health.module.ts',
+    wiring: 'health probes: HealthModule in platform.module.ts',
+  },
+  {
+    marker: 'http/middleware/access-log.middleware.ts',
+    wiring:
+      'access log: AccessLogMiddleware next to CorrelationIdMiddleware in http.module.ts, in place of LoggingInterceptor',
+  },
+];
+
 export async function ensureFoundation(project: Project): Promise<void> {
-  const markers = ['platform.module.ts', 'operations/operations.module.ts'];
-  const present = await Promise.all(
-    markers.map((marker) => fs.pathExists(path.join(project.roots.platform, marker))),
-  );
-  if (present.every(Boolean)) {
+  const exists = (marker: string) => fs.pathExists(path.join(project.roots.platform, marker));
+  if (!(await exists('platform.module.ts'))) {
+    console.log(chalk.blue('Writing the shared kernel and platform this code builds on...'));
+    await generateFoundation({ ...project, force: false });
     return;
   }
-  if (present[0]) {
-    console.log(
-      chalk.yellow(
-        'This project predates operation receipts: writing the new kernel and platform files.\n' +
-          '  Then add OperationsModule to src/platform/platform.module.ts and the `operation`\n' +
-          '  field to ExecutionContext, or run `ddd shared --force` if you never changed them.',
-      ),
-    );
-  } else {
-    console.log(chalk.blue('Writing the shared kernel and platform this code builds on...'));
+  const missing = [];
+  for (const upgrade of PLATFORM_UPGRADES) {
+    if (!(await exists(upgrade.marker))) {
+      missing.push(upgrade);
+    }
   }
+  if (missing.length === 0) {
+    return;
+  }
+  console.log(
+    chalk.yellow(
+      'This project predates parts of the platform: writing the new kernel and platform files.\n' +
+        '  Your existing files are kept, so wire the new parts in:\n' +
+        missing.map((upgrade) => `  - ${upgrade.wiring}\n`).join('') +
+        '  or run `ddd shared --force` if you never changed those files.',
+    ),
+  );
   await generateFoundation({ ...project, force: false });
 }

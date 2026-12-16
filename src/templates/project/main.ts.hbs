@@ -7,8 +7,11 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { rawBody: true });
   const config = app.get<AppConfig>(APP_CONFIG);
   app.enableShutdownHooks();
-  const document = SwaggerModule.createDocument(app, new DocumentBuilder().setTitle("{{projectName}}").build());
-  SwaggerModule.setup("docs", app, document);
+  // The API description is served everywhere but production.
+  if (config.environment !== "production") {
+    const document = SwaggerModule.createDocument(app, new DocumentBuilder().setTitle("{{projectName}}").build());
+    SwaggerModule.setup("docs", app, document);
+  }
   await app.listen(config.http.port);
 }
 

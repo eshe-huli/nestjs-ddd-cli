@@ -1,58 +1,40 @@
-# Stage 1: Build
-FROM node:20-alpine AS builder
-
+# syntax=docker/dockerfile:1
+{{#if bun}}
+FROM oven/bun:1-alpine AS dependencies
 WORKDIR /app
+COPY package.json bun.lock* ./
+RUN bun install --frozen-lockfile --production
 
-# Copy package files
-COPY package*.json ./
-COPY tsconfig*.json ./
-
-# Install dependencies
-RUN npm ci
-
-# Copy source code
-COPY src ./src
-COPY prisma ./prisma 2>/dev/null || true
-
-# Generate Prisma client if prisma folder exists
-RUN if [ -d "prisma" ]; then npx prisma generate; fi
-
-# Build the application
-RUN npm run build
-
-# Remove dev dependencies
-RUN npm prune --production
-
-# Stage 2: Production
-FROM node:20-alpine AS production
-
+# Bun runs the TypeScript sources directly; there is no build step.
+FROM oven/bun:1-alpine
 WORKDIR /app
-
-# Add non-root user for security
-RUN addgroup -g 1001 -S nodejs && \
-    adduser -S nestjs -u 1001
-
-# Copy built assets from builder
-COPY --from=builder --chown=nestjs:nodejs /app/node_modules ./node_modules
-COPY --from=builder --chown=nestjs:nodejs /app/dist ./dist
-COPY --from=builder --chown=nestjs:nodejs /app/package*.json ./
-
-# Copy Prisma files if they exist
-COPY --from=builder --chown=nestjs:nodejs /app/prisma ./prisma 2>/dev/null || true
-
-# Set environment variables
 ENV NODE_ENV=production
-ENV PORT=3000
-
-# Expose port
+COPY --from=dependencies /app/node_modules ./node_modules
+COPY package.json tsconfig.json ./
+COPY src ./src
+USER bun
 EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD wget -q --spider "http://127.0.0.1:${PORT:-3000}/health" || exit 1
+CMD ["bun", "src/main.ts"]
+{{else}}
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY tsconfig.json tsconfig.build.json nest-cli.json ./
+COPY src ./src
+RUN npm run build && npm prune --omit=dev
 
-# Switch to non-root user
-USER nestjs
-
-# Health check
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3000/health || exit 1
-
-# Start the application
+FROM node:24-alpine
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD wget -q --spider "http://127.0.0.1:${PORT:-3000}/health" || exit 1
 CMD ["node", "dist/main"]
+{{/if}}

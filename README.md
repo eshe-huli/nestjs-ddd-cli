@@ -37,10 +37,12 @@ npm install -g nestjs-ddd-cli
 ## Quick Start
 
 ```bash
-# A new service, then its first aggregate (the kernel and platform come with it)
+# A new service (add --package-manager bun to run it on Bun), then its first aggregate
 ddd init my-service
 cd my-service
 ddd scaffold Invoice -m billing --fields "amount:money status:enum:open,paid tenantId:uuid:serverOwned"
+npm run migration:run    # DATABASE_URL comes from .env
+npm run start:dev        # the API description is at /docs outside production
 
 # An outside system behind a domain port
 ddd g port PaymentGateway -m billing
@@ -98,7 +100,7 @@ The recipe never installs dependencies or rewrites application configuration.
 
 | Command | Description |
 |---------|-------------|
-| `ddd init <name>` | Initialize a NestJS project with the 4.0 layout |
+| `ddd init <name>` | Create a service from the CLI's own templates: strict TypeScript, Nest 12, TypeORM, the kernel and platform, migrations, health probes. No global Nest CLI; `--package-manager bun` runs it on Bun |
 | `ddd scaffold <entity> -m <module>` | One aggregate end to end: domain, application, persistence, read side and HTTP transport |
 | `ddd generate <type> <name> -m <module>` | One item in its place: `module`, `entity`, `controller`, `usecase`, `command`, `query`, `event`, `service`, `dto`, `value-object`, `port`, `all` |
 | `ddd provider <name> -m <module> --port <port>` | Connect a module to an outside system: the connector in `src/connectors/<name>` once, the adapter and mapper in the module |
@@ -116,23 +118,30 @@ both write `GetPaymentQuery` and `GetPaymentHandler`.
 
 | Command | Description |
 |---------|-------------|
-| `ddd security-patterns` | RBAC, encryption, OWASP middleware, JWT security |
-| `ddd circuit-breaker` | Resilience patterns (retry, timeout, fallback) |
-| `ddd observability` | OpenTelemetry distributed tracing |
+| `ddd security` | RBAC, encryption, OWASP middleware, JWT security |
+| `ddd resilience` | Resilience patterns (circuit breaker, retry, timeout, fallback, bulkhead) |
+| `ddd tracing` | OpenTelemetry distributed tracing |
 | `ddd feature-flags` | Feature flags with A/B testing support |
-| `ddd caching-advanced` | Multi-layer caching strategies |
-| `ddd db-optimization` | DataLoader, query analyzer, connection pooling |
-| `ddd database-seeding` | Seed runner with fixture factories |
-| `ddd health-probes` | Kubernetes liveness/readiness/startup probes |
-| `ddd metrics-prometheus` | Prometheus metrics with Grafana dashboard |
+| `ddd caching` | Multi-layer caching strategies |
+| `ddd db-optimize` | DataLoader, query analyzer, connection pooling |
+| `ddd seeding` | Seed runner with fixture factories |
+| `ddd health-probes` | Dependency checks for the Kubernetes probes |
+| `ddd metrics` | Prometheus metrics with Grafana dashboard |
 | `ddd graphql-subscriptions` | Real-time GraphQL with PubSub |
 
 ### Utility Commands
 
 | Command | Description |
 |---------|-------------|
+| `ddd deploy` | Dockerfile (Node or Bun), docker-compose with PostgreSQL and a migration step, GitHub or GitLab CI, Kubernetes manifests (`--kubernetes`) |
+| `ddd deploy-migrations` | A migration runner and an Argo PreSync Job pinned to an image digest |
+| `ddd doctor` | Check the project's health and DDD structure |
 | `ddd update` | Update CLI to latest version |
 | `ddd update-deps` | Update project dependencies |
+
+The generated service answers `GET /health` (the process serves requests) and
+`GET /health/ready` (it can also reach its database), outside authentication
+and the API description.
 
 ## Field-Aware Generation
 
@@ -198,7 +207,7 @@ The CLI generates security-hardened code following OWASP Top 10:
 ### Generated Security Patterns
 
 ```bash
-ddd security-patterns
+ddd security
 ```
 
 Creates:
@@ -359,7 +368,7 @@ ddd init ecommerce-api
 cd ecommerce-api
 
 # Core security
-ddd security-patterns
+ddd security
 ddd recipe auth-jwt --install-deps
 
 # Domain modules
@@ -368,9 +377,9 @@ ddd scaffold Order -m orders --fields "total:money status:enum:pending,paid,ship
 ddd scaffold Customer -m customers --fields "email:string:unique name:string"
 
 # Enterprise features
-ddd circuit-breaker
-ddd observability
-ddd caching-advanced
+ddd resilience
+ddd tracing
+ddd caching
 ```
 
 ### Microservice with Observability
@@ -380,14 +389,14 @@ ddd init payment-service
 cd payment-service
 
 # Infrastructure
-ddd security-patterns
-ddd observability
-ddd metrics-prometheus
+ddd security
+ddd tracing
+ddd metrics
 ddd health-probes
 
 # Domain
 ddd scaffold Transaction -m payments --fields "amount:money status:enum:pending,completed,failed"
-ddd circuit-breaker
+ddd resilience
 ```
 
 ### GraphQL API with Real-time
@@ -398,7 +407,7 @@ cd realtime-api
 
 ddd scaffold Message -m chat --fields "content:text senderId:uuid roomId:uuid"
 ddd graphql-subscriptions
-ddd caching-advanced
+ddd caching
 ```
 
 ## AI Integration

@@ -1,29 +1,37 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: nestjs-app
+  name: {{name}}
   labels:
-    app: nestjs-app
+    app: {{name}}
 spec:
   replicas: 3
   selector:
     matchLabels:
-      app: nestjs-app
+      app: {{name}}
   template:
     metadata:
       labels:
-        app: nestjs-app
+        app: {{name}}
     spec:
       containers:
-        - name: nestjs-app
-          image: your-registry/nestjs-app:latest
+        - name: {{name}}
+          # Pin the image by digest: registry.example.com/{{name}}@sha256:...
+          image: registry.example.com/{{name}}@sha256:0000000000000000000000000000000000000000000000000000000000000000
           ports:
             - containerPort: 3000
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           envFrom:
             - configMapRef:
-                name: nestjs-app-config
+                name: {{name}}-config
+            # DATABASE_URL and the other secrets.
             - secretRef:
-                name: nestjs-app-secrets
+                name: {{name}}-secrets
           resources:
             requests:
               memory: "256Mi"
@@ -35,11 +43,11 @@ spec:
             httpGet:
               path: /health
               port: 3000
-            initialDelaySeconds: 30
+            initialDelaySeconds: 10
             periodSeconds: 10
           readinessProbe:
             httpGet:
-              path: /health
+              path: /health/ready
               port: 3000
             initialDelaySeconds: 5
             periodSeconds: 5

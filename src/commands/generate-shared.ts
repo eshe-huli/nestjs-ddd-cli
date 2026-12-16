@@ -1,5 +1,6 @@
 import chalk from 'chalk';
-import { FOUNDATION_DEPENDENCIES, generateFoundation } from '../generation/foundation';
+import { generateFoundation } from '../generation/foundation';
+import { foundationDependencies } from '../generation/stack';
 import { loadProject } from '../generation/project';
 import { installDependencies } from '../utils/dependency.utils';
 
@@ -20,7 +21,7 @@ export async function generateShared(options: GenerateSharedOptions = {}): Promi
   console.log(chalk.blue('Writing the shared kernel and platform...'));
   await generateFoundation(project);
   if (options.installDeps && !project.dryRun) {
-    await installDependencies(project.roots.base, FOUNDATION_DEPENDENCIES);
+    await installDependencies(project.roots.base, await foundationDependencies(project.roots.base));
   }
   console.log(chalk.green('Kernel in src/shared, platform in src/platform.'));
   console.log(

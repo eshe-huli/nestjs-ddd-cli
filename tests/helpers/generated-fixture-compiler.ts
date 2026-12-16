@@ -87,6 +87,7 @@ declare module "@nestjs/swagger" {
   export const ApiProperty: Doc, ApiPropertyOptional: Doc, ApiOkResponse: Doc,
     ApiCreatedResponse: Doc, ApiNoContentResponse: Doc, ApiHeader: Doc, ApiUnprocessableEntityResponse: Doc;
   export function ApiTags(...tags: string[]): ClassDecorator & MethodDecorator;
+  export function ApiExcludeController(): ClassDecorator;
 }
 declare module "express" {
   export interface Request {
@@ -100,6 +101,7 @@ declare module "express" {
   export interface Response {
     statusCode: number;
     setHeader(name: string, value: string): void;
+    once(event: "finish", listener: () => void): Response;
     status(code: number): Response;
     json(body: unknown): void;
   }
