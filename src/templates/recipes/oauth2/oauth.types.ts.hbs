@@ -1,0 +1,29 @@
+export interface OAuthProfile {
+  provider: string;
+  providerId: string;
+  email: string;
+  emailVerified: boolean;
+  firstName?: string;
+  lastName?: string;
+  displayName?: string;
+  avatarUrl?: string;
+  accessToken: string;
+  refreshToken?: string;
+  raw: any;
+}
+
+export interface OAuthUser {
+  id: string;
+  email: string;
+  providers: OAuthProvider[];
+}
+
+export interface OAuthProvider {
+  provider: string;
+  providerId: string;
+  accessToken?: string;
+  refreshToken?: string;
+  linkedAt: Date;
+}
+
+export type OAuthProviderType = "google" | "github" | "microsoft" | "facebook";

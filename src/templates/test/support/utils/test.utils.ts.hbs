@@ -1,0 +1,203 @@
+/**
+ * Common test utilities
+ */
+
+import { randomUUID } from 'node:crypto';
+
+/**
+ * Wait for a condition to be true
+ */
+export async function waitFor(
+  condition: () => boolean | Promise<boolean>,
+  options: { timeout?: number; interval?: number } = {}
+): Promise<void> {
+  const { timeout = 5000, interval = 100 } = options;
+  const start = Date.now();
+
+  while (Date.now() - start < timeout) {
+    if (await condition()) {
+      return;
+    }
+    await delay(interval);
+  }
+
+  throw new Error('waitFor timeout exceeded');
+}
+
+/**
+ * Delay execution
+ */
+export function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Retry a function until it succeeds
+ */
+export async function retry<T>(
+  fn: () => Promise<T>,
+  options: { maxAttempts?: number; delay?: number } = {}
+): Promise<T> {
+  const { maxAttempts = 3, delay: delayMs = 100 } = options;
+  let lastError: Error | undefined;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error as Error;
+      if (attempt < maxAttempts) {
+        await delay(delayMs * attempt);
+      }
+    }
+  }
+
+  throw lastError;
+}
+
+/**
+ * Assert that a function throws
+ */
+export async function expectThrows(
+  fn: () => Promise<any>,
+  errorType?: new (...args: any[]) => Error
+): Promise<Error> {
+  try {
+    await fn();
+    throw new Error('Expected function to throw');
+  } catch (error) {
+    if (errorType && !(error instanceof errorType)) {
+      throw new Error(`Expected ${errorType.name} but got ${(error as Error).constructor.name}`);
+    }
+    return error as Error;
+  }
+}
+
+/**
+ * Assert async function rejects
+ */
+export async function expectRejects<T = Error>(
+  promise: Promise<any>,
+  errorType?: new (...args: any[]) => T
+): Promise<T> {
+  try {
+    await promise;
+    throw new Error('Expected promise to reject');
+  } catch (error) {
+    if (errorType && !(error instanceof errorType)) {
+      throw new Error(`Expected ${errorType.name} but got ${(error as Error).constructor.name}`);
+    }
+    return error as T;
+  }
+}
+
+/**
+ * Create a spy on a method
+ */
+export function spyOn<T extends object, K extends keyof T>(
+  obj: T,
+  method: K
+): jest.SpyInstance {
+  return jest.spyOn(obj, method as any);
+}
+
+/**
+ * Create a mock function with typed return
+ */
+export function mockFn<T>(): jest.Mock<T> {
+  return jest.fn();
+}
+
+/**
+ * Create a mock that resolves to a value
+ */
+export function mockResolve<T>(value: T): jest.Mock<Promise<T>> {
+  return jest.fn().mockResolvedValue(value);
+}
+
+/**
+ * Create a mock that rejects with an error
+ */
+export function mockReject(error: Error): jest.Mock<Promise<never>> {
+  return jest.fn().mockRejectedValue(error);
+}
+
+/**
+ * Reset all mocks
+ */
+export function resetMocks(...mocks: jest.Mock[]): void {
+  mocks.forEach((mock) => mock.mockReset());
+}
+
+/**
+ * Clear all mocks
+ */
+export function clearMocks(...mocks: jest.Mock[]): void {
+  mocks.forEach((mock) => mock.mockClear());
+}
+
+/**
+ * Assert object shape
+ */
+export function expectShape<T extends object>(
+  actual: T,
+  expected: Partial<T>
+): void {
+  for (const [key, value] of Object.entries(expected)) {
+    expect((actual as any)[key]).toEqual(value);
+  }
+}
+
+/**
+ * Create a partial match for expect
+ */
+export function partialMatch<T>(expected: Partial<T>): T {
+  return expect.objectContaining(expected);
+}
+
+/**
+ * Random data generators for tests
+ */
+export const random = {
+  string: (length = 10) =>
+    Math.random().toString(36).substring(2, 2 + length),
+  number: (min = 0, max = 100) =>
+    Math.floor(Math.random() * (max - min + 1)) + min,
+  boolean: () => Math.random() > 0.5,
+  email: () => `test_${randomUUID()}@test.com`,
+  uuid: () => randomUUID(),
+  date: () => new Date(Date.now() - Math.random() * 365 * 24 * 60 * 60 * 1000),
+  pick: <T>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)],
+};
+
+/**
+ * Test timing utilities
+ */
+export class TestTimer {
+  private startTime: number = 0;
+  private endTime: number = 0;
+
+  start(): this {
+    this.startTime = Date.now();
+    return this;
+  }
+
+  stop(): this {
+    this.endTime = Date.now();
+    return this;
+  }
+
+  get elapsed(): number {
+    return (this.endTime || Date.now()) - this.startTime;
+  }
+
+  assertWithin(maxMs: number): void {
+    if (this.elapsed > maxMs) {
+      throw new Error(`Expected to complete within ${maxMs}ms but took ${this.elapsed}ms`);
+    }
+  }
+}
+
+export function timer(): TestTimer {
+  return new TestTimer().start();
+}

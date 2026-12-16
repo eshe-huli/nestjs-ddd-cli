@@ -15,7 +15,7 @@ describe('platform service runtime recipe', () => {
     await fs.writeFile(path.join(testDir, '.env.example'), 'EXISTING=true\n');
     await applyPlatformServiceRuntimeRecipe(testDir);
 
-    const root = path.join(testDir, 'src/shared/platform-service-runtime');
+    const root = path.join(testDir, 'src/platform/platform-service-runtime');
     const client = await fs.readFile(
       path.join(root, 'platform-service-registration.client.ts'),
       'utf-8',

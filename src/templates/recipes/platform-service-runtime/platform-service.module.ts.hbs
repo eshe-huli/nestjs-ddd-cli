@@ -1,0 +1,23 @@
+import { Global, Module } from "@nestjs/common";
+import { PlatformContextModule } from "../platform-context";
+import { platformServiceManifest } from "./platform-service.manifest";
+import { PlatformManifestGuard } from "./platform-manifest.guard";
+import { PlatformServiceManifestController } from "./platform-service-manifest.controller";
+import { PlatformServiceRegistrationClient } from "./platform-service-registration.client";
+import { PLATFORM_SERVICE_MANIFEST } from "./platform-service.types";
+
+@Global()
+@Module({
+  imports: [PlatformContextModule],
+  controllers: [PlatformServiceManifestController],
+  providers: [
+    PlatformManifestGuard,
+    PlatformServiceRegistrationClient,
+    {
+      provide: PLATFORM_SERVICE_MANIFEST,
+      useValue: platformServiceManifest,
+    },
+  ],
+  exports: [PLATFORM_SERVICE_MANIFEST, PlatformServiceRegistrationClient],
+})
+export class PlatformServiceRuntimeModule {}

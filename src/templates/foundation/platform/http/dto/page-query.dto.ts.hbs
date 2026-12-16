@@ -1,0 +1,28 @@
+import { ApiPropertyOptional } from "@nestjs/swagger";
+import { Type } from "class-transformer";
+import { IsIn, IsInt, IsOptional, Max, Min } from "class-validator";
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@shared/application/pagination/page-request";
+import { SortDirection } from "@shared/domain/vocabularies/sort-direction.vocabulary";
+
+/** Page and direction for any list; each list adds its own sortBy. */
+export class PageQueryDto {
+  @ApiPropertyOptional({ minimum: 1, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_PAGE_SIZE)
+  pageSize: number = DEFAULT_PAGE_SIZE;
+
+  @ApiPropertyOptional({ enum: Object.values(SortDirection), default: SortDirection.Descending })
+  @IsOptional()
+  @IsIn(Object.values(SortDirection))
+  sortDirection: SortDirection = SortDirection.Descending;
+}

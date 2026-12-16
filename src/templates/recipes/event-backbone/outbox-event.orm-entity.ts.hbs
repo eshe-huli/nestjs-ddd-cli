@@ -1,0 +1,91 @@
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  PrimaryColumn,
+  UpdateDateColumn,
+} from "typeorm";
+import { OutboxEventStatus } from "../event-backbone.types";
+
+@Entity({ name: "outbox_events" })
+@Index("idx_outbox_events_status_available", ["status", "availableAt"])
+@Index("idx_outbox_events_aggregate", ["aggregateType", "aggregateId"])
+@Index("idx_outbox_events_reference", ["reference"], {
+  unique: true,
+  where: '"reference" IS NOT NULL',
+})
+export class OutboxEventOrmEntity {
+  @PrimaryColumn({ type: "uuid" })
+  id!: string;
+
+  @Column({ type: "varchar", length: 96, nullable: true })
+  reference!: string | null;
+
+  @Column({ type: "varchar", length: 160, name: "event_type" })
+  eventType!: string;
+
+  @Column({ type: "varchar", length: 160 })
+  source!: string;
+
+  @Column({ type: "varchar", length: 96, name: "aggregate_type" })
+  aggregateType!: string;
+
+  @Column({ type: "varchar", length: 96, name: "aggregate_id" })
+  aggregateId!: string;
+
+  @Column({ type: "varchar", length: 160, name: "stream_id" })
+  streamId!: string;
+
+  @Column({ type: "int" })
+  version!: number;
+
+  @Column({ type: "varchar", length: 160, nullable: true })
+  subject!: string | null;
+
+  @Column({ type: "jsonb" })
+  payload!: Record<string, unknown>;
+
+  @Column({ type: "jsonb", default: () => "'{}'::jsonb" })
+  metadata!: Record<string, unknown>;
+
+  @Column({
+    type: "varchar",
+    length: 20,
+    default: OutboxEventStatus.Pending,
+  })
+  status!: OutboxEventStatus;
+
+  @Column({ type: "int", default: 0 })
+  attempts!: number;
+
+  @Column({ type: "timestamptz", name: "available_at" })
+  availableAt!: Date;
+
+  @Column({ type: "timestamptz", name: "occurred_at" })
+  occurredAt!: Date;
+
+  @Column({ type: "timestamptz", name: "published_at", nullable: true })
+  publishedAt!: Date | null;
+
+  @Column({ type: "varchar", length: 160, nullable: true })
+  receiver!: string | null;
+
+  @Column({ type: "int", name: "receipt_within_seconds", nullable: true })
+  receiptWithinSeconds!: number | null;
+
+  @Column({ type: "timestamptz", name: "received_at", nullable: true })
+  receivedAt!: Date | null;
+
+  @Column({ type: "jsonb", nullable: true })
+  receipt!: Record<string, unknown> | null;
+
+  @Column({ type: "text", name: "last_error", nullable: true })
+  lastError!: string | null;
+
+  @CreateDateColumn({ type: "timestamptz", name: "created_at" })
+  createdAt!: Date;
+
+  @UpdateDateColumn({ type: "timestamptz", name: "updated_at" })
+  updatedAt!: Date;
+}

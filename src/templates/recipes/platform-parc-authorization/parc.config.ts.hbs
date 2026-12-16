@@ -1,0 +1,42 @@
+import { Type } from "class-transformer";
+import { IsInt, IsNotEmpty, IsString, IsUrl, Max, Min } from "class-validator";
+
+/** PARC settings, validated at boot (EDGE). */
+export class ParcSettings {
+  @IsUrl({ require_tld: false })
+  PARC_URL!: string;
+
+  /** Authenticates this service to PARC. It is never an allow decision. */
+  @IsString()
+  @IsNotEmpty()
+  PARC_INTERNAL_API_KEY!: string;
+
+  /** The name PARC knows this service by. */
+  @IsString()
+  @IsNotEmpty()
+  PARC_SERVICE!: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(100)
+  @Max(30000)
+  PARC_TIMEOUT_MS = 3000;
+}
+
+export const PARC_CONFIG = Symbol("PARC_CONFIG");
+
+export interface ParcConfig {
+  readonly baseUrl: string;
+  readonly internalApiKey: string;
+  readonly service: string;
+  readonly timeoutMs: number;
+}
+
+export function toParcConfig(settings: ParcSettings): ParcConfig {
+  return {
+    baseUrl: settings.PARC_URL.replace(/\/+$/, ""),
+    internalApiKey: settings.PARC_INTERNAL_API_KEY,
+    service: settings.PARC_SERVICE,
+    timeoutMs: settings.PARC_TIMEOUT_MS,
+  };
+}

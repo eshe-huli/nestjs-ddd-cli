@@ -1,0 +1,12 @@
+import { CommandHandler, ICommandHandler } from "@nestjs/cqrs";
+import { {{a.deleteCommand.className}} } from "{{a.deleteCommand.importPath}}";
+import { {{a.deleteUseCase.className}} } from "{{a.deleteUseCase.importPath}}";
+
+@CommandHandler({{a.deleteCommand.className}})
+export class {{a.deleteHandler.className}} implements ICommandHandler<{{a.deleteCommand.className}}, void> {
+  constructor(private readonly delete{{e.pascal}}: {{a.deleteUseCase.className}}) {}
+
+  execute(command: {{a.deleteCommand.className}}): Promise<void> {
+    return this.delete{{e.pascal}}.execute(command.{{e.camel}}Id, command.context);
+  }
+}

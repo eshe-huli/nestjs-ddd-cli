@@ -1,0 +1,54 @@
+import {
+  CanActivate,
+  ExecutionContext,
+  Inject,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { Request } from "express";
+import { createPlatformRequestContext } from "../../platform-context/platform-context.factory";
+import { PlatformRequestContext } from "../../platform-context/platform-context.types";
+import {
+  CANONICAL_PLATFORM_PRINCIPAL_RESOLVER,
+  CanonicalPlatformPrincipalResolver,
+} from "./canonical-platform-principal.resolver";
+import { OidcTokenVerifierService } from "./oidc-token-verifier.service";
+
+export interface RequestWithOidcPrincipal extends Request {
+  oidcPrincipal?: Awaited<
+    ReturnType<OidcTokenVerifierService["verifyBearerToken"]>
+  >;
+  platformContext?: PlatformRequestContext;
+}
+
+@Injectable()
+export class OidcDashboardGuard implements CanActivate {
+  constructor(
+    private readonly verifier: OidcTokenVerifierService,
+    @Inject(CANONICAL_PLATFORM_PRINCIPAL_RESOLVER)
+    private readonly principalResolver: CanonicalPlatformPrincipalResolver,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<RequestWithOidcPrincipal>();
+    const token = this.extractBearerToken(request.headers.authorization);
+
+    const oidcPrincipal = await this.verifier.verifyBearerToken(token);
+    request.oidcPrincipal = oidcPrincipal;
+
+    const verifiedPrincipal = await this.principalResolver.resolve(oidcPrincipal);
+    request.platformContext = createPlatformRequestContext({
+      principal: verifiedPrincipal,
+    });
+
+    return true;
+  }
+
+  private extractBearerToken(authorization?: string): string {
+    const [scheme, token] = authorization?.split(" ") ?? [];
+    if (scheme !== "Bearer" || !token) {
+      throw new UnauthorizedException("Bearer token is required");
+    }
+    return token;
+  }
+}

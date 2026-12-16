@@ -1,0 +1,22 @@
+import { Inject } from "@nestjs/common";
+import { IQueryHandler, QueryHandler } from "@nestjs/cqrs";
+{{#if tenant}}
+import { requireTenantId } from "@shared/application/context/execution.context";
+{{/if}}
+import { {{a.readerPort.token}}, type {{a.readerPort.className}} } from "{{a.readerPort.importPath}}";
+import { {{a.getQuery.className}} } from "{{a.getQuery.importPath}}";
+import type { {{a.readModel.className}} } from "{{a.readModel.importPath}}";
+import { {{a.notFoundError.className}} } from "{{a.notFoundError.importPath}}";
+
+@QueryHandler({{a.getQuery.className}})
+export class {{a.getHandler.className}} implements IQueryHandler<{{a.getQuery.className}}, {{a.readModel.className}}> {
+  constructor(@Inject({{a.readerPort.token}}) private readonly reader: {{a.readerPort.className}}) {}
+
+  async execute(query: {{a.getQuery.className}}): Promise<{{a.readModel.className}}> {
+    const {{e.camel}} = await this.reader.findById(query.{{e.camel}}Id{{#if tenant}}, requireTenantId(query.context){{/if}});
+    if ({{e.camel}} === null) {
+      throw new {{a.notFoundError.className}}();
+    }
+    return {{e.camel}};
+  }
+}

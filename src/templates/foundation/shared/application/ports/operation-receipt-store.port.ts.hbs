@@ -1,0 +1,21 @@
+import { OperationKeyValueObject } from "@shared/domain/value-objects/operation-key.value-object";
+
+/**
+ * The receipt of each business operation, keyed by its operation key
+ * (EFFECT). A repeated attempt finds the receipt and returns the first
+ * result instead of applying the effect again.
+ */
+export const OPERATION_RECEIPT_STORE = Symbol("OPERATION_RECEIPT_STORE");
+
+export interface OperationReceipt {
+  readonly operationKey: string;
+  readonly operation: string;
+  readonly result: Readonly<Record<string, unknown>>;
+  readonly recordedAt: Date;
+}
+
+export interface OperationReceiptStorePort {
+  find(key: OperationKeyValueObject): Promise<OperationReceipt | null>;
+  /** Records the receipt inside the current unit of work. */
+  record(receipt: OperationReceipt): Promise<void>;
+}

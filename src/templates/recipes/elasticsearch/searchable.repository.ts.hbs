@@ -1,0 +1,123 @@
+import { ElasticsearchService } from "./elasticsearch.service";
+import { SearchQuery, SearchResult, IndexConfig } from "./search.types";
+
+/**
+ * Base class for searchable repositories
+ */
+export abstract class SearchableRepository<T> {
+  protected abstract readonly index: string;
+  protected abstract readonly mapping: IndexConfig["mappings"];
+
+  constructor(protected readonly esService: ElasticsearchService) {}
+
+  /**
+   * Initialize the index with mappings
+   */
+  async initializeIndex(settings?: IndexConfig["settings"]): Promise<void> {
+    await this.esService.createIndex({
+      index: this.index,
+      settings: {
+        numberOfShards: 1,
+        numberOfReplicas: 0,
+        analysis: {
+          analyzer: {
+            autocomplete: {
+              type: "custom",
+              tokenizer: "autocomplete",
+              filter: ["lowercase"],
+            },
+            autocomplete_search: {
+              type: "custom",
+              tokenizer: "standard",
+              filter: ["lowercase"],
+            },
+          },
+          tokenizer: {
+            autocomplete: {
+              type: "edge_ngram",
+              min_gram: 2,
+              max_gram: 20,
+              token_chars: ["letter", "digit"],
+            },
+          },
+        },
+        ...settings,
+      },
+      mappings: this.mapping,
+    });
+  }
+
+  /**
+   * Index a single document
+   */
+  async index(id: string, document: T): Promise<void> {
+    await this.esService.indexDocument(this.index, id, document);
+  }
+
+  /**
+   * Bulk index multiple documents
+   */
+  async bulkIndex(
+    documents: Array<{ id: string; document: T }>
+  ): Promise<{ success: number; failed: number }> {
+    return this.esService.bulkIndex(this.index, documents);
+  }
+
+  /**
+   * Remove document from index
+   */
+  async remove(id: string): Promise<void> {
+    await this.esService.deleteDocument(this.index, id);
+  }
+
+  /**
+   * Update indexed document
+   */
+  async update(id: string, partialDoc: Partial<T>): Promise<void> {
+    await this.esService.updateDocument(this.index, id, partialDoc);
+  }
+
+  /**
+   * Search documents
+   */
+  async search(query: SearchQuery): Promise<SearchResult<T>> {
+    return this.esService.search<T>(this.index, query);
+  }
+
+  /**
+   * Get document by ID
+   */
+  async findById(id: string): Promise<T | null> {
+    return this.esService.getById<T>(this.index, id);
+  }
+
+  /**
+   * Autocomplete query
+   */
+  async autocomplete(
+    text: string,
+    field: string,
+    size?: number
+  ): Promise<string[]> {
+    const result = await this.esService.autocomplete(this.index, {
+      query: text,
+      field,
+      size,
+    });
+    return result.suggestions;
+  }
+
+  /**
+   * Sync entity with search index
+   */
+  async syncFromDatabase(
+    entities: T[],
+    idExtractor: (entity: T) => string
+  ): Promise<{ success: number; failed: number }> {
+    const documents = entities.map((entity) => ({
+      id: idExtractor(entity),
+      document: entity,
+    }));
+    return this.bulkIndex(documents);
+  }
+}

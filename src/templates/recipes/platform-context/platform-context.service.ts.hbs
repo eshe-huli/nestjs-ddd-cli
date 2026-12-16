@@ -1,0 +1,24 @@
+import { Injectable } from "@nestjs/common";
+import { AsyncLocalStorage } from "async_hooks";
+import { PlatformRequestContext } from "./platform-context.types";
+
+@Injectable()
+export class PlatformContextService {
+  private readonly storage = new AsyncLocalStorage<PlatformRequestContext>();
+
+  run<T>(context: PlatformRequestContext, callback: () => T): T {
+    return this.storage.run(context, callback);
+  }
+
+  current(): PlatformRequestContext | undefined {
+    return this.storage.getStore();
+  }
+
+  required(): PlatformRequestContext {
+    const context = this.current();
+    if (!context) {
+      throw new Error("Platform request context is not available");
+    }
+    return context;
+  }
+}

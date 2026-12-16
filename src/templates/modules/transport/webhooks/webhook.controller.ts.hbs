@@ -1,0 +1,23 @@
+import { Controller, HttpCode, HttpStatus, NotImplementedException, Post, type RawBodyRequest, Req, UseGuards } from "@nestjs/common";
+import { ApiExcludeController } from "@nestjs/swagger";
+import type { Request } from "express";
+import { Public } from "@platform/auth/public.decorator";
+import { {{a.guard.className}} } from "{{a.guard.importPath}}";
+
+/**
+ * {{p.label}} webhooks for the {{module.label}} module. The guard verifies the
+ * signature; the route parses the payload with the connector's parser and
+ * dispatches a command carrying it (INTENT). Until then it answers 501 and
+ * {{p.label}} retries.
+ */
+@ApiExcludeController()
+@Controller("webhooks/{{p.kebab}}/{{module.name}}")
+export class {{a.webhookController.className}} {
+  @Post()
+  @Public()
+  @UseGuards({{a.guard.className}})
+  @HttpCode(HttpStatus.NO_CONTENT)
+  receive(@Req() _request: RawBodyRequest<Request>): Promise<void> {
+    throw new NotImplementedException();
+  }
+}

@@ -1,0 +1,17 @@
+import { type CanActivate, type ExecutionContext, Injectable, type RawBodyRequest } from "@nestjs/common";
+import type { Request } from "express";
+import { {{p.pascal}}WebhookVerifier } from "@connectors/{{p.kebab}}";
+
+/** Lets a webhook through only when {{p.label}}'s signature checks on the raw bytes (EDGE). */
+@Injectable()
+export class {{a.guard.className}} implements CanActivate {
+  constructor(private readonly verifier: {{p.pascal}}WebhookVerifier) {}
+
+  canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<RawBodyRequest<Request>>();
+    if (request.rawBody === undefined) {
+      return Promise.resolve(false);
+    }
+    return this.verifier.verify(request.rawBody, request.headers);
+  }
+}

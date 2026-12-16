@@ -1,0 +1,60 @@
+import { Injectable } from "@nestjs/common";
+import { FindOptionsWhere, {{#if softDelete}}IsNull, {{/if}}Repository } from "typeorm";
+import { TypeOrmTransactionContext } from "@platform/database/typeorm-transaction.context";
+import { {{a.aggregate.className}} } from "{{a.aggregate.importPath}}";
+import type { {{a.repositoryPort.className}} } from "{{a.repositoryPort.importPath}}";
+import { {{a.idVo.className}} } from "{{a.idVo.importPath}}";
+{{#each uniqueVocabularies}}
+import { {{this.name}} } from "{{this.importPath}}";
+{{/each}}
+import { {{a.persistenceMapper.className}} } from "{{a.persistenceMapper.importPath}}";
+import { {{a.ormEntity.className}} } from "{{a.ormEntity.importPath}}";
+
+/** {{a.repositoryPort.className}} on TypeORM, inside the use case's transaction. */
+@Injectable()
+export class {{a.repository.className}} implements {{a.repositoryPort.className}} {
+  constructor(private readonly transaction: TypeOrmTransactionContext) {}
+
+  findById(id: {{a.idVo.className}}): Promise<{{a.aggregate.className}} | null> {
+    return this.findOne({ id: id.value });
+  }
+{{#if publicId}}
+
+  findByPublicId(publicId: string): Promise<{{a.aggregate.className}} | null> {
+    return this.findOne({ publicId });
+  }
+{{/if}}
+
+  async {{lockMethod}}({{lockParam}}): Promise<{{a.aggregate.className}} | null> {
+    const row = await this.rows().findOne({
+      where: { {{lockWhere}}{{#if softDelete}}, deletedAt: IsNull(){{/if}} },
+      lock: { mode: "pessimistic_write" },
+    });
+    return row === null ? null : {{a.persistenceMapper.className}}.toDomain(row);
+  }
+{{#each uniqueFields}}
+
+  {{this.findMethod}}({{this.findParams}}): Promise<{{../a.aggregate.className}} | null> {
+    return this.findOne({ {{this.whereShorthand}} });
+  }
+{{/each}}
+
+  async save({{e.camel}}: {{a.aggregate.className}}): Promise<void> {
+    await this.rows().save({{a.persistenceMapper.className}}.toRow({{e.camel}}));
+  }
+{{#if hardDelete}}
+
+  async remove({{e.camel}}: {{a.aggregate.className}}): Promise<void> {
+    await this.rows().delete({ id: {{e.camel}}.id.value });
+  }
+{{/if}}
+
+  private async findOne(where: FindOptionsWhere<{{a.ormEntity.className}}>): Promise<{{a.aggregate.className}} | null> {
+    const row = await this.rows().findOneBy({{#if softDelete}}{ ...where, deletedAt: IsNull() }{{else}}where{{/if}});
+    return row === null ? null : {{a.persistenceMapper.className}}.toDomain(row);
+  }
+
+  private rows(): Repository<{{a.ormEntity.className}}> {
+    return this.transaction.manager().getRepository({{a.ormEntity.className}});
+  }
+}

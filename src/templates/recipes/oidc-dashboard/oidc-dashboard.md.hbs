@@ -1,0 +1,92 @@
+# OIDC Dashboard Integration
+
+Use this recipe for internal dashboards, operator portals, and admin APIs that
+delegate authentication to an OIDC broker such as ZITADEL.
+
+## Ownership Boundary
+
+- OIDC authenticates the human or machine session.
+- The service maps the OIDC subject and email to a local operator record.
+- Product authorization stays local or PARC-backed. Do not grant access merely
+  because a user can authenticate with the broker.
+- Identity Manager remains the canonical identity profile service. VerifyHQ
+  remains verification evidence. Service Access remains service/client
+  enrollment and discovery.
+
+## NestJS API/Dashboard Pattern
+
+1. Configure env values from `.env.oidc-dashboard.example`.
+2. Register `OidcTokenVerifierService` as a provider.
+3. Provide `CANONICAL_PLATFORM_PRINCIPAL_RESOLVER` with an implementation that
+   maps the verified OIDC principal to `VerifiedPlatformPrincipal` through
+   Identity Manager and Business Entity. Do not set `actor.subjectId` to the
+   OIDC `sub` automatically; canonical subjects come from platform identity
+   services after broker verification.
+4. Apply `OidcDashboardGuard` to dashboard/admin API controllers. The guard
+   verifies the bearer token, resolves the canonical principal, builds
+   `platformContext` with `createPlatformRequestContext`, and attaches it to
+   the request. Do not read actor, business, or application identity from custom
+   headers or query parameters.
+5. Before privileged mutations, require both Service Access capability grants and
+   PARC action checks. Record Service Access and PARC decision references in the owner
+   audit trail.
+6. On first successful login, map broker identity to your local operator record
+   or ask PARC for roles/permissions.
+7. Keep the OIDC client secret in Vault, External Secrets, or the deployment
+   secret store. Never commit it.
+8. Set `OIDC_JWKS_URL` only when the broker does not expose keys at the
+   default ZITADEL-compatible `/oauth/v2/keys` path.
+
+## Environment Contract
+
+- `OIDC_ISSUER_URL`: OIDC issuer URL, for example `https://auth.example.com`.
+- `OIDC_CLIENT_ID`: dashboard/application client ID.
+- `OIDC_CLIENT_SECRET`: secret loaded from the environment secret store.
+- `OIDC_CALLBACK_URL`: exact redirect URI registered on the OIDC client.
+- `OIDC_SCOPES`: comma-separated scopes, usually `openid,profile,email`.
+- `OIDC_ALLOWED_EMAIL_DOMAINS`: comma-separated allow-list for staff/operator
+  domains. Leave empty only when the dashboard has a stronger local allow-list.
+- `OIDC_ROLE_CLAIM`: token claim used for roles. Defaults to `roles`.
+- `OIDC_GROUP_CLAIM`: token claim used for groups. Defaults to `groups`.
+
+## Role And Group Mapping Hook
+
+`oidc-access-mapping.ts` is intentionally framework-neutral. Use
+`defaultOidcDashboardAccessMapping` as the safe default, then wrap or replace
+it when a dashboard needs to map broker roles/groups to local roles, tenant
+access, or PARC permissions. Keep this mapping after token verification and
+before local session creation.
+
+## Laravel/Filament Pattern
+
+Laravel dashboards should use Socialite with an OpenID Connect provider.
+Filament panels can either:
+
+- use a Filament Socialite plugin when the panel wants provider buttons and
+  allow-list callbacks; or
+- use a custom Socialite controller when tenant/PARC assignment is more complex.
+
+The same rule applies: Socialite proves who logged in; the dashboard still needs
+local/PARC authorization before showing resources.
+
+## Next.js/Node Pattern
+
+Next.js dashboards should use Auth.js/NextAuth or `openid-client` with the
+same issuer, client, callback URL, and scopes from the environment contract. In
+the sign-in callback, enforce `OIDC_ALLOWED_EMAIL_DOMAINS`, then call the same
+role/group mapping hook before writing the local session. Plain Node services
+that receive bearer tokens can reuse the generated `jose` verifier pattern and
+map roles/groups before applying route permissions.
+
+## Required Redirect Shape
+
+Create one OIDC application per dashboard/environment. The redirect URI must
+match the app exactly, for example:
+
+```text
+https://dashboard.example.com/auth/oidc/callback
+```
+
+For private/VPN-only staging surfaces, HTTP can be acceptable inside the private
+network when the edge already terminates transport securely elsewhere, but
+production dashboards should use HTTPS.

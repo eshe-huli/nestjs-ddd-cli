@@ -1,0 +1,81 @@
+import { faker } from "@faker-js/faker";
+
+/**
+ * Base factory class for creating test data
+ *
+ * Usage:
+ *   const factory = new UserFactory();
+ *   const user = factory.make();           // Single instance
+ *   const users = factory.makeMany(5);     // Multiple instances
+ *   const saved = await factory.create();  // Persisted to DB
+ */
+export abstract class BaseFactory<T> {
+  protected abstract definition(): T;
+
+  /**
+   * Create a single instance without persisting
+   */
+  make(overrides: Partial<T> = {}): T {
+    return { ...this.definition(), ...overrides };
+  }
+
+  /**
+   * Create multiple instances without persisting
+   */
+  makeMany(count: number, overrides: Partial<T> = {}): T[] {
+    return Array.from({ length: count }, () => this.make(overrides));
+  }
+
+  /**
+   * Create and persist a single instance
+   * Override this in subclass to implement persistence
+   */
+  async create(overrides: Partial<T> = {}): Promise<T> {
+    return this.make(overrides);
+  }
+
+  /**
+   * Create and persist multiple instances
+   */
+  async createMany(count: number, overrides: Partial<T> = {}): Promise<T[]> {
+    return Promise.all(
+      Array.from({ length: count }, () => this.create(overrides))
+    );
+  }
+
+  /**
+   * Create instance with specific state
+   */
+  state(stateOverrides: Partial<T>): this {
+    const original = this.definition.bind(this);
+    this.definition = () => ({ ...original(), ...stateOverrides });
+    return this;
+  }
+}
+
+/**
+ * Factory with repository support for database persistence
+ */
+export abstract class PersistentFactory<T, R = any> extends BaseFactory<T> {
+  constructor(protected repository?: R) {
+    super();
+  }
+
+  setRepository(repository: R): this {
+    this.repository = repository;
+    return this;
+  }
+
+  abstract persist(entity: T): Promise<T>;
+
+  async create(overrides: Partial<T> = {}): Promise<T> {
+    const entity = this.make(overrides);
+    if (this.repository) {
+      return this.persist(entity);
+    }
+    return entity;
+  }
+}
+
+// Re-export faker for convenience
+export { faker };

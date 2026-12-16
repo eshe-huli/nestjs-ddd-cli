@@ -1,0 +1,13 @@
+export class BankConnectorConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BankConnectorConfigurationError";
+  }
+}
+
+export class BankConnectorUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BankConnectorUnavailableError";
+  }
+}

@@ -1,0 +1,27 @@
+export const EVENT_BACKBONE_PUBLISHER = Symbol("EVENT_BACKBONE_PUBLISHER");
+
+export const EVENT_BACKBONE_TRANSPORT = {
+  relayHttp: "relay-http",
+  pulsar: "pulsar",
+  none: "none",
+} as const;
+
+export type EventBackboneTransport =
+  (typeof EVENT_BACKBONE_TRANSPORT)[keyof typeof EVENT_BACKBONE_TRANSPORT];
+
+export const EVENT_BACKBONE_ENV = {
+  transport: "EVENT_BACKBONE_TRANSPORT",
+  relayEnabled: "EVENT_BACKBONE_RELAY_ENABLED",
+  relayBatchSize: "EVENT_BACKBONE_RELAY_BATCH_SIZE",
+  relayMaxAttempts: "EVENT_BACKBONE_RELAY_MAX_ATTEMPTS",
+  relayRetryBaseMs: "EVENT_BACKBONE_RELAY_RETRY_BASE_MS",
+  relayHttpUrl: "EVENT_BACKBONE_RELAY_HTTP_URL",
+  relayServiceCredential: "EVENT_BACKBONE_RELAY_SERVICE_CREDENTIAL",
+  relayAudience: "EVENT_BACKBONE_RELAY_AUDIENCE",
+  relayTimeoutMs: "EVENT_BACKBONE_RELAY_TIMEOUT_MS",
+  pulsarEnabled: "PULSAR_ENABLED",
+  pulsarServiceUrl: "PULSAR_SERVICE_URL",
+  pulsarTenant: "PULSAR_TENANT",
+  pulsarNamespace: "PULSAR_NAMESPACE",
+  pulsarTopicPrefix: "PULSAR_TOPIC_PREFIX",
+} as const;

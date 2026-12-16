@@ -1,0 +1,33 @@
+import { Injectable, type OnModuleInit } from "@nestjs/common";
+import { ModuleRef } from "@nestjs/core";
+import type { {{a.port.className}}, {{resolverPort}} } from "{{a.port.importPath}}";
+import type { {{v.name}} } from "{{vocabulary.importPath}}";
+import { {{a.adapter.className}} } from "./{{adapterImport}}";
+
+/** The adapters of {{a.port.className}}, one per provider. */
+const ADAPTERS = [
+  {{a.adapter.className}},
+];
+
+/** Maps the provider the domain chose to its adapter (PORT). */
+@Injectable()
+export class {{a.resolver.className}} implements {{resolverPort}}, OnModuleInit {
+  private readonly adapters = new Map<{{v.name}}, {{a.port.className}}>();
+
+  constructor(private readonly moduleRef: ModuleRef) {}
+
+  onModuleInit(): void {
+    for (const adapterClass of ADAPTERS) {
+      const adapter = this.moduleRef.get<{{a.port.className}}>(adapterClass, { strict: true });
+      this.adapters.set(adapter.provider, adapter);
+    }
+  }
+
+  forProvider(provider: {{v.name}}): {{a.port.className}} {
+    const adapter = this.adapters.get(provider);
+    if (adapter === undefined) {
+      throw new Error(`No {{label}} adapter for provider "${provider}"`);
+    }
+    return adapter;
+  }
+}

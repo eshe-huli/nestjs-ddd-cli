@@ -1,0 +1,9 @@
+/**
+ * One transaction around a use case (EFFECT): the state change, its events,
+ * its outbox rows and its operation receipt commit together or not at all.
+ */
+export const UNIT_OF_WORK = Symbol("UNIT_OF_WORK");
+
+export interface UnitOfWorkPort {
+  run<TResult>(work: () => Promise<TResult>): Promise<TResult>;
+}

@@ -1,0 +1,135 @@
+/**
+ * Cache Decorators
+ * Method-level caching with decorators
+ */
+
+import { SetMetadata } from '@nestjs/common';
+
+export const CACHE_KEY = 'cache_key';
+export const CACHE_TTL = 'cache_ttl';
+export const CACHE_TAGS = 'cache_tags';
+
+export interface CacheDecoratorOptions {
+  key?: string | ((...args: any[]) => string);
+  ttl?: number;
+  tags?: string[];
+  condition?: (...args: any[]) => boolean;
+}
+
+/**
+ * Cache method result
+ */
+export function Cacheable(options: CacheDecoratorOptions = {}): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    const originalMethod = descriptor.value;
+    const methodName = String(propertyKey);
+    const cache = new Map<string, { value: any; expiresAt: number }>();
+
+    descriptor.value = async function (...args: any[]) {
+      // Check condition
+      if (options.condition && !options.condition(...args)) {
+        return originalMethod.apply(this, args);
+      }
+
+      // Generate key
+      const cacheKey = typeof options.key === 'function'
+        ? options.key(...args)
+        : options.key || `${target.constructor.name}:${methodName}:${JSON.stringify(args)}`;
+
+      // Check cache
+      const cached = cache.get(cacheKey);
+      if (cached && Date.now() < cached.expiresAt) {
+        return cached.value;
+      }
+
+      // Execute and cache
+      const result = await originalMethod.apply(this, args);
+      const ttl = options.ttl || 60000;
+
+      cache.set(cacheKey, {
+        value: result,
+        expiresAt: Date.now() + ttl,
+      });
+
+      return result;
+    };
+
+    return descriptor;
+  };
+}
+
+/**
+ * Evict cache on method execution
+ */
+export function CacheEvict(options: { key?: string; tags?: string[]; allEntries?: boolean }): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    const originalMethod = descriptor.value;
+
+    descriptor.value = async function (...args: any[]) {
+      const result = await originalMethod.apply(this, args);
+
+      // Evict logic would be handled by interceptor or injected service
+      const cacheService = (this as any).cacheService;
+      if (cacheService) {
+        if (options.allEntries) {
+          await cacheService.clear();
+        } else if (options.key) {
+          await cacheService.delete(options.key);
+        } else if (options.tags) {
+          for (const tag of options.tags) {
+            await cacheService.deleteByTag(tag);
+          }
+        }
+      }
+
+      return result;
+    };
+
+    return descriptor;
+  };
+}
+
+/**
+ * Cache with automatic refresh
+ */
+export function CacheRefresh(options: CacheDecoratorOptions & { refreshInterval: number }): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    const originalMethod = descriptor.value;
+    let cachedValue: any = null;
+    let lastRefresh: number = 0;
+
+    // Background refresh
+    setInterval(async () => {
+      try {
+        cachedValue = await originalMethod.apply(target);
+        lastRefresh = Date.now();
+      } catch (error) {
+        // Keep stale value on error
+      }
+    }, options.refreshInterval);
+
+    descriptor.value = async function (...args: any[]) {
+      if (cachedValue !== null) {
+        return cachedValue;
+      }
+
+      cachedValue = await originalMethod.apply(this, args);
+      lastRefresh = Date.now();
+      return cachedValue;
+    };
+
+    return descriptor;
+  };
+}

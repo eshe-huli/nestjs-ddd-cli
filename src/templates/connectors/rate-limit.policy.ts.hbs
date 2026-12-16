@@ -1,0 +1,24 @@
+import { Inject, Injectable } from "@nestjs/common";
+import { {{p.constant}}_CONFIG, type {{p.pascal}}Config } from "@connectors/{{p.kebab}}/{{p.kebab}}.config";
+
+/**
+ * Spaces the requests of each {{p.label}} account to the contract's limit, for
+ * every module at once. The limit holds per instance: with several
+ * instances, divide it or move it to a shared limiter in src/platform.
+ */
+@Injectable()
+export class {{p.pascal}}RateLimitPolicy {
+  private readonly nextSlot = new Map<string, number>();
+
+  constructor(@Inject({{p.constant}}_CONFIG) private readonly config: {{p.pascal}}Config) {}
+
+  async acquire(accountId: string): Promise<void> {
+    const interval = 1000 / this.config.maxRequestsPerSecond;
+    const now = Date.now();
+    const slot = Math.max(now, this.nextSlot.get(accountId) ?? now);
+    this.nextSlot.set(accountId, slot + interval);
+    if (slot > now) {
+      await new Promise((resolve) => setTimeout(resolve, slot - now));
+    }
+  }
+}

@@ -1,0 +1,18 @@
+import { Inject } from "@nestjs/common";
+import { IQueryHandler, QueryHandler } from "@nestjs/cqrs";
+{{#if tenant}}
+import { requireTenantId } from "@shared/application/context/execution.context";
+{{/if}}
+import type { Page } from "@shared/application/pagination/page";
+import { {{a.readerPort.token}}, type {{a.readerPort.className}} } from "{{a.readerPort.importPath}}";
+import { {{a.listQuery.className}} } from "{{a.listQuery.importPath}}";
+import type { {{a.readModel.className}} } from "{{a.readModel.importPath}}";
+
+@QueryHandler({{a.listQuery.className}})
+export class {{a.listHandler.className}} implements IQueryHandler<{{a.listQuery.className}}, Page<{{a.readModel.className}}>> {
+  constructor(@Inject({{a.readerPort.token}}) private readonly reader: {{a.readerPort.className}}) {}
+
+  execute(query: {{a.listQuery.className}}): Promise<Page<{{a.readModel.className}}>> {
+    return this.reader.findPage(query.page{{#if tenant}}, requireTenantId(query.context){{/if}});
+  }
+}

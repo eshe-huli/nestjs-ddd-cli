@@ -1,0 +1,104 @@
+import {
+  WebSocketGateway,
+  WebSocketServer,
+  OnGatewayInit,
+  OnGatewayConnection,
+  OnGatewayDisconnect,
+  SubscribeMessage,
+  MessageBody,
+  ConnectedSocket,
+} from "@nestjs/websockets";
+import { Logger } from "@nestjs/common";
+import { Server, Socket } from "socket.io";
+
+export interface WsClient extends Socket {
+  userId?: string;
+  tenantId?: string;
+  rooms: Set<string>;
+}
+
+@WebSocketGateway({
+  cors: {
+    origin: process.env.CORS_ORIGIN || "*",
+    credentials: true,
+  },
+  namespace: "/",
+  transports: ["websocket", "polling"],
+})
+export class BaseGateway
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
+{
+  @WebSocketServer()
+  server: Server;
+
+  protected readonly logger = new Logger(BaseGateway.name);
+  protected clients: Map<string, WsClient> = new Map();
+  protected userSockets: Map<string, Set<string>> = new Map();
+
+  afterInit(server: Server) {
+    this.logger.log("WebSocket Gateway initialized");
+  }
+
+  handleConnection(client: WsClient) {
+    this.logger.log(`Client connected: ${client.id}`);
+    this.clients.set(client.id, client);
+  }
+
+  handleDisconnect(client: WsClient) {
+    this.logger.log(`Client disconnected: ${client.id}`);
+    this.clients.delete(client.id);
+
+    // Remove from user sockets mapping
+    if (client.userId) {
+      const userSockets = this.userSockets.get(client.userId);
+      if (userSockets) {
+        userSockets.delete(client.id);
+        if (userSockets.size === 0) {
+          this.userSockets.delete(client.userId);
+        }
+      }
+    }
+  }
+
+  /**
+   * Associate a socket with a user ID
+   */
+  protected associateUser(client: WsClient, userId: string) {
+    client.userId = userId;
+
+    if (!this.userSockets.has(userId)) {
+      this.userSockets.set(userId, new Set());
+    }
+    this.userSockets.get(userId)!.add(client.id);
+  }
+
+  /**
+   * Send event to specific user (all their connected sockets)
+   */
+  protected sendToUser(userId: string, event: string, data: any) {
+    const sockets = this.userSockets.get(userId);
+    if (sockets) {
+      for (const socketId of sockets) {
+        this.server.to(socketId).emit(event, data);
+      }
+    }
+  }
+
+  /**
+   * Send event to all users in a room
+   */
+  protected sendToRoom(room: string, event: string, data: any) {
+    this.server.to(room).emit(event, data);
+  }
+
+  /**
+   * Broadcast to all connected clients
+   */
+  protected broadcast(event: string, data: any, excludeClient?: string) {
+    if (excludeClient) {
+      this.server.except(excludeClient).emit(event, data);
+    } else {
+      this.server.emit(event, data);
+    }
+  }
+}

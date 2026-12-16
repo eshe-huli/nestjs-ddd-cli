@@ -1,0 +1,16 @@
+import type { {{p.pascal}}Payload } from "@connectors/{{p.kebab}}/{{p.kebab}}.payloads";
+import { {{p.pascal}}InvalidPayloadError } from "@connectors/{{p.kebab}}/{{p.kebab}}.errors";
+
+/** Turns bytes from {{p.label}} into a wire payload where they enter, or refuses them (EDGE). */
+export function parse{{p.pascal}}Payload(body: string): {{p.pascal}}Payload {
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    throw new {{p.pascal}}InvalidPayloadError();
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new {{p.pascal}}InvalidPayloadError();
+  }
+  return value as {{p.pascal}}Payload;
+}

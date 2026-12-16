@@ -1,0 +1,33 @@
+import { Inject, Injectable } from "@nestjs/common";
+import { PARC_CONFIG, type ParcConfig } from "@connectors/parc/parc.config";
+import { type ParcDecision, type ParcDecisionCheckRequest, parseParcDecision } from "@connectors/parc/parc.payloads";
+
+/**
+ * PARC's decision API (PORT). A transport error, a timeout, a bad status or
+ * an unreadable answer is no decision, which callers treat as a refusal.
+ */
+@Injectable()
+export class ParcClient {
+  constructor(@Inject(PARC_CONFIG) private readonly config: ParcConfig) {}
+
+  async decide(request: ParcDecisionCheckRequest): Promise<ParcDecision | null> {
+    try {
+      const response = await fetch(`${this.config.baseUrl}/v1/decisions/check`, {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+          "x-internal-api-key": this.config.internalApiKey,
+        },
+        signal: AbortSignal.timeout(this.config.timeoutMs),
+        body: JSON.stringify(request),
+      });
+      if (!response.ok) {
+        return null;
+      }
+      return parseParcDecision(await response.json());
+    } catch {
+      return null;
+    }
+  }
+}

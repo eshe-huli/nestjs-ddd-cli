@@ -1,0 +1,47 @@
+import { randomUUID } from "crypto";
+import {
+  PlatformRequestContext,
+  VerifiedPlatformPrincipal,
+} from "./platform-context.types";
+
+export interface CreatePlatformRequestContextInput {
+  principal: VerifiedPlatformPrincipal;
+  requestId?: string;
+  correlationId?: string;
+  causationId?: string;
+  idempotencyKey?: string;
+  receivedAt?: Date;
+}
+
+export function createPlatformRequestContext(
+  input: CreatePlatformRequestContextInput,
+): PlatformRequestContext {
+  assertVerifiedPrincipal(input.principal);
+
+  return {
+    ...input.principal,
+    requestId: input.requestId || randomUUID(),
+    correlationId: input.correlationId || randomUUID(),
+    causationId: cleanOptional(input.causationId),
+    idempotencyKey: cleanOptional(input.idempotencyKey),
+    receivedAt: (input.receivedAt || new Date()).toISOString(),
+  };
+}
+
+export function assertVerifiedPrincipal(principal: VerifiedPlatformPrincipal): void {
+  const actorSubject = cleanOptional(principal.actor?.subjectId);
+  const machineName = cleanOptional(principal.machine?.serviceName);
+
+  if (!actorSubject && !machineName) {
+    throw new Error("A verified actor or machine principal is required");
+  }
+
+  if (principal.actor && !cleanOptional(principal.actor.authenticatedBy)) {
+    throw new Error("Actor authentication provenance is required");
+  }
+}
+
+function cleanOptional(value: string | undefined): string | undefined {
+  const cleaned = value?.trim();
+  return cleaned || undefined;
+}

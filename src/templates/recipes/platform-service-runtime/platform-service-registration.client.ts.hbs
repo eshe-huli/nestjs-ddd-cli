@@ -1,0 +1,135 @@
+import { randomUUID } from "crypto";
+import { Inject, Injectable } from "@nestjs/common";
+import { PlatformContextService } from "../platform-context";
+import {
+  PLATFORM_SERVICE_MANIFEST,
+  PlatformRegistrationResult,
+  PlatformServiceManifest,
+} from "./platform-service.types";
+
+type RegistrationPhase = "registration" | "heartbeat";
+
+@Injectable()
+export class PlatformServiceRegistrationClient {
+  constructor(
+    @Inject(PLATFORM_SERVICE_MANIFEST)
+    private readonly manifest: PlatformServiceManifest,
+    private readonly context: PlatformContextService,
+  ) {}
+
+  register(): Promise<PlatformRegistrationResult> {
+    return this.sync("registration");
+  }
+
+  heartbeat(): Promise<PlatformRegistrationResult> {
+    return this.sync("heartbeat");
+  }
+
+  private async sync(phase: RegistrationPhase): Promise<PlatformRegistrationResult> {
+    const correlationId = this.context.current()?.correlationId || randomUUID();
+    const required = this.booleanEnv("PLATFORM_REGISTRATION_REQUIRED", false);
+    const baseUrl = this.clean(process.env.SERVICE_ACCESS_URL)?.replace(/\/+$/, "");
+    const apiKey = this.clean(process.env.SERVICE_ACCESS_INTERNAL_API_KEY);
+    const revision = this.clean(process.env.APP_REVISION || process.env.CI_COMMIT_SHA);
+
+    if (!baseUrl || !apiKey || !revision) {
+      return this.unavailable(
+        required,
+        correlationId,
+        "SERVICE_ACCESS_URL, SERVICE_ACCESS_INTERNAL_API_KEY, and APP_REVISION or CI_COMMIT_SHA are required",
+      );
+    }
+
+    this.assertSlug(this.manifest.serviceSlug);
+    const now = new Date();
+    const idempotencyKey = this.idempotencyKey(phase, revision, now);
+    const timeoutMs = this.integerEnv("SERVICE_ACCESS_TIMEOUT_MS", 3000);
+
+    try {
+      const response = await fetch(baseUrl + "/registered-services/upsert", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "x-internal-api-key": apiKey,
+          "Idempotency-Key": idempotencyKey,
+          "X-Correlation-ID": correlationId,
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+        body: JSON.stringify({
+          slug: this.manifest.serviceSlug,
+          display_name: this.manifest.displayName,
+          owner_type: "platform",
+          status: "active",
+          description: this.manifest.description,
+          metadata: {
+            manifest: this.manifest,
+            runtime: {
+              phase,
+              revision,
+              image: this.clean(process.env.APP_IMAGE),
+              environment: this.clean(process.env.NODE_ENV),
+              health: this.manifest.health,
+              heartbeatAt: now.toISOString(),
+            },
+            correlationId,
+          },
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Service Access registration failed with HTTP " + response.status);
+      }
+
+      const body = (await response.json()) as { id?: unknown };
+      return {
+        status: "registered",
+        serviceId: typeof body.id === "string" ? body.id : undefined,
+        correlationId,
+      };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "Service Access registration failed";
+      if (required) {
+        throw new Error(reason);
+      }
+      return { status: "failed", reason, correlationId };
+    }
+  }
+
+  private unavailable(
+    required: boolean,
+    correlationId: string,
+    reason: string,
+  ): PlatformRegistrationResult {
+    if (required) {
+      throw new Error(reason);
+    }
+    return { status: "skipped", reason, correlationId };
+  }
+
+  private idempotencyKey(phase: RegistrationPhase, revision: string, now: Date): string {
+    const suffix = phase === "heartbeat" ? ":" + now.toISOString().slice(0, 16) : "";
+    return "platform-runtime:" + this.manifest.serviceSlug + ":" + revision + suffix;
+  }
+
+  private assertSlug(value: string): void {
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,126}[a-z0-9])?$/.test(value)) {
+      throw new Error("Platform service slug must be lowercase kebab-case");
+    }
+  }
+
+  private booleanEnv(name: string, fallback: boolean): boolean {
+    const value = this.clean(process.env[name]);
+    return value ? value.toLowerCase() === "true" : fallback;
+  }
+
+  private integerEnv(name: string, fallback: number): number {
+    const value = Number(process.env[name]);
+    return Number.isInteger(value) && value > 0 ? value : fallback;
+  }
+
+  private clean(value: string | undefined): string | undefined {
+    const cleaned = value?.trim();
+    return cleaned || undefined;
+  }
+}

@@ -1,0 +1,24 @@
+import { {{a.aggregate.className}} } from "{{a.aggregate.importPath}}";
+import { {{a.idVo.className}} } from "{{a.idVo.importPath}}";
+{{#each uniqueVocabularies}}
+import { {{this.name}} } from "{{this.importPath}}";
+{{/each}}
+
+export const {{a.repositoryPort.token}} = Symbol("{{a.repositoryPort.token}}");
+
+/** How the domain keeps {{e.labelPlural}} (PORT).{{#if softDelete}} A deleted {{e.label}} is never found.{{/if}} */
+export interface {{a.repositoryPort.className}} {
+  findById(id: {{a.idVo.className}}): Promise<{{a.aggregate.className}} | null>;
+{{#if publicId}}
+  findByPublicId(publicId: string): Promise<{{a.aggregate.className}} | null>;
+{{/if}}
+  /** Finds the {{e.label}} and holds it until the transaction ends, so two changes never interleave. */
+  {{lockMethod}}({{lockParam}}): Promise<{{a.aggregate.className}} | null>;
+{{#each uniqueFields}}
+  {{this.findMethod}}({{this.findParams}}): Promise<{{../a.aggregate.className}} | null>;
+{{/each}}
+  save({{e.camel}}: {{a.aggregate.className}}): Promise<void>;
+{{#if hardDelete}}
+  remove({{e.camel}}: {{a.aggregate.className}}): Promise<void>;
+{{/if}}
+}

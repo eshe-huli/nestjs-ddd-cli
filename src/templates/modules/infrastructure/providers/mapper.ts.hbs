@@ -1,0 +1,25 @@
+import type { {{p.pascal}}Error, {{p.pascal}}Payload } from "@connectors/{{p.kebab}}";
+
+/**
+ * Between the {{module.label}} module's words and {{p.label}}'s (MODEL). Each method
+ * fails closed until written: no success code or outcome is assumed.
+ */
+export class {{a.mapper.className}} {
+  /** The module's request in {{p.label}}'s wire format. */
+  static toRequest(): never {
+    throw new Error("{{a.mapper.className}}.toRequest is not implemented");
+  }
+
+  /**
+   * {{p.label}}'s answer as the module's outcome. An unknown code is an unknown
+   * outcome, reconciled with the same provider, never a failure (EFFECT).
+   */
+  static toOutcome(_payload: {{p.pascal}}Payload): never {
+    throw new Error("{{a.mapper.className}}.toOutcome is not implemented");
+  }
+
+  /** {{withArticleCapital p.label}} protocol error as the module's domain error. */
+  static toDomainError(_error: {{p.pascal}}Error): never {
+    throw new Error("{{a.mapper.className}}.toDomainError is not implemented");
+  }
+}

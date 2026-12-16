@@ -1,0 +1,125 @@
+/**
+ * Cache Invalidation
+ * Event-driven cache invalidation patterns
+ */
+
+import { Injectable, Logger } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
+import { CacheService } from './cache.service';
+
+export interface InvalidationRule {
+  event: string;
+  pattern?: string;
+  tags?: string[];
+  handler?: (payload: any) => string[];
+}
+
+@Injectable()
+export class CacheInvalidationService {
+  private readonly logger = new Logger(CacheInvalidationService.name);
+  private readonly rules: InvalidationRule[] = [];
+
+  constructor(private readonly cache: CacheService) {}
+
+  /**
+   * Register invalidation rule
+   */
+  registerRule(rule: InvalidationRule): void {
+    this.rules.push(rule);
+  }
+
+  /**
+   * Handle entity created event
+   */
+  @OnEvent('entity.created')
+  async onEntityCreated(payload: { type: string; id: string }): Promise<void> {
+    await this.invalidateByTag(`${payload.type}:list`);
+  }
+
+  /**
+   * Handle entity updated event
+   */
+  @OnEvent('entity.updated')
+  async onEntityUpdated(payload: { type: string; id: string }): Promise<void> {
+    await this.invalidateByTag(`${payload.type}:${payload.id}`);
+    await this.invalidateByTag(`${payload.type}:list`);
+  }
+
+  /**
+   * Handle entity deleted event
+   */
+  @OnEvent('entity.deleted')
+  async onEntityDeleted(payload: { type: string; id: string }): Promise<void> {
+    await this.invalidateByTag(`${payload.type}:${payload.id}`);
+    await this.invalidateByTag(`${payload.type}:list`);
+  }
+
+  /**
+   * Invalidate by tag
+   */
+  async invalidateByTag(tag: string): Promise<number> {
+    const count = await this.cache.deleteByTag(tag);
+    this.logger.debug(`Invalidated ${count} entries with tag: ${tag}`);
+    return count;
+  }
+
+  /**
+   * Invalidate by pattern
+   */
+  async invalidateByPattern(pattern: string): Promise<void> {
+    // For memory cache, iterate and match
+    // For Redis, use SCAN with pattern
+    this.logger.debug(`Invalidating pattern: ${pattern}`);
+  }
+
+  /**
+   * Process invalidation rules for an event
+   */
+  async processEvent(event: string, payload: any): Promise<void> {
+    for (const rule of this.rules) {
+      if (rule.event !== event) continue;
+
+      if (rule.tags) {
+        for (const tag of rule.tags) {
+          await this.invalidateByTag(tag);
+        }
+      }
+
+      if (rule.handler) {
+        const keys = rule.handler(payload);
+        for (const key of keys) {
+          await this.cache.delete(key);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Cache invalidation decorator
+ */
+export function InvalidatesCache(tags: string[]): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    const originalMethod = descriptor.value;
+
+    descriptor.value = async function (...args: any[]) {
+      const result = await originalMethod.apply(this, args);
+
+      // Get cache service from this context
+      const cacheService = (this as any).cacheService;
+      if (cacheService) {
+        for (const tag of tags) {
+          await cacheService.deleteByTag(tag);
+        }
+      }
+
+      return result;
+    };
+
+    return descriptor;
+  };
+}

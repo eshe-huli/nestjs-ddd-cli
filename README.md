@@ -6,15 +6,26 @@ Stop writing boilerplate. Start building business logic.
 
 Generate production-ready, security-hardened NestJS code following proven DDD/CQRS patterns with consistent structure and immutable architecture principles.
 
-## What's New in v3.2
+## What's new in 4.0
 
-- **Security-Hardened Generation**: 25 security iterations following OWASP Top 10
-- **Enterprise Patterns**: Circuit breaker, distributed tracing, feature flags
-- **Advanced Caching**: Cache-aside, write-through, invalidation strategies
-- **Observability**: OpenTelemetry tracing, Prometheus metrics, Grafana dashboards
-- **Database Optimization**: DataLoader, query analysis, connection pooling
-- **Kubernetes-Ready**: Health probes, graceful shutdown, liveness/readiness
-- **GraphQL Subscriptions**: Real-time with PubSub and connection management
+- **One home per concept.** Each module is five rings: `contracts`, `domain`,
+  `application`, `infrastructure` and `transport`. Value objects, aggregates,
+  ports and events live in `domain/`, never next to a command.
+- **Kernel, platform, connectors.** `src/shared` holds the dependency-free
+  kernel, `src/platform/<capability>` the plumbing (config, database, auth,
+  HTTP, events), `src/connectors/<system>` the protocol of each outside system.
+- **Outside systems behind ports.** `ddd g port` writes the domain port;
+  `ddd provider` writes the connector once and one adapter per module.
+- **Commands, handlers and use cases.** One command per use case, each handler
+  in its own file; queries never write. Every state change emits a named event.
+- **Identifiers chosen by role.** UUIDv7 for stored identities, UUIDv4 for
+  public IDs and correlation IDs, UUIDv5 for operation keys.
+- **Every template can be overridden** from `.ddd/templates`, laid out like the
+  generated service.
+- **Upgrading.** Version 4 refuses to generate into a project with the 3.x
+  module folders (`application/domain`, `application/controllers`). Keep those
+  projects on `npx nestjs-ddd-cli@3`. Version 4 generates TypeORM persistence
+  only; Prisma projects stay on version 3.
 
 ## Installation
 
@@ -25,20 +36,17 @@ npm install -g nestjs-ddd-cli
 ## Quick Start
 
 ```bash
-# Initialize a new project
-ddd init my-project
+# A new service, then its first aggregate (the kernel and platform come with it)
+ddd init my-service
+cd my-service
+ddd scaffold Invoice -m billing --fields "amount:money status:enum:open,paid tenantId:uuid:serverOwned"
 
-# Generate a financial-safe aggregate without a generic DELETE operation
-ddd scaffold Invoice -m billing --fields "amount:money tenantId:uuid:serverOwned" --no-delete
+# An outside system behind a domain port
+ddd g port PaymentGateway -m billing
+ddd provider acme-pay -m billing --port PaymentGateway
 
-# Apply authentication recipe
-ddd recipe auth-jwt --install-deps
-
-# Set up security patterns
-ddd security-patterns
-
-# Add observability
-ddd observability
+# Verify access tokens from your OIDC issuer
+ddd recipe oidc-resource-server
 ```
 
 ## OAuth2 token introspection
@@ -89,15 +97,19 @@ The recipe never installs dependencies or rewrites application configuration.
 
 | Command | Description |
 |---------|-------------|
-| `ddd init <name>` | Initialize new NestJS project with DDD structure |
-| `ddd scaffold <entity> -m <module>` | Generate a complete aggregate stack |
-| `ddd generate <type> <name> -m <module>` | Generate individual components |
-| `ddd recipe [name]` | Apply common patterns (auth, caching, etc.) |
-| `ddd shared` | Generate shared utilities and base classes |
+| `ddd init <name>` | Initialize a NestJS project with the 4.0 layout |
+| `ddd scaffold <entity> -m <module>` | One aggregate end to end: domain, application, persistence, read side and HTTP transport |
+| `ddd generate <type> <name> -m <module>` | One item in its place: `module`, `entity`, `controller`, `usecase`, `command`, `query`, `event`, `service`, `dto`, `value-object`, `port`, `all` |
+| `ddd provider <name> -m <module> --port <port>` | Connect a module to an outside system: the connector in `src/connectors/<name>` once, the adapter and mapper in the module |
+| `ddd recipe [name]` | Apply a platform pattern (sign-in, outbox, caching and more) |
+| `ddd shared` | Write the kernel (`src/shared`) and platform (`src/platform`); every generator does this when they are missing |
 
 ```bash
-ddd generate dto Product -m inventory --kind create
+ddd generate dto CreateProduct -m inventory --kind request
 ```
+
+Names are given once: `ddd g query GetPaymentQuery` and `ddd g query GetPayment`
+both write `GetPaymentQuery` and `GetPaymentHandler`.
 
 ### Enterprise Commands
 
@@ -134,16 +146,17 @@ ddd scaffold Product -m inventory --fields "name:string price:money:optional sku
 | Types | Modifiers |
 |-------|-----------|
 | `string`, `text` | `optional` |
-| `number`, `int`, `float`, `decimal` | `unique` |
-| `money` (exact decimal-backed TypeScript string) | `serverOwned` (`internal` alias) |
-| `boolean` | `relation` |
-| `date`, `datetime`, `timestamp` | `OneToOne`, `OneToMany`, `ManyToOne`, `ManyToMany` |
-| `uuid`, `json`, `enum` | |
+| `int`/`integer`/`number`, `float`/`double`, `decimal` | `unique` |
+| `money` (a `Money` value object: exact minor units and currency) | `serverOwned` (`internal` alias) |
+| `boolean`/`bool` | `relation` (to-one only, stored as the other aggregate's ID) |
+| `date`, `datetime`/`timestamp` | `ManyToOne`, `OneToOne` |
+| `uuid`, `json`, `enum:a,b,c`, `<type>[]` | |
 
-Use `money` for financial values that must not pass through JavaScript floating-point
-numbers. It generates `string` in domain, TypeORM, request, and response types,
-decimal-string validation and OpenAPI metadata, plus `decimal`/Prisma `Decimal`
-storage. Existing `decimal` fields remain TypeScript `number` for compatibility.
+Use `money` for financial values. The aggregate holds a `Money` value object,
+the table stores `<field>_minor_units` (bigint) and `<field>_currency` (char 3),
+and requests and responses carry `{ "amount": "1500", "currency": "XOF" }`.
+`decimal` fields are exact decimal strings in TypeScript and `numeric` in the
+database. Neither ever passes through a JavaScript float.
 
 Use `serverOwned` for fields populated from trusted application context rather than
 the request body:
@@ -153,11 +166,10 @@ ddd scaffold Invoice -m billing \
   --fields "amount:money tenantId:uuid:serverOwned bookId:uuid:serverOwned"
 ```
 
-Server-owned fields remain in domain, persistence, mapper, and response generation,
-but are omitted from create/update request DTOs and request mass-assignment. The
-generated create command accepts a second typed `serverOwnedFields` argument and
-fails closed until the controller/application layer supplies it from authenticated
-context.
+Server-owned fields stay in the aggregate, persistence and responses, but the
+command's fields type omits them and no request DTO accepts them. The use case
+sets them from the execution context (`tenantId` from the verified caller) and
+fails closed when the context lacks them.
 
 For an aggregate with no generic deletion capability:
 
@@ -166,14 +178,16 @@ ddd scaffold LedgerEntry -m ledger --fields "amount:money" --no-delete
 # Equivalent project-wide default: features.delete = false in .dddrc.json
 ```
 
-**Relations:**
-```bash
-# ManyToOne relation
-ddd scaffold Order -m orders --fields "customer:relation:Customer:ManyToOne"
+**References to other aggregates:** an aggregate holds another aggregate's ID,
+never the object. Name the field for what it stores:
 
-# OneToMany relation
-ddd scaffold Customer -m customers --fields "orders:relation:Order:OneToMany:customer"
+```bash
+ddd scaffold Order -m orders --fields "customerId:uuid total:money"
 ```
+
+`customer:relation:Customer:ManyToOne` is accepted and stored the same way, as a
+UUID. A to-many relation is refused: model it as its own aggregate that
+references this one.
 
 ## Security Features
 
@@ -223,8 +237,8 @@ ddd recipe jest-cjs-compat --path /path/to/service --dry-run
 | Recipe | Description |
 |--------|-------------|
 | `auth-jwt` | JWT authentication with guards and decorators |
-| `pagination` | Shared pagination DTOs and utilities |
-| `soft-delete` | Base entity and repository with soft delete |
+| `oidc-resource-server` | Verify OIDC access tokens and bind the caller into the platform's `AuthModule` |
+| `platform-parc-authorization` | Decide each route's permission with PARC through `src/connectors/parc` |
 | `audit-log` | Entity change tracking with sensitive data masking |
 | `caching` | Redis caching with decorators |
 | `event-backbone` | Postgres event store/outbox source of truth with Pulsar transport |
@@ -237,36 +251,55 @@ ddd recipe jest-cjs-compat --path /path/to/service --dry-run
 | `jest-cjs-compat` | Node/Jest-only CommonJS transformation of ESM Nest configuration; production TypeScript and dependency versions stay intact |
 | `bounded-json-http` | Fixed-origin GET/form/JSON transport without framework dependencies or domain admission policy |
 
+`pagination`, `soft-delete` and `joi-env` are part of the 4.0 kernel and
+platform; `ddd recipe <name>` says where each one lives.
+
 ## Generated Structure
 
 ```
 src/
+├── shared/                         # kernel: no framework, no I/O
+│   ├── domain/                     # base aggregate, value objects, errors, vocabularies
+│   └── application/                # execution context, ports, pagination
+├── platform/                       # plumbing, one Nest module per capability
+│   ├── config/                     # settings validated at boot
+│   ├── database/                   # TypeORM, unit of work
+│   ├── auth/                       # caller, permission guard (deny by default)
+│   ├── http/                       # filters, interceptors, shared DTOs
+│   └── event-backbone/             # event bus port and its adapter
+├── connectors/
+│   └── [system]/                   # one outside system: client, config, signer, payloads
 ├── modules/
-│   └── [module-name]/
+│   └── [module]/
 │       ├── [module].module.ts
+│       ├── contracts/              # what other modules may import
+│       ├── domain/
+│       │   ├── aggregates/         # [name].aggregate.ts
+│       │   ├── value-objects/
+│       │   ├── events/
+│       │   ├── errors/
+│       │   ├── ports/              # repositories and outside systems
+│       │   ├── services/           # rules spanning aggregates
+│       │   └── vocabularies/
 │       ├── application/
-│       │   ├── commands/           # CQRS commands
-│       │   ├── queries/            # CQRS queries (paginated)
-│       │   ├── controllers/        # REST endpoints
-│       │   └── dto/
-│       │       ├── requests/       # Input DTOs with validation
-│       │       └── responses/      # Output DTOs
-│       └── domain/
-│           ├── entities/           # Domain entities
-│           ├── events/             # Domain events
-│           ├── services/           # Domain services
-│           └── usecases/           # Business logic
-│       └── infrastructure/
-│           ├── repositories/       # Data access
-│           ├── orm-entities/       # Database schemas
-│           └── mappers/            # Entity mapping
-├── shared/
-│   ├── security/                   # Security services
-│   ├── observability/              # Tracing, metrics
-│   ├── resilience/                 # Circuit breaker, retry
-│   └── infrastructure/             # Base classes, utilities
+│       │   ├── commands/           # [name].command.ts + [name].handler.ts
+│       │   ├── use-cases/
+│       │   ├── queries/            # [name].query.ts + [name].handler.ts
+│       │   ├── read-models/
+│       │   └── ports/              # readers
+│       ├── infrastructure/
+│       │   ├── persistence/        # orm-entities, mappers, repositories, readers
+│       │   └── providers/[system]/ # adapter + mapper per outside system
+│       └── transport/
+│           └── http/               # controllers, dto/{requests,responses}, mappers
 └── migrations/
+test/
+├── integration/  e2e/  contracts/
+└── fixtures/  fakes/  support/
 ```
+
+Modules import each other only through `@modules/<module>/contracts`. Aliases:
+`@modules/*`, `@shared/*`, `@platform/*`, `@connectors/*`.
 
 ## Configuration
 
@@ -275,47 +308,45 @@ Create `.dddrc.json` in your project root:
 ```json
 {
   "$schema": "https://unpkg.com/nestjs-ddd-cli/ddd.schema.json",
+  "layout": 4,
   "orm": "typeorm",
   "database": "postgres",
-  "naming": {
-    "table": "snake_case",
-    "dto": "camelCase",
-    "file": "kebab-case"
-  },
   "features": {
     "swagger": true,
-    "pagination": true,
     "delete": true,
     "softDelete": true,
-    "hardDelete": false,
-    "timestamps": true,
-    "tests": false,
-    "events": false
+    "timestamps": true
   },
   "paths": {
     "modules": "src/modules",
     "migrations": "src/migrations",
-    "shared": "src/shared"
+    "shared": "src/shared",
+    "platform": "src/platform",
+    "connectors": "src/connectors"
+  },
+  "templates": {
+    "custom": ".ddd/templates"
   }
 }
 ```
 
-`features.delete` controls whether aggregate scaffolds emit the generic DELETE
-controller route, delete command/use case, and repository `delete`/`hardDelete`
-surface. It defaults to `true` for compatibility. Set it to `false`, or pass
-`--no-delete` to `ddd scaffold`/`ddd generate all`, for a non-destructive aggregate
-scaffold. This does not remove existing generated files and does not disable
-soft-delete columns or active-row filtering.
+`features.delete` controls whether aggregate scaffolds emit the DELETE route,
+the delete command, handler and use case, and the repository's delete method. It
+defaults to `true`. Set it to `false`, or pass `--no-delete` to `ddd scaffold` or
+`ddd generate all`, for an aggregate that is never deleted. This does not remove
+files generated earlier.
 
-`features.softDelete` controls the generated domain field, ORM column or Prisma
-field, active-row filters, and repository delete behavior. When it is `false`,
-none of the generated code references `deletedAt`/`deleted_at` and the ordinary
-`delete` method performs the ORM's normal delete operation.
+`features.softDelete` (default `true`) keeps deleted rows: a `deleted_at`
+column that every repository and reader read filters on. When it is `false`,
+none of the generated code references `deletedAt`/`deleted_at` and delete
+removes the row.
 
-`features.hardDelete` is disabled by default. Set it to `true` only when a
-soft-delete repository must expose a separately named `hardDelete` compatibility
-helper. It never changes the ordinary `delete` method, and it is omitted when
-`softDelete` is disabled because ordinary deletion is already physical.
+### Template overrides
+
+Every file the CLI writes comes from a template in
+[`src/templates`](src/templates), laid out like the generated service. To change
+one, copy it to the same relative path under `.ddd/templates` (or
+`templates.custom`); the CLI uses your copy for every later generation.
 
 ## Real-World Examples
 
@@ -353,7 +384,7 @@ ddd metrics-prometheus
 ddd health-probes
 
 # Domain
-ddd scaffold Transaction -m payments --fields "amount:money currency:string status:enum:pending,completed,failed"
+ddd scaffold Transaction -m payments --fields "amount:money status:enum:pending,completed,failed"
 ddd circuit-breaker
 ```
 
@@ -370,44 +401,40 @@ ddd caching-advanced
 
 ## AI Integration
 
-The CLI generates a `CLAUDE.md` file with project context for AI assistants:
-- Project structure documentation
-- CLI command reference
-- Naming conventions
-- Architecture rules
-- Security patterns
-- Common patterns
+The CLI generates `CLAUDE.md` and `docs/conventions.md` for AI assistants and
+new developers: the folder tree, generate-first commands, the rule IDs, the
+name of every file and class, identifiers by role, and template overrides.
 
 ## API Conventions
 
-All generated APIs follow RESTful conventions with security:
+All generated APIs follow RESTful conventions. Every route names its
+permission (`<module>.create`, `.view`, `.update`, `.delete`); the platform
+denies every request until a permission checker is bound (for example
+`ddd recipe platform-parc-authorization`).
 
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/entities` | List with pagination |
 | GET | `/entities/:id` | Get single entity |
-| POST | `/entities` | Create new entity |
-| PUT | `/entities/:id` | Update entity |
-| DELETE | `/entities/:id` | Soft delete entity (omitted with `--no-delete`) |
+| POST | `/entities` | Create new entity (201 with `{ "id": "..." }`) |
+| PATCH | `/entities/:id` | Update entity (204) |
+| DELETE | `/entities/:id` | Delete entity (204; soft by default, omitted with `--no-delete`) |
 
 ### Pagination
 
 ```
-GET /entities?page=1&limit=10&sortBy=createdAt&sortOrder=DESC
+GET /entities?page=1&pageSize=20&sortBy=createdAt&sortDirection=DESC
 ```
 
-Response:
+`pageSize` defaults to 20 and is capped at 100; `sortBy` accepts only the
+aggregate's sortable fields. Response:
+
 ```json
 {
   "items": [...],
-  "meta": {
-    "total": 100,
-    "page": 1,
-    "limit": 10,
-    "totalPages": 10,
-    "hasNextPage": true,
-    "hasPreviousPage": false
-  }
+  "page": 1,
+  "pageSize": 20,
+  "total": 100
 }
 ```
 

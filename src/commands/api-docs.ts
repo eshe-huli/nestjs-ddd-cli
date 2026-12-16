@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { writeFile, ensureDir } from '../utils/file.utils';
+import { renderTemplateSync } from '../generation/render';
 
 export interface ApiDocsOptions {
   path?: string;
@@ -57,7 +58,10 @@ interface ExampleDoc {
   response?: any;
 }
 
-export async function generateApiDocs(basePath: string, options: ApiDocsOptions = {}): Promise<void> {
+export async function generateApiDocs(
+  basePath: string,
+  options: ApiDocsOptions = {},
+): Promise<void> {
   console.log(chalk.bold.blue('\n📚 Generating API Documentation\n'));
 
   const modulesPath = path.join(basePath, 'src/modules');
@@ -95,9 +99,9 @@ export async function generateApiDocs(basePath: string, options: ApiDocsOptions 
 
 async function scanEndpoints(modulesPath: string): Promise<EndpointDoc[]> {
   const endpoints: EndpointDoc[] = [];
-  const modules = fs.readdirSync(modulesPath).filter(f =>
-    fs.statSync(path.join(modulesPath, f)).isDirectory()
-  );
+  const modules = fs
+    .readdirSync(modulesPath)
+    .filter((f) => fs.statSync(path.join(modulesPath, f)).isDirectory());
 
   for (const moduleName of modules) {
     const modulePath = path.join(modulesPath, moduleName);
@@ -130,13 +134,13 @@ function parseController(filePath: string, moduleName: string): EndpointDoc[] {
   for (const method of methods) {
     const regex = new RegExp(
       `@${method}\\((['"]([^'"]*)['"]\)?)?\\)` +
-      `[\\s\\S]*?` +
-      `(?:@ApiOperation\\(\\{[^}]*summary:\\s*['"]([^'"]+)['"])?` +
-      `[\\s\\S]*?` +
-      `(?:@ApiResponse\\(\\{[^}]*status:\\s*(\\d+)[^}]*description:\\s*['"]([^'"]+)['"])?` +
-      `[\\s\\S]*?` +
-      `(?:async\\s+)?(\\w+)\\s*\\(([^)]*)\\)`,
-      'g'
+        `[\\s\\S]*?` +
+        `(?:@ApiOperation\\(\\{[^}]*summary:\\s*['"]([^'"]+)['"])?` +
+        `[\\s\\S]*?` +
+        `(?:@ApiResponse\\(\\{[^}]*status:\\s*(\\d+)[^}]*description:\\s*['"]([^'"]+)['"])?` +
+        `[\\s\\S]*?` +
+        `(?:async\\s+)?(\\w+)\\s*\\(([^)]*)\\)`,
+      'g',
     );
 
     let match;
@@ -247,19 +251,17 @@ function parseRequestBody(params: string, content: string): RequestBodyDoc | und
   };
 }
 
-async function generateMarkdownDocs(endpoints: EndpointDoc[], outputDir: string, options: ApiDocsOptions): Promise<void> {
-  let markdown = `# API Documentation
-
-Generated: ${new Date().toISOString()}
-
-## Table of Contents
-
-`;
+async function generateMarkdownDocs(
+  endpoints: EndpointDoc[],
+  outputDir: string,
+  options: ApiDocsOptions,
+): Promise<void> {
+  let markdown = renderTemplateSync('docs/api/API.md.hbs', {
+    generatedAt: new Date().toISOString(),
+  });
 
   // Group by module if requested
-  const grouped = options.groupByModule
-    ? groupByModule(endpoints)
-    : { 'All Endpoints': endpoints };
+  const grouped = options.groupByModule ? groupByModule(endpoints) : { 'All Endpoints': endpoints };
 
   // TOC
   for (const [group, eps] of Object.entries(grouped)) {
@@ -342,66 +344,41 @@ Generated: ${new Date().toISOString()}
   console.log(chalk.green('  ✓ Generated API.md'));
 }
 
-async function generateHtmlDocs(endpoints: EndpointDoc[], outputDir: string, options: ApiDocsOptions): Promise<void> {
-  const grouped = options.groupByModule ? groupByModule(endpoints) : { 'All': endpoints };
+async function generateHtmlDocs(
+  endpoints: EndpointDoc[],
+  outputDir: string,
+  options: ApiDocsOptions,
+): Promise<void> {
+  const grouped = options.groupByModule ? groupByModule(endpoints) : { All: endpoints };
 
-  const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>API Documentation</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; display: flex; }
-    .sidebar { width: 280px; height: 100vh; overflow-y: auto; background: #f5f5f5; padding: 20px; position: fixed; }
-    .content { margin-left: 280px; padding: 40px; max-width: 900px; }
-    h1 { color: #333; }
-    .method { display: inline-block; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; margin-right: 8px; }
-    .method.GET { background: #61affe; color: white; }
-    .method.POST { background: #49cc90; color: white; }
-    .method.PUT { background: #fca130; color: white; }
-    .method.PATCH { background: #50e3c2; color: white; }
-    .method.DELETE { background: #f93e3e; color: white; }
-    .endpoint { border: 1px solid #ddd; border-radius: 8px; margin: 20px 0; overflow: hidden; }
-    .endpoint-header { padding: 15px; background: #fafafa; border-bottom: 1px solid #ddd; cursor: pointer; }
-    .endpoint-body { padding: 20px; display: none; }
-    .endpoint.open .endpoint-body { display: block; }
-    .path { font-family: monospace; font-size: 14px; }
-    table { width: 100%; border-collapse: collapse; margin: 15px 0; }
-    th, td { padding: 10px; border: 1px solid #ddd; text-align: left; }
-    th { background: #f5f5f5; }
-    pre { background: #2d2d2d; color: #f8f8f2; padding: 15px; border-radius: 4px; overflow-x: auto; }
-    .deprecated { opacity: 0.6; }
-    .deprecated::after { content: ' (Deprecated)'; color: #f93e3e; }
-    .nav-group { margin-bottom: 20px; }
-    .nav-group h3 { font-size: 14px; color: #666; margin-bottom: 10px; }
-    .nav-link { display: block; padding: 5px 10px; color: #333; text-decoration: none; font-size: 13px; }
-    .nav-link:hover { background: #e0e0e0; }
-  </style>
-</head>
-<body>
-  <nav class="sidebar">
-    <h2>API Docs</h2>
-    ${Object.entries(grouped).map(([group, eps]) => `
+  const html = renderTemplateSync('docs/api/index.html.hbs', {
+    entriesLines: Object.entries(grouped)
+      .map(
+        ([group, eps]) => `
       <div class="nav-group">
         <h3>${group}</h3>
-        ${eps.map(ep => `
+        ${eps
+          .map(
+            (ep) => `
           <a class="nav-link" href="#${toAnchor(`${ep.method}-${ep.path}`)}">
             <span class="method ${ep.method}">${ep.method}</span>
             ${ep.path}
           </a>
-        `).join('')}
+        `,
+          )
+          .join('')}
       </div>
-    `).join('')}
-  </nav>
-  <main class="content">
-    <h1>API Documentation</h1>
-    <p>Generated: ${new Date().toISOString()}</p>
-
-    ${Object.entries(grouped).map(([group, eps]) => `
+    `,
+      )
+      .join(''),
+    generatedAt: new Date().toISOString(),
+    entriesLines2: Object.entries(grouped)
+      .map(
+        ([group, eps]) => `
       <h2>${group}</h2>
-      ${eps.map(ep => `
+      ${eps
+        .map(
+          (ep) => `
         <div class="endpoint${ep.deprecated ? ' deprecated' : ''}" id="${toAnchor(`${ep.method}-${ep.path}`)}">
           <div class="endpoint-header" onclick="this.parentElement.classList.toggle('open')">
             <span class="method ${ep.method}">${ep.method}</span>
@@ -409,33 +386,51 @@ async function generateHtmlDocs(endpoints: EndpointDoc[], outputDir: string, opt
             <span style="float:right">${ep.summary}</span>
           </div>
           <div class="endpoint-body">
-            ${ep.parameters.length > 0 ? `
+            ${
+              ep.parameters.length > 0
+                ? `
               <h4>Parameters</h4>
               <table>
                 <tr><th>Name</th><th>In</th><th>Type</th><th>Required</th></tr>
-                ${ep.parameters.map(p => `
+                ${ep.parameters
+                  .map(
+                    (p) => `
                   <tr><td>${p.name}</td><td>${p.in}</td><td>${p.type}</td><td>${p.required ? 'Yes' : 'No'}</td></tr>
-                `).join('')}
+                `,
+                  )
+                  .join('')}
               </table>
-            ` : ''}
-            ${ep.requestBody ? `
+            `
+                : ''
+            }
+            ${
+              ep.requestBody
+                ? `
               <h4>Request Body</h4>
               <pre>${JSON.stringify(ep.requestBody, null, 2)}</pre>
-            ` : ''}
+            `
+                : ''
+            }
             <h4>Responses</h4>
             <table>
               <tr><th>Status</th><th>Description</th></tr>
-              ${ep.responses.map(r => `
+              ${ep.responses
+                .map(
+                  (r) => `
                 <tr><td>${r.status}</td><td>${r.description}</td></tr>
-              `).join('')}
+              `,
+                )
+                .join('')}
             </table>
           </div>
         </div>
-      `).join('')}
-    `).join('')}
-  </main>
-</body>
-</html>`;
+      `,
+        )
+        .join('')}
+    `,
+      )
+      .join(''),
+  });
 
   await writeFile(path.join(outputDir, 'index.html'), html);
   console.log(chalk.green('  ✓ Generated index.html'));
@@ -466,7 +461,10 @@ function groupByModule(endpoints: EndpointDoc[]): Record<string, EndpointDoc[]> 
 }
 
 function toAnchor(str: string): string {
-  return str.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return str
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 }
 
 function findFiles(dir: string, extension: string): string[] {

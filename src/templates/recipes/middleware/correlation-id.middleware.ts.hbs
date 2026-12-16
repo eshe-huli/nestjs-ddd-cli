@@ -1,0 +1,41 @@
+import { Injectable, NestMiddleware } from "@nestjs/common";
+import { Request, Response, NextFunction } from "express";
+import { v4 as uuid } from "uuid";
+import { AsyncLocalStorage } from "async_hooks";
+
+export interface CorrelationContext {
+  correlationId: string;
+  requestId: string;
+  userId?: string;
+  tenantId?: string;
+}
+
+export const correlationStorage = new AsyncLocalStorage<CorrelationContext>();
+
+@Injectable()
+export class CorrelationIdMiddleware implements NestMiddleware {
+  use(req: Request, res: Response, next: NextFunction) {
+    const correlationId = (req.headers["x-correlation-id"] as string) || uuid();
+    const requestId = (req.headers["x-request-id"] as string) || uuid();
+
+    const context: CorrelationContext = {
+      correlationId,
+      requestId,
+      userId: (req as any).user?.id,
+      tenantId: (req as any).tenantId,
+    };
+
+    res.setHeader("X-Correlation-Id", correlationId);
+    res.setHeader("X-Request-Id", requestId);
+
+    correlationStorage.run(context, () => next());
+  }
+}
+
+export function getCorrelationContext(): CorrelationContext | undefined {
+  return correlationStorage.getStore();
+}
+
+export function getCorrelationId(): string | undefined {
+  return correlationStorage.getStore()?.correlationId;
+}

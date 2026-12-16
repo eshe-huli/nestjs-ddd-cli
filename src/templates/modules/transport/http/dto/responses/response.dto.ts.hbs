@@ -1,0 +1,38 @@
+import { ApiProperty } from "@nestjs/swagger";
+{{#if has.readMoney}}
+import { MoneyResponseDto } from "@platform/http/dto/money.response.dto";
+{{/if}}
+{{#each readVocabularies}}
+import { {{this.name}} } from "{{this.importPath}}";
+{{/each}}
+
+/** {{withArticleCapital e.label}} as the API answers it: the contract, nothing more (EDGE). */
+export class {{a.response.className}} {
+  @ApiProperty({ example: "0192f3c4-5a6b-7c8d-9e0f-1a2b3c4d5e6f" })
+  id!: string;
+
+{{#each readFields}}
+  {{this.responseDecorator}}
+  {{this.name}}!: {{this.responseType}};
+
+{{/each}}
+  @ApiProperty({ example: "2026-01-31T09:30:00.000Z" })
+  createdAt!: string;
+
+  @ApiProperty({ example: "2026-01-31T09:30:00.000Z" })
+  updatedAt!: string;
+}
+
+export class {{e.pascal}}PageResponseDto {
+  @ApiProperty({ type: () => [{{a.response.className}}] })
+  items!: {{a.response.className}}[];
+
+  @ApiProperty({ example: 1 })
+  page!: number;
+
+  @ApiProperty({ example: 20 })
+  pageSize!: number;
+
+  @ApiProperty({ example: 1 })
+  total!: number;
+}

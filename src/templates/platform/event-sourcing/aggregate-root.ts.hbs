@@ -1,0 +1,147 @@
+import { DomainEvent, createEvent, EventMetadata } from './event.types';
+
+/**
+ * Base class for Event Sourced Aggregates
+ */
+export abstract class AggregateRoot<TState = any> {
+  private _id: string;
+  private _version: number = 0;
+  private _uncommittedEvents: DomainEvent[] = [];
+  protected _state: TState;
+
+  constructor(id: string) {
+    this._id = id;
+    this._state = this.getInitialState();
+  }
+
+  get id(): string {
+    return this._id;
+  }
+
+  get version(): number {
+    return this._version;
+  }
+
+  get state(): TState {
+    return this._state;
+  }
+
+  get uncommittedEvents(): DomainEvent[] {
+    return [...this._uncommittedEvents];
+  }
+
+  /**
+   * Get the aggregate type name
+   */
+  abstract getAggregateType(): string;
+
+  /**
+   * Get the initial state for the aggregate
+   */
+  protected abstract getInitialState(): TState;
+
+  /**
+   * Apply an event to update state
+   */
+  protected abstract applyEvent(event: DomainEvent): void;
+
+  /**
+   * Raise a new domain event
+   */
+  protected raise<T>(eventType: string, payload: T, metadata?: EventMetadata): void {
+    const event = createEvent(
+      eventType,
+      this._id,
+      this.getAggregateType(),
+      payload,
+      metadata
+    );
+
+    event.version = this._version + this._uncommittedEvents.length + 1;
+    this._uncommittedEvents.push(event);
+    this.applyEvent(event);
+  }
+
+  /**
+   * Apply historical events to rebuild state
+   */
+  loadFromHistory(events: DomainEvent[]): void {
+    for (const event of events) {
+      this.applyEvent(event);
+      this._version = event.version;
+    }
+  }
+
+  /**
+   * Apply events from a snapshot
+   */
+  loadFromSnapshot(snapshot: { version: number; state: TState }): void {
+    this._version = snapshot.version;
+    this._state = snapshot.state;
+  }
+
+  /**
+   * Mark events as committed
+   */
+  markEventsAsCommitted(): void {
+    this._version += this._uncommittedEvents.length;
+    this._uncommittedEvents = [];
+  }
+
+  /**
+   * Check if there are uncommitted events
+   */
+  hasUncommittedEvents(): boolean {
+    return this._uncommittedEvents.length > 0;
+  }
+
+  /**
+   * Get snapshot of current state
+   */
+  getSnapshot(): { aggregateId: string; aggregateType: string; version: number; state: TState } {
+    return {
+      aggregateId: this._id,
+      aggregateType: this.getAggregateType(),
+      version: this._version,
+      state: this._state,
+    };
+  }
+}
+
+/**
+ * Decorator to mark a method as an event applier
+ */
+export function Apply(eventType: string): MethodDecorator {
+  return (target, propertyKey, descriptor) => {
+    const appliers = Reflect.getMetadata('event:appliers', target.constructor) || new Map();
+    appliers.set(eventType, propertyKey);
+    Reflect.defineMetadata('event:appliers', appliers, target.constructor);
+    return descriptor;
+  };
+}
+
+/**
+ * Helper to create an aggregate class with automatic event application
+ */
+export function createAggregate<TState>(config: {
+  aggregateType: string;
+  initialState: () => TState;
+  appliers: Record<string, (state: TState, payload: any) => TState>;
+}): new (id: string) => AggregateRoot<TState> {
+  return class extends AggregateRoot<TState> {
+    getAggregateType(): string {
+      return config.aggregateType;
+    }
+
+    protected getInitialState(): TState {
+      return config.initialState();
+    }
+
+    protected applyEvent(event: DomainEvent): void {
+      const applier = config.appliers[event.eventType];
+      if (applier) {
+        this._state = applier(this._state, event.payload);
+      }
+    }
+  };
+}

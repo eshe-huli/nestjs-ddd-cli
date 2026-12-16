@@ -1,0 +1,171 @@
+/**
+ * Cache Service
+ * Unified caching interface with multiple backends
+ */
+
+import { Injectable, Logger } from '@nestjs/common';
+
+export interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+  tags?: string[];
+  metadata?: Record<string, any>;
+}
+
+export interface CacheOptions {
+  ttl?: number;
+  tags?: string[];
+  refreshAhead?: boolean;
+  staleWhileRevalidate?: number;
+}
+
+@Injectable()
+export class CacheService {
+  private readonly logger = new Logger(CacheService.name);
+  private readonly cache = new Map<string, CacheEntry<any>>();
+  private readonly tagIndex = new Map<string, Set<string>>();
+
+  /**
+   * Get value from cache
+   */
+  async get<T>(key: string): Promise<T | null> {
+    const entry = this.cache.get(key);
+
+    if (!entry) {
+      return null;
+    }
+
+    if (Date.now() > entry.expiresAt) {
+      this.cache.delete(key);
+      return null;
+    }
+
+    return entry.value;
+  }
+
+  /**
+   * Set value in cache
+   */
+  async set<T>(key: string, value: T, options: CacheOptions = {}): Promise<void> {
+    const ttl = options.ttl || 3600000; // 1 hour default
+    const entry: CacheEntry<T> = {
+      value,
+      expiresAt: Date.now() + ttl,
+      tags: options.tags,
+    };
+
+    this.cache.set(key, entry);
+
+    // Index by tags
+    if (options.tags) {
+      for (const tag of options.tags) {
+        let keys = this.tagIndex.get(tag);
+        if (!keys) {
+          keys = new Set();
+          this.tagIndex.set(tag, keys);
+        }
+        keys.add(key);
+      }
+    }
+  }
+
+  /**
+   * Delete value from cache
+   */
+  async delete(key: string): Promise<void> {
+    const entry = this.cache.get(key);
+    if (entry?.tags) {
+      for (const tag of entry.tags) {
+        this.tagIndex.get(tag)?.delete(key);
+      }
+    }
+    this.cache.delete(key);
+  }
+
+  /**
+   * Delete all values with a tag
+   */
+  async deleteByTag(tag: string): Promise<number> {
+    const keys = this.tagIndex.get(tag);
+    if (!keys) return 0;
+
+    let count = 0;
+    for (const key of keys) {
+      this.cache.delete(key);
+      count++;
+    }
+
+    this.tagIndex.delete(tag);
+    return count;
+  }
+
+  /**
+   * Check if key exists
+   */
+  async has(key: string): Promise<boolean> {
+    const entry = this.cache.get(key);
+    if (!entry) return false;
+    if (Date.now() > entry.expiresAt) {
+      this.cache.delete(key);
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Get or set (cache-aside pattern)
+   */
+  async getOrSet<T>(
+    key: string,
+    factory: () => Promise<T>,
+    options: CacheOptions = {},
+  ): Promise<T> {
+    const cached = await this.get<T>(key);
+    if (cached !== null) {
+      return cached;
+    }
+
+    const value = await factory();
+    await this.set(key, value, options);
+    return value;
+  }
+
+  /**
+   * Clear all cache
+   */
+  async clear(): Promise<void> {
+    this.cache.clear();
+    this.tagIndex.clear();
+  }
+
+  /**
+   * Get cache stats
+   */
+  getStats(): CacheStats {
+    let expired = 0;
+    let valid = 0;
+    const now = Date.now();
+
+    for (const entry of this.cache.values()) {
+      if (now > entry.expiresAt) {
+        expired++;
+      } else {
+        valid++;
+      }
+    }
+
+    return {
+      size: this.cache.size,
+      valid,
+      expired,
+      tags: this.tagIndex.size,
+    };
+  }
+}
+
+export interface CacheStats {
+  size: number;
+  valid: number;
+  expired: number;
+  tags: number;
+}

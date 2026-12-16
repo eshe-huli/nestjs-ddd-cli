@@ -1,0 +1,15 @@
+# Platform Service Runtime
+
+The service manifest declares metadata and capabilities. Service Access remains
+the catalog and grant authority; this recipe does not create a second registry.
+
+Call `PlatformServiceRegistrationClient.register()` during application
+bootstrap and `heartbeat()` from a bounded scheduled job. Both operations
+upsert the service through Service Access and carry runtime revision, image,
+health, correlation, and idempotency metadata. A skipped or failed result is not
+a successful registration.
+
+Set `PLATFORM_REGISTRATION_REQUIRED=true` in shared staging and production
+after the per-service key is provisioned. Keep the manifest endpoint private and
+protect it with a dedicated read token. Never expose internal endpoints through
+the public gateway.

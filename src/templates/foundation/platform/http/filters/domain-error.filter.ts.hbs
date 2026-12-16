@@ -1,0 +1,86 @@
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from "@nestjs/common";
+import type { Request, Response } from "express";
+import {
+  ConflictError,
+  DomainError,
+  NotFoundError,
+  RuleViolationError,
+} from "@shared/domain/errors/domain.error";
+
+interface Failure {
+  status: number;
+  code: string;
+  message: string;
+  details?: unknown;
+}
+
+const INTERNAL_FAILURE: Failure = {
+  status: HttpStatus.INTERNAL_SERVER_ERROR,
+  code: "internal_error",
+  message: "Internal server error",
+};
+
+/**
+ * The one place an error becomes an HTTP answer (EDGE). Domain errors keep
+ * their code and message; anything unexpected is logged here and answered
+ * with a generic message, never its own text or stack.
+ */
+@Catch()
+export class DomainErrorFilter implements ExceptionFilter {
+  private readonly logger = new Logger(DomainErrorFilter.name);
+
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const http = host.switchToHttp();
+    const response = http.getResponse<Response>();
+    const request = http.getRequest<Request>();
+    const failure = describe(exception);
+
+    if (failure.status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      this.logger.error(
+        `${request.method} ${request.path} failed`,
+        exception instanceof Error ? exception.stack : String(exception),
+      );
+    }
+
+    response.status(failure.status).json({
+      error: {
+        code: failure.code,
+        message: failure.message,
+        ...(failure.details === undefined ? {} : { details: failure.details }),
+      },
+    });
+  }
+}
+
+function describe(exception: unknown): Failure {
+  if (exception instanceof NotFoundError) {
+    return { status: HttpStatus.NOT_FOUND, code: exception.code, message: exception.message };
+  }
+  if (exception instanceof ConflictError) {
+    return { status: HttpStatus.CONFLICT, code: exception.code, message: exception.message };
+  }
+  if (exception instanceof RuleViolationError || exception instanceof DomainError) {
+    return { status: HttpStatus.UNPROCESSABLE_ENTITY, code: exception.code, message: exception.message };
+  }
+  if (exception instanceof HttpException && exception.getStatus() < HttpStatus.INTERNAL_SERVER_ERROR) {
+    return describeClientError(exception);
+  }
+  return INTERNAL_FAILURE;
+}
+
+/** Errors Nest raises itself: validation (400), authentication (401), permission (403), unknown route (404). */
+function describeClientError(exception: HttpException): Failure {
+  const status = exception.getStatus();
+  const body = exception.getResponse();
+  const code = (HttpStatus[status] ?? "client_error").toLowerCase();
+  if (typeof body === "object" && body !== null && "message" in body) {
+    const message = (body as { message: unknown }).message;
+    if (Array.isArray(message)) {
+      return { status, code, message: "The request is not valid", details: message };
+    }
+    if (typeof message === "string") {
+      return { status, code, message };
+    }
+  }
+  return { status, code, message: exception.message };
+}

@@ -1,0 +1,122 @@
+import { Injectable, Inject, Logger } from '@nestjs/common';
+
+/**
+ * Version Registry
+ * Tracks API versions and their metadata
+ */
+@Injectable()
+export class VersionRegistry {
+  private readonly logger = new Logger(VersionRegistry.name);
+  private readonly versions = new Map<string, VersionMetadata>();
+
+  constructor(@Inject('VERSIONING_OPTIONS') private readonly options: any) {
+    this.initializeVersions();
+  }
+
+  private initializeVersions(): void {
+    for (const version of this.options.supportedVersions) {
+      this.versions.set(version, {
+        version,
+        status: this.getVersionStatus(version),
+        releaseDate: new Date(), // Should be loaded from config
+        endpoints: [],
+      });
+    }
+  }
+
+  private getVersionStatus(version: string): VersionStatus {
+    if (this.options.deprecatedVersions?.includes(version)) {
+      return 'deprecated';
+    }
+    if (version === this.options.defaultVersion) {
+      return 'current';
+    }
+    return 'supported';
+  }
+
+  /**
+   * Register an endpoint for a version
+   */
+  registerEndpoint(version: string, endpoint: EndpointMetadata): void {
+    const versionMeta = this.versions.get(version);
+    if (versionMeta) {
+      versionMeta.endpoints.push(endpoint);
+    }
+  }
+
+  /**
+   * Get all versions with their metadata
+   */
+  getAllVersions(): VersionMetadata[] {
+    return Array.from(this.versions.values());
+  }
+
+  /**
+   * Get specific version metadata
+   */
+  getVersion(version: string): VersionMetadata | undefined {
+    return this.versions.get(version);
+  }
+
+  /**
+   * Check if version is supported
+   */
+  isSupported(version: string): boolean {
+    return this.options.supportedVersions.includes(version);
+  }
+
+  /**
+   * Get current/default version
+   */
+  getCurrentVersion(): string {
+    return this.options.defaultVersion;
+  }
+
+  /**
+   * Generate version documentation
+   */
+  generateDocs(): VersionDocumentation {
+    return {
+      currentVersion: this.options.defaultVersion,
+      supportedVersions: this.options.supportedVersions,
+      deprecatedVersions: this.options.deprecatedVersions || [],
+      versions: this.getAllVersions().map(v => ({
+        version: v.version,
+        status: v.status,
+        releaseDate: v.releaseDate?.toISOString(),
+        endpointCount: v.endpoints.length,
+      })),
+    };
+  }
+}
+
+export type VersionStatus = 'current' | 'supported' | 'deprecated' | 'sunset';
+
+export interface VersionMetadata {
+  version: string;
+  status: VersionStatus;
+  releaseDate?: Date;
+  sunsetDate?: Date;
+  endpoints: EndpointMetadata[];
+}
+
+export interface EndpointMetadata {
+  path: string;
+  method: string;
+  handler: string;
+  deprecated?: boolean;
+  since?: string;
+  until?: string;
+}
+
+export interface VersionDocumentation {
+  currentVersion: string;
+  supportedVersions: string[];
+  deprecatedVersions: string[];
+  versions: {
+    version: string;
+    status: VersionStatus;
+    releaseDate?: string;
+    endpointCount: number;
+  }[];
+}

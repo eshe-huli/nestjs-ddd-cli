@@ -1,0 +1,21 @@
+import { EntityIdValueObject } from "@shared/domain/value-objects/entity-id.value-object";
+
+/**
+ * Something with an identity that lasts through change (MODEL). Two entities
+ * are the same when their IDs are equal, whatever their other values.
+ */
+export abstract class Entity<TId extends EntityIdValueObject, TProps extends object> {
+  protected constructor(
+    readonly id: TId,
+    protected props: TProps,
+  ) {}
+
+  equals(other: Entity<TId, TProps> | null | undefined): boolean {
+    return (
+      other !== null &&
+      other !== undefined &&
+      other.constructor === this.constructor &&
+      other.id.equals(this.id)
+    );
+  }
+}

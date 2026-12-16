@@ -1,0 +1,74 @@
+import {
+  Controller,
+  Get,
+  UseGuards,
+  Req,
+  Res,
+  Query,
+  HttpStatus,
+} from "@nestjs/common";
+import { ApiTags, ApiOperation, ApiExcludeEndpoint } from "@nestjs/swagger";
+import { Response } from "express";
+import { GoogleAuthGuard, GitHubAuthGuard } from "./guards/oauth.guard";
+import { OAuthService } from "./oauth.service";
+import { OAuthProfile } from "./oauth.types";
+
+@ApiTags("OAuth")
+@Controller("auth")
+export class OAuthController {
+  constructor(private oauthService: OAuthService) {}
+
+  // Google OAuth
+  @Get("google")
+  @UseGuards(GoogleAuthGuard)
+  @ApiOperation({ summary: "Initiate Google OAuth login" })
+  googleLogin() {
+    // Guard redirects to Google
+  }
+
+  @Get("google/callback")
+  @UseGuards(GoogleAuthGuard)
+  @ApiExcludeEndpoint()
+  async googleCallback(@Req() req: any, @Res() res: Response) {
+    return this.handleCallback(req.user, res);
+  }
+
+  // GitHub OAuth
+  @Get("github")
+  @UseGuards(GitHubAuthGuard)
+  @ApiOperation({ summary: "Initiate GitHub OAuth login" })
+  githubLogin() {
+    // Guard redirects to GitHub
+  }
+
+  @Get("github/callback")
+  @UseGuards(GitHubAuthGuard)
+  @ApiExcludeEndpoint()
+  async githubCallback(@Req() req: any, @Res() res: Response) {
+    return this.handleCallback(req.user, res);
+  }
+
+  /**
+   * Common callback handler
+   */
+  private async handleCallback(profile: OAuthProfile, res: Response) {
+    try {
+      const { user, accessToken, isNewUser } =
+        await this.oauthService.handleOAuthLogin(profile);
+
+      // Redirect to frontend with token
+      const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+      const redirectUrl = new URL("/auth/callback", frontendUrl);
+      redirectUrl.searchParams.set("token", accessToken);
+      redirectUrl.searchParams.set("isNewUser", String(isNewUser));
+
+      return res.redirect(redirectUrl.toString());
+    } catch (error) {
+      const frontendUrl = process.env.FRONTEND_URL || "http://localhost:3000";
+      const errorUrl = new URL("/auth/error", frontendUrl);
+      errorUrl.searchParams.set("error", "oauth_failed");
+
+      return res.redirect(errorUrl.toString());
+    }
+  }
+}

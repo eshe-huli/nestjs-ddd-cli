@@ -1,7 +1,7 @@
 # Confidential OIDC BFF sessions
 
 Run `ddd recipe oidc-bff-session --path <app> --dry-run` before applying the same
-command without `--dry-run`. Generated files live in `src/shared/oidc-bff`.
+command without `--dry-run`. Generated files live in `src/platform/oidc-bff`.
 Generation preflights every target, rejects symlinks/different owner content,
 preserves identical reruns and rolls back only unchanged files it created.
 No module, route, cookie, environment variable, business policy, package manifest,
@@ -81,7 +81,7 @@ admission. Provider traits, JWT subject or an existing browser session are not
 business permissions. Per-app token retirement leaves shared provider SSO;
 global logout requires its explicitly owned provider operation.
 
-Run generated unit cases with `bun test src/shared/oidc-bff`. Actual Lua proof
+Run generated unit cases with `bun test src/platform/oidc-bff`. Actual Lua proof
 additionally requires `OIDC_BFF_TEST_VALKEY_URL` pointing to a disposable Redis
 database with a separately authorized profile. Tests use random client
 namespaces and never flush, stop or alter the server. Unit/source evidence is

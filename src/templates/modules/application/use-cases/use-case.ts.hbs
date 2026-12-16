@@ -1,0 +1,26 @@
+import { Inject, Injectable } from "@nestjs/common";
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import { UNIT_OF_WORK, type UnitOfWorkPort } from "@shared/application/ports/unit-of-work.port";
+{{#if fields.length}}
+import type { {{fieldsType}} } from "{{a.command.importPath}}";
+{{/if}}
+
+/**
+ * {{sentence}} (INTENT, EVENT, EFFECT). Inject the aggregate's repository
+ * port, CLOCK and EVENT_BUS, then in one unit of work:
+ *
+ *   const aggregate = await this.repository.lockById(id);
+ *   aggregate.{{methodName}}({{#if fields.length}}fields, {{/if}}this.clock.now());
+ *   await this.repository.save(aggregate);
+ *   await this.events.publish(aggregate.pullEvents(), context);
+ */
+@Injectable()
+export class {{a.useCase.className}} {
+  constructor(@Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWorkPort) {}
+
+  async execute({{#if fields.length}}_fields: {{fieldsType}}, {{/if}}_context: ExecutionContext): Promise<void> {
+    await this.unitOfWork.run(async () => {
+      throw new Error("{{a.useCase.className}} is not implemented yet");
+    });
+  }
+}

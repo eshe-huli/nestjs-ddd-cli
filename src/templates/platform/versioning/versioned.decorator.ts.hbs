@@ -1,0 +1,67 @@
+import { Controller, applyDecorators, SetMetadata } from '@nestjs/common';
+import { ApiTags, ApiHeader } from '@nestjs/swagger';
+
+/**
+ * Versioned controller decorator
+ * Creates a controller with version prefix
+ */
+export function VersionedController(
+  path: string,
+  version: string | string[],
+  options?: { deprecated?: boolean },
+): ClassDecorator {
+  const versions = Array.isArray(version) ? version : [version];
+
+  return applyDecorators(
+    Controller({
+      path,
+      version: versions,
+    }),
+    SetMetadata('apiVersion', versions),
+    ApiTags(`v${versions.join(', v')} - ${path}`),
+    ApiHeader({
+      name: 'X-API-Version',
+      description: 'API version',
+      required: false,
+    }),
+    ...(options?.deprecated
+      ? [SetMetadata('deprecated', true)]
+      : []),
+  );
+}
+
+/**
+ * Version decorator for individual endpoints
+ */
+export function Version(version: string | string[]): MethodDecorator {
+  return SetMetadata('version', Array.isArray(version) ? version : [version]);
+}
+
+/**
+ * Sunset decorator for endpoints being removed
+ */
+export function Sunset(date: Date, message?: string): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    Reflect.defineMetadata('sunsetDate', date, target, propertyKey);
+    Reflect.defineMetadata('sunsetMessage', message, target, propertyKey);
+    return descriptor;
+  };
+}
+
+/**
+ * Since decorator for documenting when an endpoint was added
+ */
+export function Since(version: string): MethodDecorator {
+  return SetMetadata('sinceVersion', version);
+}
+
+/**
+ * Until decorator for documenting when an endpoint will be removed
+ */
+export function Until(version: string): MethodDecorator {
+  return SetMetadata('untilVersion', version);
+}

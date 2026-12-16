@@ -1,0 +1,11 @@
+import { Controller } from "@nestjs/common";
+import { ApiTags } from "@nestjs/swagger";
+
+/**
+ * Validates, authorizes and dispatches (INTENT). Inject CommandBus and
+ * QueryBus; each route names its permission with @RequirePermission and
+ * takes @CurrentExecution().
+ */
+@ApiTags("{{route}}")
+@Controller("{{route}}")
+export class {{a.controller.className}} {}

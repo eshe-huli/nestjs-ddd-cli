@@ -1,0 +1,24 @@
+/**
+ * A broken business rule (EDGE). The domain names what went wrong; only the
+ * platform's error boundary turns it into an HTTP status. The message may be
+ * shown to the caller, so it never carries secrets, provider payloads or
+ * stack details.
+ */
+export abstract class DomainError extends Error {
+  /** Stable machine-readable code, such as "payments.payment_not_found". */
+  abstract readonly code: string;
+
+  protected constructor(message: string) {
+    super(message);
+    this.name = new.target.name;
+  }
+}
+
+/** What was asked for does not exist. */
+export abstract class NotFoundError extends DomainError {}
+
+/** The request conflicts with the current state, such as a second capture. */
+export abstract class ConflictError extends DomainError {}
+
+/** The input breaks a business rule. */
+export abstract class RuleViolationError extends DomainError {}

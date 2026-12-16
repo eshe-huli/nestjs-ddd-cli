@@ -1,0 +1,63 @@
+export interface Message<T = any> {
+  id: string;
+  type: string;
+  payload: T;
+  metadata: MessageMetadata;
+  timestamp: Date;
+}
+
+export interface MessageMetadata {
+  correlationId?: string;
+  causationId?: string;
+  userId?: string;
+  tenantId?: string;
+  retryCount?: number;
+  maxRetries?: number;
+  priority?: number;
+  headers?: Record<string, string>;
+}
+
+export interface MessageHandler<T = any> {
+  handle(message: Message<T>): Promise<void>;
+}
+
+export interface PublishOptions {
+  exchange?: string;
+  routingKey?: string;
+  persistent?: boolean;
+  priority?: number;
+  expiration?: number;
+  headers?: Record<string, any>;
+  delay?: number;
+}
+
+export interface ConsumeOptions {
+  queue: string;
+  prefetch?: number;
+  noAck?: boolean;
+  exclusive?: boolean;
+  deadLetterExchange?: string;
+  deadLetterRoutingKey?: string;
+  retryDelay?: number;
+  maxRetries?: number;
+}
+
+export type ExchangeType = "direct" | "topic" | "fanout" | "headers";
+
+export interface ExchangeConfig {
+  name: string;
+  type: ExchangeType;
+  durable?: boolean;
+  autoDelete?: boolean;
+}
+
+export interface QueueConfig {
+  name: string;
+  durable?: boolean;
+  exclusive?: boolean;
+  autoDelete?: boolean;
+  deadLetterExchange?: string;
+  deadLetterRoutingKey?: string;
+  messageTtl?: number;
+  maxLength?: number;
+}

@@ -1,0 +1,9 @@
+import { Global, Module } from "@nestjs/common";
+import { PlatformContextService } from "./platform-context.service";
+
+@Global()
+@Module({
+  providers: [PlatformContextService],
+  exports: [PlatformContextService],
+})
+export class PlatformContextModule {}

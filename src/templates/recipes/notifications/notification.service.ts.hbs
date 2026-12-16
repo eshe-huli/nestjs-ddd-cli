@@ -1,0 +1,71 @@
+import { Injectable, Logger } from "@nestjs/common";
+import { InjectQueue } from "@nestjs/bull";
+import { Queue } from "bull";
+import { Notification, NotificationOptions, NotificationType } from "./notification.interface";
+import { EmailChannel } from "./channels/email.channel";
+import { InAppChannel } from "./channels/in-app.channel";
+
+@Injectable()
+export class NotificationService {
+  private readonly logger = new Logger(NotificationService.name);
+
+  constructor(
+    @InjectQueue("notifications") private notificationQueue: Queue,
+    private readonly emailChannel: EmailChannel,
+    private readonly inAppChannel: InAppChannel
+  ) {}
+
+  async send(notification: Notification, options: NotificationOptions): Promise<void> {
+    if (options.scheduledAt) {
+      const delay = options.scheduledAt.getTime() - Date.now();
+      await this.notificationQueue.add(
+        "send",
+        { notification, options },
+        { delay, priority: this.getPriority(options.priority) }
+      );
+      return;
+    }
+
+    await this.processNotification(notification, options);
+  }
+
+  async processNotification(notification: Notification, options: NotificationOptions): Promise<void> {
+    for (const channel of options.channels) {
+      try {
+        await this.sendToChannel(channel, notification);
+      } catch (error) {
+        this.logger.error(`Failed to send notification via ${channel}`, error);
+      }
+    }
+  }
+
+  private async sendToChannel(channel: NotificationType, notification: Notification): Promise<void> {
+    switch (channel) {
+      case "email":
+        await this.emailChannel.send(notification);
+        break;
+      case "in-app":
+        await this.inAppChannel.send(notification);
+        break;
+      case "push":
+        // Implement push notification
+        this.logger.warn("Push notifications not yet implemented");
+        break;
+      case "sms":
+        // Implement SMS notification
+        this.logger.warn("SMS notifications not yet implemented");
+        break;
+    }
+  }
+
+  private getPriority(priority?: "low" | "normal" | "high"): number {
+    switch (priority) {
+      case "high":
+        return 1;
+      case "low":
+        return 3;
+      default:
+        return 2;
+    }
+  }
+}

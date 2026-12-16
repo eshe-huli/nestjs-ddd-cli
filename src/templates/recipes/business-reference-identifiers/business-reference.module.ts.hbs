@@ -1,0 +1,8 @@
+import { Module } from "@nestjs/common";
+import { BusinessReferenceGenerator } from "./business-reference.generator";
+
+@Module({
+  providers: [BusinessReferenceGenerator],
+  exports: [BusinessReferenceGenerator],
+})
+export class BusinessReferenceModule {}

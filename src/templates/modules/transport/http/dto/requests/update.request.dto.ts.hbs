@@ -1,0 +1,22 @@
+import { ApiPropertyOptional } from "@nestjs/swagger";
+{{#if updateDtoNeedsType}}
+import { Type } from "class-transformer";
+{{/if}}
+import { {{updateDtoValidators}} } from "class-validator";
+{{#if has.updateMoney}}
+import { MoneyRequestDto } from "@platform/http/dto/money.request.dto";
+{{/if}}
+{{#each updateVocabularies}}
+import { {{this.name}} } from "{{this.importPath}}";
+{{/each}}
+
+/** The fields to change; a field left out keeps its value{{#if has.optionalUpdate}}, null clears an optional one{{/if}}. */
+export class {{a.updateRequest.className}} {
+{{#each updateFields}}
+{{#each this.updateDecorators}}
+  {{this}}
+{{/each}}
+  {{this.name}}?: {{this.requestType}}{{#if this.isOptional}} | null{{/if}};
+
+{{/each}}
+}

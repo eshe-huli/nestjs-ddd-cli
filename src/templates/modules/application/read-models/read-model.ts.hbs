@@ -1,0 +1,26 @@
+{{#if has.money}}
+import { CurrencyCode } from "@shared/domain/vocabularies/currency-code.vocabulary";
+{{/if}}
+{{#each readVocabularies}}
+import { {{this.name}} } from "{{this.importPath}}";
+{{/each}}
+
+/** {{withArticleCapital e.label}} as queries answer it (DATA). */
+export interface {{a.readModel.className}} {
+  /** The {{externalIdLabel}}. */
+  readonly id: string;
+{{#each readFields}}
+  readonly {{this.name}}: {{this.readType}};
+{{/each}}
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+/** What a list of {{e.labelPlural}} can be ordered by. */
+export const {{e.pascal}}SortField = {
+{{#each sortFields}}
+  {{this.key}}: "{{this.value}}",
+{{/each}}
+} as const;
+
+export type {{e.pascal}}SortField = (typeof {{e.pascal}}SortField)[keyof typeof {{e.pascal}}SortField];

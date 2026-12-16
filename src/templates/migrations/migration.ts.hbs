@@ -1,0 +1,46 @@
+import { MigrationInterface, QueryRunner, Table, TableIndex, TableForeignKey } from "typeorm";
+
+export class {{className}} implements MigrationInterface {
+  name = '{{className}}';
+
+  public async up(queryRunner: QueryRunner): Promise<void> {
+    // TODO: Add your migration logic here
+    // Examples:
+
+    // Create table
+    // await queryRunner.createTable(
+    //   new Table({
+    //     name: "example",
+    //     columns: [
+    //       { name: "id", type: "uuid", isPrimary: true, generationStrategy: "uuid", default: "uuid_generate_v4()" },
+    //       { name: "name", type: "varchar", length: "255" },
+    //       { name: "created_at", type: "timestamp", default: "CURRENT_TIMESTAMP" },
+    //       { name: "updated_at", type: "timestamp", default: "CURRENT_TIMESTAMP" },
+    //     ],
+    //   }),
+    //   true
+    // );
+
+    // Add column
+    // await queryRunner.query(`ALTER TABLE "example" ADD COLUMN "new_column" varchar(255)`);
+
+    // Create index
+    // await queryRunner.createIndex("example", new TableIndex({ columnNames: ["name"] }));
+
+    // Add foreign key
+    // await queryRunner.createForeignKey(
+    //   "example",
+    //   new TableForeignKey({
+    //     columnNames: ["user_id"],
+    //     referencedColumnNames: ["id"],
+    //     referencedTableName: "users",
+    //     onDelete: "CASCADE",
+    //   })
+    // );
+  }
+
+  public async down(queryRunner: QueryRunner): Promise<void> {
+    // TODO: Add your rollback logic here (reverse of up)
+    // await queryRunner.dropTable("example");
+  }
+}

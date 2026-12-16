@@ -1,0 +1,13 @@
+import { MigrationInterface, QueryRunner, Table, TableColumn, TableIndex } from "typeorm";
+
+export class {{className}} implements MigrationInterface {
+  name = '{{className}}';
+
+  public async up(queryRunner: QueryRunner): Promise<void> {
+{{upStatementsValue}}
+  }
+
+  public async down(queryRunner: QueryRunner): Promise<void> {
+{{downStatementsValue}}
+  }
+}

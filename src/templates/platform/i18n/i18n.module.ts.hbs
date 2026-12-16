@@ -1,0 +1,50 @@
+import { Module, Global, DynamicModule } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { I18nService } from './i18n.service';
+import { TranslationLoader } from './translation.loader';
+import { LocaleInterceptor } from './locale.interceptor';
+
+export interface I18nModuleOptions {
+  defaultLocale: string;
+  supportedLocales: string[];
+  fallbackLocale?: string;
+  localesPath: string;
+  resolvers?: LocaleResolver[];
+  enableCaching?: boolean;
+}
+
+export type LocaleResolver = 'header' | 'query' | 'cookie' | 'accept-language';
+
+@Global()
+@Module({})
+export class I18nModule {
+  static forRoot(options: I18nModuleOptions): DynamicModule {
+    return {
+      module: I18nModule,
+      providers: [
+        {
+          provide: 'I18N_OPTIONS',
+          useValue: options,
+        },
+        TranslationLoader,
+        I18nService,
+        {
+          provide: APP_INTERCEPTOR,
+          useClass: LocaleInterceptor,
+        },
+      ],
+      exports: [I18nService, TranslationLoader],
+    };
+  }
+}
+
+/**
+ * Default i18n configuration
+ */
+export const DEFAULT_I18N_OPTIONS: Partial<I18nModuleOptions> = {
+  defaultLocale: '{{defaultLocale}}',
+  supportedLocales: {{supportedLocalesJson}},
+  fallbackLocale: '{{defaultLocale}}',
+  resolvers: ['header', 'accept-language'],
+  enableCaching: true,
+};

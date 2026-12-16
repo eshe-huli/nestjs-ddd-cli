@@ -1,0 +1,22 @@
+/** {{label}} (TYPE): the only values it can take, named once. */
+export const {{v.name}} = {
+{{#each v.members}}
+  {{this.key}}: "{{this.value}}",
+{{/each}}
+} as const;
+
+export type {{v.name}} = (typeof {{v.name}})[keyof typeof {{v.name}}];
+
+const {{v.setName}}: ReadonlySet<string> = new Set<string>(Object.values({{v.name}}));
+
+export function {{v.predicate}}(value: string): value is {{v.name}} {
+  return {{v.setName}}.has(value);
+}
+
+/** Reads a stored value; a value outside the vocabulary is corrupt data. */
+export function to{{v.name}}(value: string): {{v.name}} {
+  if (!{{v.predicate}}(value)) {
+    throw new Error("{{v.name}} has no value " + JSON.stringify(value));
+  }
+  return value;
+}

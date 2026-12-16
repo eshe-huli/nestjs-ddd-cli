@@ -1,0 +1,137 @@
+import {
+  Injectable,
+  CanActivate,
+  ExecutionContext,
+  HttpException,
+  HttpStatus,
+  Inject,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { RateLimiterService } from './rate-limiter.service';
+import { MetricsCollector } from './metrics.collector';
+
+@Injectable()
+export class RateLimitGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly rateLimiter: RateLimiterService,
+    private readonly metrics: MetricsCollector,
+    @Inject('RATE_LIMITING_OPTIONS') private readonly options: any,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    // Check if rate limiting is disabled for this route
+    const skipRateLimit = this.reflector.get<boolean>('skipRateLimit', context.getHandler());
+    if (skipRateLimit) {
+      return true;
+    }
+
+    const request = context.switchToHttp().getRequest();
+
+    // Check if IP is blocked (brute force protection)
+    const ip = this.extractIp(request);
+    if (ip && await this.rateLimiter.isIpBlocked(ip)) {
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.FORBIDDEN,
+          message: 'IP address temporarily blocked',
+        },
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    // Check custom skip condition
+    if (this.options.skipIf && this.options.skipIf(context)) {
+      return true;
+    }
+
+    // Get rate limit config from decorator or use defaults
+    const config = this.reflector.get<{ limit: number; ttl: number }>(
+      'rateLimit',
+      context.getHandler(),
+    ) || this.options.defaults;
+
+    // Generate key
+    const key = this.generateKey(context);
+
+    // Check rate limit
+    const result = await this.rateLimiter.check({
+      key,
+      limit: config.limit,
+      ttl: config.ttl,
+    });
+
+    // Set headers
+    const response = context.switchToHttp().getResponse();
+    response.setHeader('X-RateLimit-Limit', config.limit);
+    response.setHeader('X-RateLimit-Remaining', result.remaining);
+    response.setHeader('X-RateLimit-Reset', result.resetAt.toISOString());
+
+    if (!result.allowed) {
+      response.setHeader('Retry-After', result.retryAfter);
+
+      throw new HttpException(
+        {
+          statusCode: HttpStatus.TOO_MANY_REQUESTS,
+          message: 'Too many requests',
+          retryAfter: result.retryAfter,
+        },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    return true;
+  }
+
+  private generateKey(context: ExecutionContext): string {
+    if (this.options.keyGenerator) {
+      return this.options.keyGenerator(context);
+    }
+
+    const request = context.switchToHttp().getRequest();
+    const ip = this.extractIp(request);
+    const userId = request.user?.id;
+    const path = request.path;
+    const method = request.method;
+
+    // Use user ID if authenticated, otherwise IP
+    const identifier = userId || ip || 'unknown';
+
+    // Sanitize key components
+    const sanitizedPath = path.replace(/[^a-zA-Z0-9\/\-_]/g, '').substring(0, 100);
+    const sanitizedMethod = method.replace(/[^A-Z]/g, '').substring(0, 10);
+    const sanitizedIdentifier = identifier.replace(/[^a-zA-Z0-9:@.\-_]/g, '').substring(0, 128);
+
+    return `rate_limit:${sanitizedIdentifier}:${sanitizedMethod}:${sanitizedPath}`;
+  }
+
+  /**
+   * Extract real IP from request (handles proxies)
+   */
+  private extractIp(request: any): string | null {
+    // Check common proxy headers (in order of preference)
+    const forwardedFor = request.headers?.['x-forwarded-for'];
+    if (forwardedFor) {
+      // Take the first IP (client IP) from comma-separated list
+      const ips = forwardedFor.split(',').map((ip: string) => ip.trim());
+      const clientIp = ips[0];
+      // Basic validation
+      if (/^[\d.:a-fA-F]+$/.test(clientIp)) {
+        return clientIp;
+      }
+    }
+
+    const realIp = request.headers?.['x-real-ip'];
+    if (realIp && /^[\d.:a-fA-F]+$/.test(realIp)) {
+      return realIp;
+    }
+
+    // Fallback to direct connection IP
+    const ip = request.ip || request.connection?.remoteAddress;
+    if (ip && /^[\d.:a-fA-F]+$/.test(ip)) {
+      return ip;
+    }
+
+    return null;
+  }
+}

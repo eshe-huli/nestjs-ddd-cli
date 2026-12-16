@@ -8,11 +8,21 @@ import {
   toSnakeCase,
   toPlural,
   toTableName,
+  withArticle,
 } from './naming.utils';
 import { FieldDefinition, parseFields, generateFieldsTemplateData } from './field.utils';
 import { loadConfig } from './config.utils';
 
 // Register Handlebars helpers
+Handlebars.registerHelper('withArticle', function (str) {
+  return typeof str === 'string' ? withArticle(str) : str;
+});
+Handlebars.registerHelper('withArticleCapital', function (str) {
+  if (typeof str !== 'string') return str;
+  const phrase = withArticle(str);
+  return phrase.charAt(0).toUpperCase() + phrase.slice(1);
+});
+
 Handlebars.registerHelper('eq', function (a, b) {
   return a === b;
 });

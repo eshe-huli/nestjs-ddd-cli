@@ -13,7 +13,7 @@ import { generateUseCase } from '../../src/commands/generate-usecase';
 import { getDryRunFiles, resetDryRunFiles } from '../../src/utils/file.utils';
 
 describe('Command Generators', () => {
-  const testDir = path.join(__dirname, '../.test-output');
+  const testDir = path.join(__dirname, '../.test-commands-output');
   beforeEach(async () => {
     resetDryRunFiles();
     await fs.ensureDir(testDir);
@@ -24,173 +24,131 @@ describe('Command Generators', () => {
     await fs.remove(testDir);
   });
 
+  const moduleFile = (moduleName: string, file: string) =>
+    path.join(testDir, 'src/modules', moduleName, file);
+  const read = (moduleName: string, file: string) =>
+    fs.readFile(moduleFile(moduleName, file), 'utf-8');
+
   describe('Service Generator', () => {
-    it('should generate a domain service file', async () => {
+    it('generates a domain service and registers it with the module', async () => {
       await generateModule('test-module', { path: testDir });
       await generateService('TestService', { module: 'test-module', path: testDir });
 
-      const servicePath = path.join(
-        testDir,
-        'src/modules/test-module/application/domain/services/test-service.service.ts',
-      );
-      const serviceExists = await fs.pathExists(servicePath);
+      const content = await read('test-module', 'domain/services/test.domain-service.ts');
+      expect(content).toContain('export class TestDomainService');
+      expect(content).not.toContain('@Injectable()');
 
-      expect(serviceExists).toBe(true);
-
-      const content = await fs.readFile(servicePath, 'utf-8');
-      expect(content).toContain('TestServiceService');
-      expect(content).toContain('@Injectable()');
-
-      const serviceIndex = await fs.readFile(
-        path.join(testDir, 'src/modules/test-module/application/domain/services/index.ts'),
-        'utf-8',
-      );
+      const serviceIndex = await read('test-module', 'domain/services/index.ts');
+      expect(serviceIndex).toContain('import { TestDomainService } from "./test.domain-service";');
       expect(serviceIndex).toContain(
-        "import { TestServiceService } from './test-service.service';",
+        '{ provide: TestDomainService, useFactory: () => new TestDomainService() },',
       );
-      expect(serviceIndex).toContain('export const Services = [\n  TestServiceService,\n];');
+      expect(await read('test-module', 'test-module.module.ts')).toContain(
+        '...DomainServiceProviders,',
+      );
     });
 
-    it('keeps advanced domain services in the same configured DDD layer', async () => {
+    it('keeps domain services in the owning module and refuses one without a module', async () => {
       await generateModule('certifications', { path: testDir });
-      await generateDomainService('RetryPolicy', testDir, { module: 'certifications' });
+      await generateDomainService('RetryPolicy', { module: 'certifications', path: testDir });
 
       expect(
         await fs.pathExists(
-          path.join(
-            testDir,
-            'src/modules/certifications/application/domain/services/retry-policy.service.ts',
-          ),
+          moduleFile('certifications', 'domain/services/retry-policy.domain-service.ts'),
         ),
       ).toBe(true);
+      await expect(generateDomainService('RetryPolicy', { path: testDir })).rejects.toThrow(
+        'Name the owning module with -m <module>',
+      );
     });
   });
 
   describe('Controller Generator', () => {
-    it('generates a registered application controller shell', async () => {
+    it('generates a registered transport controller shell', async () => {
       await generateModule('fne-certifications', { path: testDir });
-      await generateController('FneCertification', {
+      await generateController('FneCertificationController', {
         module: 'fne-certifications',
         path: testDir,
       });
 
-      const controllerPath = path.join(
-        testDir,
-        'src/modules/fne-certifications/application/controllers/fne-certification.controller.ts',
+      const controller = await read(
+        'fne-certifications',
+        'transport/http/controllers/fne-certification.controller.ts',
       );
-      const controllerIndex = await fs.readFile(
-        path.join(testDir, 'src/modules/fne-certifications/application/controllers/index.ts'),
-        'utf-8',
+      const controllerIndex = await read(
+        'fne-certifications',
+        'transport/http/controllers/index.ts',
       );
 
-      expect(await fs.pathExists(controllerPath)).toBe(true);
-      expect(await fs.readFile(controllerPath, 'utf-8')).toContain(
-        '@Controller("fne-certifications")',
-      );
+      expect(controller).toContain('@Controller("fne-certifications")');
+      expect(controller).not.toContain('ControllerController');
       expect(controllerIndex).toContain('FneCertificationController');
     });
   });
 
   describe('Use Case Generator', () => {
-    it('generates a dependency-free application use-case shell in the configured DDD layer', async () => {
+    it('generates the command, its handler and the use case, each registered', async () => {
       await generateModule('fne-connections', { path: testDir });
-      await generateUseCase('ConfigureFneConnection', {
+      await generateUseCase('ConfigureFneConnectionCommand', {
         module: 'fne-connections',
         path: testDir,
       });
 
-      const useCasePath = path.join(
-        testDir,
-        'src/modules/fne-connections/application/domain/usecases/configure-fne-connection.use-case.ts',
-      );
-      const content = await fs.readFile(useCasePath, 'utf-8');
-
-      expect(content).toContain('ConfigureFneConnectionUseCase');
-      expect(content).not.toContain('Repository');
-      expect(content).not.toContain('Mapper');
+      const commands = 'application/commands';
       expect(
-        await fs.pathExists(path.join(testDir, 'src/modules/fne-connections/application/usecases')),
-      ).toBe(false);
+        await read('fne-connections', `${commands}/configure-fne-connection.command.ts`),
+      ).toContain('export class ConfigureFneConnectionCommand');
+      expect(
+        await read('fne-connections', `${commands}/configure-fne-connection.handler.ts`),
+      ).toContain('export class ConfigureFneConnectionHandler');
+      const useCase = await read(
+        'fne-connections',
+        'application/use-cases/configure-fne-connection.use-case.ts',
+      );
+      expect(useCase).toContain('export class ConfigureFneConnectionUseCase');
+      expect(useCase).not.toContain('CommandCommand');
+      expect(await read('fne-connections', `${commands}/index.ts`)).toContain(
+        'ConfigureFneConnectionHandler',
+      );
+      expect(await read('fne-connections', 'application/use-cases/index.ts')).toContain(
+        'ConfigureFneConnectionUseCase',
+      );
     });
   });
 
   describe('Event Generator', () => {
-    it('should generate a domain event file', async () => {
+    it('generates a domain event named once', async () => {
       await generateModule('test-module', { path: testDir });
       await generateEvent('TestEvent', { module: 'test-module', path: testDir });
 
-      const eventPath = path.join(
-        testDir,
-        'src/modules/test-module/application/domain/events/test-event.event.ts',
-      );
-      const eventExists = await fs.pathExists(eventPath);
-
-      expect(eventExists).toBe(true);
-
-      const content = await fs.readFile(eventPath, 'utf-8');
-      expect(content).toContain('TestEventEvent');
-      expect(content).toContain('IEvent');
+      const content = await read('test-module', 'domain/events/test.event.ts');
+      expect(content).toContain('export class TestEvent extends DomainEvent<TestPayload>');
+      expect(content).toContain('readonly name = "test-module.test";');
+      expect(content).not.toContain('TestEventEvent');
     });
   });
 
   describe('DTO Generator', () => {
-    it('generates a create request DTO and registers it in the requests barrel', async () => {
+    it('generates a request DTO for create and update', async () => {
       await generateModule('inventory', { path: testDir });
-      await generateDto('Product', { module: 'inventory', path: testDir, kind: 'create' });
+      await generateDto('CreateProduct', { module: 'inventory', path: testDir, kind: 'create' });
 
-      const dtoPath = path.join(
-        testDir,
-        'src/modules/inventory/application/dto/requests/create-product.dto.ts',
+      const dto = await read(
+        'inventory',
+        'transport/http/dto/requests/create-product.request.dto.ts',
       );
-      const requestsIndex = await fs.readFile(
-        path.join(testDir, 'src/modules/inventory/application/dto/requests/index.ts'),
-        'utf-8',
-      );
-
-      expect(await fs.pathExists(dtoPath)).toBe(true);
-      expect(await fs.readFile(dtoPath, 'utf-8')).toContain('CreateProductDto');
-      expect(requestsIndex).toContain("export * from './create-product.dto';");
+      expect(dto).toContain('export class CreateProductRequestDto');
     });
 
-    it('generates a response DTO and registers it in the responses barrel', async () => {
+    it('generates a response DTO', async () => {
       await generateModule('inventory', { path: testDir });
       await generateDto('Product', { module: 'inventory', path: testDir, kind: 'response' });
 
-      const dtoPath = path.join(
-        testDir,
-        'src/modules/inventory/application/dto/responses/product.response.dto.ts',
-      );
-      const responsesIndex = await fs.readFile(
-        path.join(testDir, 'src/modules/inventory/application/dto/responses/index.ts'),
-        'utf-8',
-      );
-
-      expect(await fs.pathExists(dtoPath)).toBe(true);
-      expect(await fs.readFile(dtoPath, 'utf-8')).toContain('ProductResponseDto');
-      expect(responsesIndex).toContain("export * from './product.response.dto';");
+      const dto = await read('inventory', 'transport/http/dto/responses/product.response.dto.ts');
+      expect(dto).toContain('export class ProductResponseDto');
     });
 
-    it('keeps generated filter imports aligned with the pagination DTO filename', async () => {
-      await generateModule('inventory', { path: testDir });
-      await generateDto('Product', {
-        module: 'inventory',
-        path: testDir,
-        kind: 'pagination',
-      });
-      await generateDto('Product', {
-        module: 'inventory',
-        path: testDir,
-        kind: 'filter',
-      });
-
-      const filterPath = path.join(
-        testDir,
-        'src/modules/inventory/application/dto/requests/product-filter.dto.ts',
-      );
-      expect(await fs.readFile(filterPath, 'utf-8')).toContain('from "./pagination-query.dto"');
-    });
-
-    it('normalizes conventional filter-query names without duplicating the query suffix', async () => {
+    it('normalizes conventional filter-query names without duplicating the suffix', async () => {
       await generateModule('inventory', { path: testDir });
       await generateDto('ProductFilterQuery', {
         module: 'inventory',
@@ -198,65 +156,50 @@ describe('Command Generators', () => {
         kind: 'filter-query',
       });
 
-      const queryPath = path.join(
-        testDir,
-        'src/modules/inventory/application/dto/requests/product-query.dto.ts',
-      );
-      const content = await fs.readFile(queryPath, 'utf-8');
-
-      expect(await fs.pathExists(queryPath)).toBe(true);
-      expect(content).toContain('export class ProductQueryDto extends ProductFilterDto');
-      expect(content).not.toContain('QueryQuery');
+      const content = await read('inventory', 'transport/http/dto/requests/product.filter.dto.ts');
+      expect(content).toContain('export class ProductFilterDto');
+      expect(content).not.toContain('QueryFilter');
     });
 
-    it('renders typed optional fields in a filter-query DTO', async () => {
+    it('renders typed optional fields in a filter DTO and imports every validator', async () => {
       await generateModule('inventory', { path: testDir });
       await generateDto('ProductPreview', {
         module: 'inventory',
         path: testDir,
-        kind: 'filter-query',
+        kind: 'filter',
         fields: 'limit:int:optional asOfDate:date:optional search:string:optional',
       });
 
-      const queryPath = path.join(
-        testDir,
-        'src/modules/inventory/application/dto/requests/product-preview-query.dto.ts',
+      const content = await read(
+        'inventory',
+        'transport/http/dto/requests/product-preview.filter.dto.ts',
       );
-      const content = await fs.readFile(queryPath, 'utf-8');
 
-      expect(content).toContain('export class ProductPreviewQueryDto');
-      expect(content).toContain('limit?: number = 10;');
-      expect(content).toContain('asOfDate?: Date;');
-      expect(content).toContain('asOfDate__gte?: Date;');
-      expect(content).toContain('search?: string;');
-      expect(content.match(/limit\?: number/g)).toHaveLength(1);
-      expect(content.match(/search\?: string/g)).toHaveLength(1);
+      expect(content).toContain('export class ProductPreviewFilterDto');
+      expect(content).toContain('limit?: number | null;');
+      expect(content).toContain('asOfDate?: string | null;');
+      expect(content).toContain('search?: string | null;');
+      expect(content).toContain(
+        'import { IsISO8601, IsInt, IsOptional, IsString, Matches, MaxLength } from "class-validator";',
+      );
     });
 
     it('previews DTO generation without writing files on dry-run', async () => {
       await generateModule('inventory', { path: testDir, dryRun: true });
-      await generateDto('Product', {
+      await generateDto('UpdateProduct', {
         module: 'inventory',
         path: testDir,
         kind: 'update',
         dryRun: true,
       });
 
-      expect(
-        await fs.pathExists(
-          path.join(
-            testDir,
-            'src/modules/inventory/application/dto/requests/update-product.dto.ts',
-          ),
-        ),
-      ).toBe(false);
-
+      const target =
+        'src/modules/inventory/transport/http/dto/requests/update-product.request.dto.ts';
+      expect(await fs.pathExists(path.join(testDir, target))).toBe(false);
       const plannedFiles = getDryRunFiles().map((change) =>
         path.relative(testDir, change.filePath),
       );
-      expect(plannedFiles).toContain(
-        'src/modules/inventory/application/dto/requests/update-product.dto.ts',
-      );
+      expect(plannedFiles).toContain(target);
     });
 
     it('rejects unknown DTO kinds with allowed kind guidance', async () => {
@@ -264,40 +207,30 @@ describe('Command Generators', () => {
 
       await expect(
         generateDto('Product', { module: 'inventory', path: testDir, kind: 'invalid-kind' }),
-      ).rejects.toThrow(/Unknown DTO kind/i);
-      await expect(
-        generateDto('Product', { module: 'inventory', path: testDir, kind: 'invalid-kind' }),
-      ).rejects.toThrow(
-        /create, update, response, filter, filter-query, pagination, paginated-response/,
-      );
+      ).rejects.toThrow('Unknown DTO kind "invalid-kind". Use request, response or filter.');
     });
   });
 
   describe('Query Generator', () => {
-    it('should generate a query handler file', async () => {
+    it('generates a query, its handler and read model, registered once', async () => {
       await generateModule('test-module', { path: testDir });
-      await generateQuery('TestQuery', { module: 'test-module', path: testDir });
+      await generateQuery('GetTestQuery', { module: 'test-module', path: testDir });
 
-      const queryPath = path.join(
-        testDir,
-        'src/modules/test-module/application/queries/test.handler.ts',
-      );
-      const queryExists = await fs.pathExists(queryPath);
+      const query = await read('test-module', 'application/queries/get-test.query.ts');
+      const handler = await read('test-module', 'application/queries/get-test.handler.ts');
+      expect(query).toContain('export class GetTestQuery');
+      expect(query).not.toContain('QueryQuery');
+      expect(handler).toContain('export class GetTestHandler');
+      expect(handler).toContain('IQueryHandler');
+      expect(
+        await fs.pathExists(
+          moduleFile('test-module', 'application/read-models/test.read-model.ts'),
+        ),
+      ).toBe(true);
 
-      expect(queryExists).toBe(true);
-
-      const content = await fs.readFile(queryPath, 'utf-8');
-      expect(content).toContain('TestQuery');
-      expect(content).not.toContain('TestQueryQuery');
-      expect(content).toContain('TestHandler');
-      expect(content).toContain('IQueryHandler');
-
-      const queryIndex = await fs.readFile(
-        path.join(testDir, 'src/modules/test-module/application/queries/index.ts'),
-        'utf-8',
-      );
-      expect(queryIndex).toContain("import { TestHandler } from './test.handler';");
-      expect(queryIndex).toContain('export const Queries = [\n  TestHandler,\n];');
+      const queryIndex = await read('test-module', 'application/queries/index.ts');
+      expect(queryIndex).toContain('import { GetTestHandler } from "./get-test.handler";');
+      expect(queryIndex).toContain('export const QueryHandlers = [\n  GetTestHandler,\n];');
     });
   });
 
@@ -316,21 +249,18 @@ describe('Command Generators', () => {
       const plannedFiles = getDryRunFiles().map((change) =>
         path.relative(testDir, change.filePath),
       );
-      expect(plannedFiles).toContain(
-        'src/modules/certifications/application/controllers/certification.controller.ts',
-      );
-      expect(plannedFiles).toContain(
-        'src/modules/certifications/application/domain/services/certification-gateway.service.ts',
-      );
-      expect(plannedFiles).toContain(
-        'src/modules/certifications/application/domain/usecases/request-certification.use-case.ts',
-      );
-      expect(plannedFiles).toContain(
-        'src/modules/certifications/application/domain/events/certification-requested.event.ts',
-      );
-      expect(plannedFiles).toContain(
-        'src/modules/certifications/application/queries/get-certification.handler.ts',
-      );
+      const module = 'src/modules/certifications';
+      for (const file of [
+        'transport/http/controllers/certification.controller.ts',
+        'domain/services/certification-gateway.domain-service.ts',
+        'application/commands/request-certification.command.ts',
+        'application/commands/request-certification.handler.ts',
+        'application/use-cases/request-certification.use-case.ts',
+        'domain/events/certification-requested.event.ts',
+        'application/queries/get-certification.handler.ts',
+      ]) {
+        expect(plannedFiles).toContain(`${module}/${file}`);
+      }
     });
 
     it('previews a migration in a custom directory without writing it', async () => {

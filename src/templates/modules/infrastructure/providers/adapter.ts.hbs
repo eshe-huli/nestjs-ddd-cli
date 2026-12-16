@@ -1,0 +1,17 @@
+import { Injectable } from "@nestjs/common";
+import type { {{a.port.className}} } from "{{a.port.importPath}}";
+{{#if gateway}}
+import { {{v.name}} } from "{{vocabulary.importPath}}";
+{{/if}}
+
+/**
+ * {{a.port.className}} through {{p.label}} (PORT). Inject {{p.pascal}}Client from
+ * @connectors/{{p.kebab}} for each method the port gains, and translate with
+ * {{a.mapper.className}}; nothing of {{p.label}}'s wire format leaves this folder.
+ */
+@Injectable()
+export class {{a.adapter.className}} implements {{a.port.className}} {
+{{#if gateway}}
+  readonly provider = {{v.name}}.{{p.pascal}};
+{{/if}}
+}

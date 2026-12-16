@@ -1,0 +1,202 @@
+/**
+ * State Machine
+ * Manages state transitions with validation
+ */
+
+export interface StateTransition<TState extends string, TEvent extends string> {
+  from: TState | TState[];
+  event: TEvent;
+  to: TState;
+  guard?: () => boolean;
+  action?: () => void;
+}
+
+export interface StateMachineConfig<TState extends string, TEvent extends string> {
+  initial: TState;
+  transitions: StateTransition<TState, TEvent>[];
+  onEnter?: Partial<Record<TState, () => void>>;
+  onExit?: Partial<Record<TState, () => void>>;
+}
+
+/**
+ * State Machine
+ */
+export class StateMachine<TState extends string, TEvent extends string> {
+  private currentState: TState;
+  private readonly config: StateMachineConfig<TState, TEvent>;
+  private history: { from: TState; event: TEvent; to: TState; timestamp: Date }[] = [];
+
+  constructor(config: StateMachineConfig<TState, TEvent>) {
+    this.config = config;
+    this.currentState = config.initial;
+  }
+
+  /**
+   * Get current state
+   */
+  get state(): TState {
+    return this.currentState;
+  }
+
+  /**
+   * Check if transition is allowed
+   */
+  canTransition(event: TEvent): boolean {
+    return this.findTransition(event) !== undefined;
+  }
+
+  /**
+   * Get allowed events from current state
+   */
+  getAllowedEvents(): TEvent[] {
+    return this.config.transitions
+      .filter(t => this.matchesFrom(t.from, this.currentState))
+      .filter(t => !t.guard || t.guard())
+      .map(t => t.event);
+  }
+
+  /**
+   * Trigger a transition
+   */
+  transition(event: TEvent): TState {
+    const transition = this.findTransition(event);
+
+    if (!transition) {
+      throw new InvalidTransitionError(this.currentState, event);
+    }
+
+    const fromState = this.currentState;
+
+    // Execute exit action
+    if (this.config.onExit?.[fromState]) {
+      this.config.onExit[fromState]!();
+    }
+
+    // Execute transition action
+    if (transition.action) {
+      transition.action();
+    }
+
+    // Update state
+    this.currentState = transition.to;
+
+    // Execute enter action
+    if (this.config.onEnter?.[this.currentState]) {
+      this.config.onEnter[this.currentState]!();
+    }
+
+    // Record history
+    this.history.push({
+      from: fromState,
+      event,
+      to: this.currentState,
+      timestamp: new Date(),
+    });
+
+    return this.currentState;
+  }
+
+  /**
+   * Get transition history
+   */
+  getHistory(): { from: TState; event: TEvent; to: TState; timestamp: Date }[] {
+    return [...this.history];
+  }
+
+  /**
+   * Check if in a specific state
+   */
+  isInState(state: TState): boolean {
+    return this.currentState === state;
+  }
+
+  /**
+   * Reset to initial state
+   */
+  reset(): void {
+    this.currentState = this.config.initial;
+    this.history = [];
+  }
+
+  private findTransition(event: TEvent): StateTransition<TState, TEvent> | undefined {
+    return this.config.transitions.find(t => {
+      if (!this.matchesFrom(t.from, this.currentState)) return false;
+      if (t.event !== event) return false;
+      if (t.guard && !t.guard()) return false;
+      return true;
+    });
+  }
+
+  private matchesFrom(from: TState | TState[], currentState: TState): boolean {
+    if (Array.isArray(from)) {
+      return from.includes(currentState);
+    }
+    return from === currentState;
+  }
+}
+
+/**
+ * Invalid transition error
+ */
+export class InvalidTransitionError extends Error {
+  constructor(
+    public readonly fromState: string,
+    public readonly event: string,
+  ) {
+    super(`Cannot transition from '${fromState}' with event '${event}'`);
+    this.name = 'InvalidTransitionError';
+  }
+}
+
+/**
+ * State machine builder
+ */
+export class StateMachineBuilder<TState extends string, TEvent extends string> {
+  private config: StateMachineConfig<TState, TEvent> = {
+    initial: '' as TState,
+    transitions: [],
+    onEnter: {},
+    onExit: {},
+  };
+
+  initial(state: TState): this {
+    this.config.initial = state;
+    return this;
+  }
+
+  transition(from: TState | TState[], event: TEvent, to: TState): this {
+    this.config.transitions.push({ from, event, to });
+    return this;
+  }
+
+  transitionWithGuard(
+    from: TState | TState[],
+    event: TEvent,
+    to: TState,
+    guard: () => boolean,
+  ): this {
+    this.config.transitions.push({ from, event, to, guard });
+    return this;
+  }
+
+  onEnter(state: TState, action: () => void): this {
+    this.config.onEnter![state] = action;
+    return this;
+  }
+
+  onExit(state: TState, action: () => void): this {
+    this.config.onExit![state] = action;
+    return this;
+  }
+
+  build(): StateMachine<TState, TEvent> {
+    return new StateMachine(this.config);
+  }
+}
+
+/**
+ * Create state machine builder
+ */
+export function stateMachine<TState extends string, TEvent extends string>(): StateMachineBuilder<TState, TEvent> {
+  return new StateMachineBuilder<TState, TEvent>();
+}

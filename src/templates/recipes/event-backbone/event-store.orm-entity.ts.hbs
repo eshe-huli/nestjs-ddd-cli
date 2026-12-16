@@ -1,0 +1,51 @@
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  PrimaryGeneratedColumn,
+  Unique,
+} from "typeorm";
+
+@Entity({ name: "event_store" })
+@Unique("uq_event_store_stream_version", ["streamId", "version"])
+@Index("idx_event_store_stream", ["streamId"])
+@Index("idx_event_store_type", ["type"])
+@Index("idx_event_store_aggregate", ["aggregateType", "aggregateId"])
+export class EventStoreOrmEntity {
+  @PrimaryGeneratedColumn("increment", { type: "bigint", name: "global_seq" })
+  globalSeq!: string;
+
+  @Column({ type: "uuid", name: "event_id" })
+  eventId!: string;
+
+  @Column({ type: "varchar", length: 96, nullable: true })
+  reference!: string | null;
+
+  @Column({ type: "varchar", length: 160, name: "stream_id" })
+  streamId!: string;
+
+  @Column({ type: "int" })
+  version!: number;
+
+  @Column({ type: "varchar", length: 160 })
+  type!: string;
+
+  @Column({ type: "varchar", length: 96, name: "aggregate_type" })
+  aggregateType!: string;
+
+  @Column({ type: "varchar", length: 96, name: "aggregate_id" })
+  aggregateId!: string;
+
+  @Column({ type: "jsonb" })
+  payload!: Record<string, unknown>;
+
+  @Column({ type: "jsonb", default: () => "'{}'::jsonb" })
+  metadata!: Record<string, unknown>;
+
+  @Column({ type: "timestamptz", name: "occurred_at" })
+  occurredAt!: Date;
+
+  @CreateDateColumn({ type: "timestamptz", name: "created_at" })
+  createdAt!: Date;
+}

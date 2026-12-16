@@ -1,0 +1,36 @@
+import { Injectable, NestInterceptor, ExecutionContext, CallHandler } from '@nestjs/common';
+import { Observable } from 'rxjs';
+import { tap } from 'rxjs/operators';
+import { QueryAnalyzerService } from './query-analyzer';
+
+/**
+ * Interceptor to automatically track query execution times
+ */
+@Injectable()
+export class QueryTrackingInterceptor implements NestInterceptor {
+  constructor(private readonly queryAnalyzer: QueryAnalyzerService) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+    const startTime = Date.now();
+
+    return next.handle().pipe(
+      tap({
+        next: () => {
+          const duration = Date.now() - startTime;
+          const request = context.switchToHttp().getRequest();
+          const query = `${request.method} ${request.url}`;
+
+          // Track as a pseudo-query for endpoint performance
+          this.queryAnalyzer.recordQuery(query, duration);
+        },
+        error: () => {
+          const duration = Date.now() - startTime;
+          const request = context.switchToHttp().getRequest();
+          const query = `${request.method} ${request.url} [ERROR]`;
+
+          this.queryAnalyzer.recordQuery(query, duration);
+        },
+      }),
+    );
+  }
+}

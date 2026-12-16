@@ -1,0 +1,74 @@
+import { faker } from '@faker-js/faker';
+import { {{pascalName}} } from '../../domain/entities/{{kebabEntityName}}.entity';
+
+export interface {{pascalName}}FactoryOptions {
+  id?: string;
+{{fieldsLinesValue}}
+}
+
+/**
+ * Factory for creating {{pascalName}} instances for testing
+ */
+export class {{pascalName}}Factory {
+  /**
+   * Create a single {{pascalName}} instance with random data
+   */
+  static create(overrides: Partial<{{pascalName}}FactoryOptions> = {}): {{pascalName}} {
+    const defaults = {
+      id: faker.string.uuid(),
+{{fieldGenerators}}
+    };
+
+    return Object.assign(new {{pascalName}}(), { ...defaults, ...overrides });
+  }
+
+  /**
+   * Create multiple {{pascalName}} instances
+   */
+  static createMany(count: number, overrides: Partial<{{pascalName}}FactoryOptions> = {}): {{pascalName}}[] {
+    return Array.from({ length: count }, () => this.create(overrides));
+  }
+
+  /**
+   * Create {{withArticle pascalName}} with minimal required fields
+   */
+  static createMinimal(overrides: Partial<{{pascalName}}FactoryOptions> = {}): {{pascalName}} {
+    return this.create({
+      id: faker.string.uuid(),
+      ...overrides,
+    });
+  }
+
+  /**
+   * Create {{pascalName}} data without instantiating entity (for DTOs)
+   */
+  static createData(overrides: Partial<{{pascalName}}FactoryOptions> = {}): {{pascalName}}FactoryOptions {
+    return {
+      id: faker.string.uuid(),
+{{fieldGenerators}}
+      ...overrides,
+    };
+  }
+}
+
+/**
+ * Builder pattern for complex {{pascalName}} setup
+ */
+export class {{pascalName}}Builder {
+  private data: Partial<{{pascalName}}FactoryOptions> = {};
+
+  withId(id: string): this {
+    this.data.id = id;
+    return this;
+  }
+
+{{fieldsLinesValue2}}
+
+  build(): {{pascalName}} {
+    return {{pascalName}}Factory.create(this.data);
+  }
+
+  buildData(): {{pascalName}}FactoryOptions {
+    return {{pascalName}}Factory.createData(this.data);
+  }
+}

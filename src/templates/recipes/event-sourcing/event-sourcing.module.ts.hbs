@@ -1,0 +1,28 @@
+import { Module, Global, DynamicModule } from "@nestjs/common";
+import { EventStore } from "./store/event.store";
+import { SnapshotStore } from "./store/snapshot.store";
+import { ProjectionManager } from "./projections/projection-manager";
+
+export interface EventSourcingModuleOptions {
+  snapshotFrequency?: number;
+}
+
+@Global()
+@Module({})
+export class EventSourcingModule {
+  static forRoot(options: EventSourcingModuleOptions = {}): DynamicModule {
+    return {
+      module: EventSourcingModule,
+      providers: [
+        EventStore,
+        SnapshotStore,
+        ProjectionManager,
+        {
+          provide: "EVENT_SOURCING_OPTIONS",
+          useValue: options,
+        },
+      ],
+      exports: [EventStore, SnapshotStore, ProjectionManager],
+    };
+  }
+}

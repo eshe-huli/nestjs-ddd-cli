@@ -1,0 +1,138 @@
+/**
+ * Fallback Pattern Implementation
+ * Provides graceful degradation when primary operations fail
+ */
+
+import { Logger } from '@nestjs/common';
+
+export interface FallbackOptions<T> {
+  fallback: T | (() => T) | (() => Promise<T>);
+  onFallback?: (error: Error) => void;
+  shouldFallback?: (error: Error) => boolean;
+}
+
+export class FallbackHandler<T> {
+  private readonly logger = new Logger(FallbackHandler.name);
+
+  constructor(private readonly options: FallbackOptions<T>) {}
+
+  async execute(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (error) {
+      if (this.options.shouldFallback && !this.options.shouldFallback(error as Error)) {
+        throw error;
+      }
+
+      this.logger.warn(`Operation failed, using fallback: ${(error as Error).message}`);
+      this.options.onFallback?.(error as Error);
+
+      return this.resolveFallback();
+    }
+  }
+
+  private async resolveFallback(): Promise<T> {
+    const { fallback } = this.options;
+
+    if (typeof fallback === 'function') {
+      return (fallback as () => T | Promise<T>)();
+    }
+
+    return fallback;
+  }
+}
+
+/**
+ * Fallback decorator factory
+ */
+export function Fallback<T>(
+  fallbackValue: T | (() => T) | (() => Promise<T>),
+  options?: Omit<FallbackOptions<T>, 'fallback'>,
+): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    const originalMethod = descriptor.value;
+    const handler = new FallbackHandler({ fallback: fallbackValue, ...options });
+
+    descriptor.value = async function (...args: any[]) {
+      return handler.execute(() => originalMethod.apply(this, args));
+    };
+
+    return descriptor;
+  };
+}
+
+/**
+ * Execute with fallback
+ */
+export function withFallback<T>(
+  fn: () => Promise<T>,
+  fallback: T | (() => T) | (() => Promise<T>),
+): Promise<T> {
+  return new FallbackHandler({ fallback }).execute(fn);
+}
+
+/**
+ * Cache-based fallback
+ */
+export class CachedFallback<T> {
+  private cache: T | null = null;
+  private cacheTime: number = 0;
+
+  constructor(private readonly ttl: number = 60000) {}
+
+  async execute(fn: () => Promise<T>): Promise<T> {
+    try {
+      const result = await fn();
+      this.cache = result;
+      this.cacheTime = Date.now();
+      return result;
+    } catch (error) {
+      if (this.cache !== null && Date.now() - this.cacheTime < this.ttl) {
+        return this.cache;
+      }
+      throw error;
+    }
+  }
+
+  invalidate(): void {
+    this.cache = null;
+    this.cacheTime = 0;
+  }
+}
+
+/**
+ * Multi-tier fallback
+ */
+export class FallbackChain<T> {
+  private readonly handlers: Array<() => Promise<T>> = [];
+
+  addHandler(handler: () => Promise<T>): this {
+    this.handlers.push(handler);
+    return this;
+  }
+
+  async execute(): Promise<T> {
+    let lastError: Error | null = null;
+
+    for (const handler of this.handlers) {
+      try {
+        return await handler();
+      } catch (error) {
+        lastError = error as Error;
+      }
+    }
+
+    throw new FallbackExhaustedError('All fallback handlers failed', lastError!);
+  }
+}
+
+export class FallbackExhaustedError extends Error {
+  constructor(message: string, public readonly lastError: Error) {
+    super(message);
+    this.name = 'FallbackExhaustedError';
+  }
+}

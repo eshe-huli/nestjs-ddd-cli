@@ -1,0 +1,104 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import * as request from 'supertest';
+import { AppModule } from '../src/app.module';
+
+describe('{{pascalName}}Controller (e2e)', () => {
+  let app: INestApplication;
+  let created{{pascalName}}Id: string;
+
+  beforeAll(async () => {
+    const moduleFixture: TestingModule = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleFixture.createNestApplication();
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  describe('POST /{{pluralName}}', () => {
+    it('should create a new {{kebabName}}', () => {
+      return request(app.getHttpServer())
+        .post('/{{pluralName}}')
+        .send({
+          // Add required fields
+        })
+        .expect(201)
+        .expect((res) => {
+          expect(res.body.id).toBeDefined();
+          created{{pascalName}}Id = res.body.id;
+        });
+    });
+
+    it('should return 400 for invalid data', () => {
+      return request(app.getHttpServer())
+        .post('/{{pluralName}}')
+        .send({})
+        .expect(400);
+    });
+  });
+
+  describe('GET /{{pluralName}}', () => {
+    it('should return all {{pluralName}}', () => {
+      return request(app.getHttpServer())
+        .get('/{{pluralName}}')
+        .expect(200)
+        .expect((res) => {
+          expect(Array.isArray(res.body)).toBe(true);
+        });
+    });
+
+    it('should support pagination', () => {
+      return request(app.getHttpServer())
+        .get('/{{pluralName}}?page=1&limit=10')
+        .expect(200);
+    });
+  });
+
+  describe('GET /{{pluralName}}/:id', () => {
+    it('should return {{withArticle kebabName}} by id', () => {
+      return request(app.getHttpServer())
+        .get(`/{{pluralName}}/${created{{pascalName}}Id}`)
+        .expect(200)
+        .expect((res) => {
+          expect(res.body.id).toBe(created{{pascalName}}Id);
+        });
+    });
+
+    it('should return 404 for non-existent id', () => {
+      return request(app.getHttpServer())
+        .get('/{{pluralName}}/non-existent-id')
+        .expect(404);
+    });
+  });
+
+  describe('PATCH /{{pluralName}}/:id', () => {
+    it('should update {{withArticle kebabName}}', () => {
+      return request(app.getHttpServer())
+        .patch(`/{{pluralName}}/${created{{pascalName}}Id}`)
+        .send({
+          // Add update data
+        })
+        .expect(200);
+    });
+  });
+
+  describe('DELETE /{{pluralName}}/:id', () => {
+    it('should delete {{withArticle kebabName}}', () => {
+      return request(app.getHttpServer())
+        .delete(`/{{pluralName}}/${created{{pascalName}}Id}`)
+        .expect(200);
+    });
+
+    it('should return 404 after deletion', () => {
+      return request(app.getHttpServer())
+        .get(`/{{pluralName}}/${created{{pascalName}}Id}`)
+        .expect(404);
+    });
+  });
+});

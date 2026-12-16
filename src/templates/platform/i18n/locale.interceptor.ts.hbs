@@ -1,0 +1,81 @@
+import {
+  Injectable,
+  NestInterceptor,
+  ExecutionContext,
+  CallHandler,
+  Inject,
+} from '@nestjs/common';
+import { Observable } from 'rxjs';
+import { I18nService } from './i18n.service';
+
+@Injectable()
+export class LocaleInterceptor implements NestInterceptor {
+  constructor(
+    private readonly i18n: I18nService,
+    @Inject('I18N_OPTIONS') private readonly options: any,
+  ) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+    const request = context.switchToHttp().getRequest();
+    const response = context.switchToHttp().getResponse();
+
+    // Detect locale from request
+    const locale = this.detectLocale(request);
+
+    // Set locale for this request
+    request.locale = locale;
+    request.i18n = this.i18n;
+
+    // Set locale header in response
+    response.setHeader('Content-Language', locale);
+
+    return next.handle();
+  }
+
+  private detectLocale(request: any): string {
+    const resolvers = this.options.resolvers || ['header', 'accept-language'];
+    const supportedLocales = this.options.supportedLocales;
+
+    for (const resolver of resolvers) {
+      const locale = this.resolveLocale(resolver, request);
+      if (locale && supportedLocales.includes(locale)) {
+        return locale;
+      }
+    }
+
+    return this.options.defaultLocale;
+  }
+
+  private resolveLocale(resolver: string, request: any): string | null {
+    switch (resolver) {
+      case 'header':
+        return request.headers['x-locale'] || request.headers['x-lang'];
+
+      case 'query':
+        return request.query.locale || request.query.lang;
+
+      case 'cookie':
+        return request.cookies?.locale;
+
+      case 'accept-language':
+        return this.parseAcceptLanguage(request.headers['accept-language']);
+
+      default:
+        return null;
+    }
+  }
+
+  private parseAcceptLanguage(header: string | undefined): string | null {
+    if (!header) return null;
+
+    const locales = header.split(',').map(lang => {
+      const [locale, priority = 'q=1.0'] = lang.trim().split(';');
+      const q = parseFloat(priority.replace('q=', ''));
+      return { locale: locale.split('-')[0], priority: q };
+    });
+
+    locales.sort((a, b) => b.priority - a.priority);
+
+    return locales[0]?.locale || null;
+  }
+}

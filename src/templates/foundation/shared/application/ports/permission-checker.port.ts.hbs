@@ -1,0 +1,20 @@
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+
+/**
+ * Whether the caller holds a permission (INTENT). Any doubt, error or
+ * timeout is a refusal: the decision allows only when the permission is
+ * granted.
+ */
+export const PERMISSION_CHECKER = Symbol("PERMISSION_CHECKER");
+
+/**
+ * The decider's answer. An allow may carry the decider's reference, which
+ * the use case records with the change it makes (EFFECT).
+ */
+export type PermissionDecision =
+  | { readonly allowed: true; readonly reference: string | null }
+  | { readonly allowed: false };
+
+export interface PermissionCheckerPort {
+  check(context: ExecutionContext, permission: string): Promise<PermissionDecision>;
+}

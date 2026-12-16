@@ -1,0 +1,88 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { Snapshot } from '../event.types';
+
+export interface ISnapshotStore {
+  save(snapshot: Snapshot): Promise<void>;
+  get(aggregateId: string, aggregateType: string): Promise<Snapshot | null>;
+  getLatest(aggregateId: string): Promise<Snapshot | null>;
+}
+
+/**
+ * In-memory snapshot store
+ */
+@Injectable()
+export class InMemorySnapshotStore implements ISnapshotStore {
+  private readonly logger = new Logger(InMemorySnapshotStore.name);
+  private snapshots: Map<string, Snapshot[]> = new Map();
+
+  async save(snapshot: Snapshot): Promise<void> {
+    const key = `${snapshot.aggregateType}:${snapshot.aggregateId}`;
+    const existing = this.snapshots.get(key) || [];
+    existing.push(snapshot);
+    this.snapshots.set(key, existing);
+    this.logger.debug(`Saved snapshot for ${key} at version ${snapshot.version}`);
+  }
+
+  async get(aggregateId: string, aggregateType: string): Promise<Snapshot | null> {
+    const key = `${aggregateType}:${aggregateId}`;
+    const snapshots = this.snapshots.get(key);
+    return snapshots?.[snapshots.length - 1] || null;
+  }
+
+  async getLatest(aggregateId: string): Promise<Snapshot | null> {
+    for (const [key, snapshots] of this.snapshots) {
+      if (key.endsWith(`:${aggregateId}`)) {
+        return snapshots[snapshots.length - 1];
+      }
+    }
+    return null;
+  }
+
+  // For testing
+  clear(): void {
+    this.snapshots.clear();
+  }
+}
+
+/**
+ * Snapshot strategy - determines when to take snapshots
+ */
+export interface SnapshotStrategy {
+  shouldSnapshot(aggregateId: string, version: number, eventsSinceSnapshot: number): boolean;
+}
+
+/**
+ * Take snapshot every N events
+ */
+export class EventCountSnapshotStrategy implements SnapshotStrategy {
+  constructor(private readonly threshold: number = {{snapshotThresholdValue}}) {}
+
+  shouldSnapshot(aggregateId: string, version: number, eventsSinceSnapshot: number): boolean {
+    return eventsSinceSnapshot >= this.threshold;
+  }
+}
+
+/**
+ * Take snapshot at specific version intervals
+ */
+export class VersionIntervalSnapshotStrategy implements SnapshotStrategy {
+  constructor(private readonly interval: number = 100) {}
+
+  shouldSnapshot(aggregateId: string, version: number, eventsSinceSnapshot: number): boolean {
+    return version % this.interval === 0;
+  }
+}
+
+/**
+ * Snapshot store factory
+ */
+export const SNAPSHOT_STORE = Symbol('SNAPSHOT_STORE');
+
+export function createSnapshotStore(type: 'memory' | 'postgres' | 'redis' = 'memory'): ISnapshotStore {
+  switch (type) {
+    case 'memory':
+      return new InMemorySnapshotStore();
+    default:
+      return new InMemorySnapshotStore();
+  }
+}

@@ -1,0 +1,158 @@
+/**
+ * Distributed Cache
+ * Multi-node cache synchronization
+ */
+
+import { Injectable, Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+
+export interface DistributedCacheOptions {
+  nodeId: string;
+  syncInterval?: number;
+  maxNodes?: number;
+}
+
+@Injectable()
+export class DistributedCacheService {
+  private readonly logger = new Logger(DistributedCacheService.name);
+  private readonly localCache = new Map<string, any>();
+  private readonly versions = new Map<string, number>();
+  private readonly nodeId: string;
+
+  constructor(
+    private readonly eventEmitter: EventEmitter2,
+    private readonly options: DistributedCacheOptions,
+  ) {
+    this.nodeId = options.nodeId;
+  }
+
+  /**
+   * Set value with distributed sync
+   */
+  async set(key: string, value: any, ttl?: number): Promise<void> {
+    const version = (this.versions.get(key) || 0) + 1;
+    this.versions.set(key, version);
+
+    this.localCache.set(key, {
+      value,
+      version,
+      expiresAt: ttl ? Date.now() + ttl : undefined,
+    });
+
+    // Broadcast to other nodes
+    this.eventEmitter.emit('cache.sync', {
+      type: 'set',
+      key,
+      value,
+      version,
+      ttl,
+      nodeId: this.nodeId,
+    });
+  }
+
+  /**
+   * Get value
+   */
+  async get<T>(key: string): Promise<T | null> {
+    const entry = this.localCache.get(key);
+
+    if (!entry) return null;
+    if (entry.expiresAt && Date.now() > entry.expiresAt) {
+      this.localCache.delete(key);
+      return null;
+    }
+
+    return entry.value;
+  }
+
+  /**
+   * Delete value with distributed sync
+   */
+  async delete(key: string): Promise<void> {
+    this.localCache.delete(key);
+    this.versions.delete(key);
+
+    this.eventEmitter.emit('cache.sync', {
+      type: 'delete',
+      key,
+      nodeId: this.nodeId,
+    });
+  }
+
+  /**
+   * Handle sync from other nodes
+   */
+  handleSync(message: CacheSyncMessage): void {
+    if (message.nodeId === this.nodeId) return;
+
+    const currentVersion = this.versions.get(message.key) || 0;
+
+    if (message.type === 'set' && message.version > currentVersion) {
+      this.localCache.set(message.key, {
+        value: message.value,
+        version: message.version,
+        expiresAt: message.ttl ? Date.now() + message.ttl : undefined,
+      });
+      this.versions.set(message.key, message.version);
+    } else if (message.type === 'delete') {
+      this.localCache.delete(message.key);
+      this.versions.delete(message.key);
+    }
+  }
+
+  /**
+   * Get cache size
+   */
+  size(): number {
+    return this.localCache.size;
+  }
+}
+
+interface CacheSyncMessage {
+  type: 'set' | 'delete';
+  key: string;
+  value?: any;
+  version?: number;
+  ttl?: number;
+  nodeId: string;
+}
+
+/**
+ * Two-tier cache (L1 local + L2 distributed)
+ */
+export class TwoTierCache {
+  constructor(
+    private readonly l1: Map<string, any>,
+    private readonly l2: DistributedCacheService,
+    private readonly l1Ttl: number = 10000,
+  ) {}
+
+  async get<T>(key: string): Promise<T | null> {
+    // Check L1
+    const l1Entry = this.l1.get(key);
+    if (l1Entry && Date.now() < l1Entry.expiresAt) {
+      return l1Entry.value;
+    }
+
+    // Check L2
+    const value = await this.l2.get<T>(key);
+    if (value !== null) {
+      // Populate L1
+      this.l1.set(key, {
+        value,
+        expiresAt: Date.now() + this.l1Ttl,
+      });
+    }
+
+    return value;
+  }
+
+  async set(key: string, value: any, ttl?: number): Promise<void> {
+    // Set in both tiers
+    this.l1.set(key, {
+      value,
+      expiresAt: Date.now() + this.l1Ttl,
+    });
+    await this.l2.set(key, value, ttl);
+  }
+}

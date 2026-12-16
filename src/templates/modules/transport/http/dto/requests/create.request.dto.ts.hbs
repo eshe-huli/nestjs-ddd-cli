@@ -1,0 +1,22 @@
+import { {{createDtoApiImports}} } from "@nestjs/swagger";
+{{#if createDtoNeedsType}}
+import { Type } from "class-transformer";
+{{/if}}
+import { {{createDtoValidators}} } from "class-validator";
+{{#if has.createMoney}}
+import { MoneyRequestDto } from "@platform/http/dto/money.request.dto";
+{{/if}}
+{{#each createVocabularies}}
+import { {{this.name}} } from "{{this.importPath}}";
+{{/each}}
+
+/** What a client sends to create {{withArticle e.label}}; validated here, at the edge (INTENT). */
+export class {{a.createRequest.className}} {
+{{#each createFields}}
+{{#each this.requestDecorators}}
+  {{this}}
+{{/each}}
+  {{this.name}}{{#if this.isOptional}}?: {{this.requestType}} | null{{else}}!: {{this.requestType}}{{/if}};
+
+{{/each}}
+}

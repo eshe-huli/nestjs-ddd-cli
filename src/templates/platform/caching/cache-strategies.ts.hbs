@@ -1,0 +1,165 @@
+/**
+ * Cache Strategies
+ * Different caching patterns for various use cases
+ */
+
+import { CacheService, CacheOptions } from './cache.service';
+
+/**
+ * Cache-Aside (Lazy Loading)
+ */
+export class CacheAsideStrategy<T> {
+  constructor(
+    private readonly cache: CacheService,
+    private readonly keyPrefix: string,
+  ) {}
+
+  async get(id: string, loader: () => Promise<T>, options?: CacheOptions): Promise<T> {
+    const key = `${this.keyPrefix}:${id}`;
+    return this.cache.getOrSet(key, loader, options);
+  }
+
+  async invalidate(id: string): Promise<void> {
+    const key = `${this.keyPrefix}:${id}`;
+    await this.cache.delete(key);
+  }
+}
+
+/**
+ * Write-Through
+ */
+export class WriteThroughStrategy<T> {
+  constructor(
+    private readonly cache: CacheService,
+    private readonly keyPrefix: string,
+    private readonly writer: (id: string, value: T) => Promise<void>,
+  ) {}
+
+  async write(id: string, value: T, options?: CacheOptions): Promise<void> {
+    // Write to storage first
+    await this.writer(id, value);
+    // Then update cache
+    const key = `${this.keyPrefix}:${id}`;
+    await this.cache.set(key, value, options);
+  }
+
+  async get(id: string): Promise<T | null> {
+    const key = `${this.keyPrefix}:${id}`;
+    return this.cache.get(key);
+  }
+}
+
+/**
+ * Write-Behind (Write-Back)
+ */
+export class WriteBehindStrategy<T> {
+  private readonly pending = new Map<string, { value: T; timer: NodeJS.Timeout }>();
+
+  constructor(
+    private readonly cache: CacheService,
+    private readonly keyPrefix: string,
+    private readonly writer: (id: string, value: T) => Promise<void>,
+    private readonly delay: number = 5000,
+  ) {}
+
+  async write(id: string, value: T, options?: CacheOptions): Promise<void> {
+    const key = `${this.keyPrefix}:${id}`;
+
+    // Update cache immediately
+    await this.cache.set(key, value, options);
+
+    // Cancel pending write
+    const pending = this.pending.get(id);
+    if (pending) {
+      clearTimeout(pending.timer);
+    }
+
+    // Schedule write
+    const timer = setTimeout(async () => {
+      await this.writer(id, value);
+      this.pending.delete(id);
+    }, this.delay);
+
+    this.pending.set(id, { value, timer });
+  }
+
+  async flush(): Promise<void> {
+    const writes = Array.from(this.pending.entries()).map(async ([id, { value, timer }]) => {
+      clearTimeout(timer);
+      await this.writer(id, value);
+    });
+    await Promise.all(writes);
+    this.pending.clear();
+  }
+}
+
+/**
+ * Read-Through
+ */
+export class ReadThroughStrategy<T> {
+  constructor(
+    private readonly cache: CacheService,
+    private readonly keyPrefix: string,
+    private readonly loader: (id: string) => Promise<T | null>,
+    private readonly defaultOptions?: CacheOptions,
+  ) {}
+
+  async get(id: string, options?: CacheOptions): Promise<T | null> {
+    const key = `${this.keyPrefix}:${id}`;
+
+    const cached = await this.cache.get<T>(key);
+    if (cached !== null) {
+      return cached;
+    }
+
+    const value = await this.loader(id);
+    if (value !== null) {
+      await this.cache.set(key, value, options || this.defaultOptions);
+    }
+
+    return value;
+  }
+}
+
+/**
+ * Refresh-Ahead
+ */
+export class RefreshAheadStrategy<T> {
+  private readonly refreshing = new Set<string>();
+
+  constructor(
+    private readonly cache: CacheService,
+    private readonly keyPrefix: string,
+    private readonly loader: (id: string) => Promise<T>,
+    private readonly refreshThreshold: number = 0.8, // Refresh when 80% of TTL passed
+  ) {}
+
+  async get(id: string, ttl: number): Promise<T> {
+    const key = `${this.keyPrefix}:${id}`;
+
+    const cached = await this.cache.get<T>(key);
+    if (cached !== null) {
+      // Check if we should refresh
+      this.maybeRefresh(id, key, ttl);
+      return cached;
+    }
+
+    const value = await this.loader(id);
+    await this.cache.set(key, value, { ttl });
+    return value;
+  }
+
+  private async maybeRefresh(id: string, key: string, ttl: number): Promise<void> {
+    if (this.refreshing.has(key)) return;
+
+    // Refresh in background (implementation would check actual TTL remaining)
+    this.refreshing.add(key);
+
+    try {
+      const value = await this.loader(id);
+      await this.cache.set(key, value, { ttl });
+    } finally {
+      this.refreshing.delete(key);
+    }
+  }
+}

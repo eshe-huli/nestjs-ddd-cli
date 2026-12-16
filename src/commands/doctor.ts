@@ -36,7 +36,8 @@ export async function runDoctor(options: DoctorOptions) {
 
   // Check DDD structure
   results.push(await checkDirectory(projectPath, 'src/modules', 'Modules directory'));
-  results.push(await checkDirectory(projectPath, 'src/shared', 'Shared directory', true));
+  results.push(await checkDirectory(projectPath, 'src/shared', 'Shared kernel', true));
+  results.push(await checkDirectory(projectPath, 'src/platform', 'Platform', true));
   results.push(await checkDirectory(projectPath, 'src/migrations', 'Migrations directory', true));
 
   // Check dependencies

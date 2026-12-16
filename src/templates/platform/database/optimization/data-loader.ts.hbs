@@ -1,0 +1,155 @@
+import { Injectable, Scope } from '@nestjs/common';
+import DataLoader from 'dataloader';
+
+/**
+ * Generic DataLoader factory for preventing N+1 queries
+ * Creates request-scoped DataLoader instances
+ */
+@Injectable({ scope: Scope.REQUEST })
+export class DataLoaderFactory {
+  private loaders: Map<string, DataLoader<any, any>> = new Map();
+
+  /**
+   * Get or create a DataLoader for the specified key
+   */
+  getLoader<K, V>(
+    key: string,
+    batchFn: (keys: readonly K[]) => Promise<(V | Error)[]>,
+    options?: DataLoader.Options<K, V>,
+  ): DataLoader<K, V> {
+    if (!this.loaders.has(key)) {
+      this.loaders.set(
+        key,
+        new DataLoader<K, V>(batchFn, {
+          cache: true,
+          maxBatchSize: 100,
+          ...options,
+        }),
+      );
+    }
+    return this.loaders.get(key) as DataLoader<K, V>;
+  }
+
+  /**
+   * Clear all loaders (useful for mutations)
+   */
+  clearAll(): void {
+    this.loaders.forEach((loader) => loader.clearAll());
+  }
+
+  /**
+   * Clear specific loader
+   */
+  clear(key: string): void {
+    const loader = this.loaders.get(key);
+    if (loader) {
+      loader.clearAll();
+    }
+  }
+}
+
+/**
+ * DataLoader decorator for automatic batching
+ */
+export function BatchLoad(loaderKey: string): MethodDecorator {
+  return (target: any, propertyKey: string | symbol, descriptor: PropertyDescriptor) => {
+    const originalMethod = descriptor.value;
+
+    descriptor.value = async function (...args: any[]) {
+      const dataLoaderFactory = (this as any).dataLoaderFactory as DataLoaderFactory;
+
+      if (!dataLoaderFactory) {
+        // Fallback to original method if no DataLoader available
+        return originalMethod.apply(this, args);
+      }
+
+      const loader = dataLoaderFactory.getLoader(
+        loaderKey,
+        async (keys: readonly any[]) => {
+          // Call original method with all keys
+          return originalMethod.call(this, keys);
+        },
+      );
+
+      // If single ID, use load; if array, use loadMany
+      const id = args[0];
+      if (Array.isArray(id)) {
+        return loader.loadMany(id);
+      }
+      return loader.load(id);
+    };
+
+    return descriptor;
+  };
+}
+
+/**
+ * {{pascalName}} specific DataLoader service
+ */
+@Injectable({ scope: Scope.REQUEST })
+export class {{pascalName}}DataLoader {
+  constructor(
+    private readonly dataLoaderFactory: DataLoaderFactory,
+    // Inject your repository here
+    // private readonly {{camelName}}Repository: {{pascalName}}Repository,
+  ) {}
+
+  /**
+   * Batch load {{camelName}} by IDs
+   */
+  async loadById(id: string): Promise<any> {
+    const loader = this.dataLoaderFactory.getLoader<string, any>(
+      '{{camelName}}ById',
+      async (ids: readonly string[]) => {
+        // Replace with actual repository call
+        // const entities = await this.{{camelName}}Repository.findByIds([...ids]);
+        // return ids.map(id => entities.find(e => e.id === id) || new Error(`{{pascalName}} ${id} not found`));
+        return ids.map(() => null);
+      },
+    );
+    return loader.load(id);
+  }
+
+  /**
+   * Batch load {{camelName}} by foreign key
+   */
+  async loadByForeignKey(foreignKeyId: string): Promise<any[]> {
+    const loader = this.dataLoaderFactory.getLoader<string, any[]>(
+      '{{camelName}}ByForeignKey',
+      async (foreignKeyIds: readonly string[]) => {
+        // Replace with actual repository call
+        // const entities = await this.{{camelName}}Repository.findByForeignKeys([...foreignKeyIds]);
+        // return foreignKeyIds.map(fkId => entities.filter(e => e.foreignKeyId === fkId));
+        return foreignKeyIds.map(() => []);
+      },
+    );
+    return loader.load(foreignKeyId);
+  }
+
+  /**
+   * Prime cache with known data
+   */
+  prime(id: string, data: any): void {
+    const loader = this.dataLoaderFactory.getLoader<string, any>(
+      '{{camelName}}ById',
+      async () => [],
+    );
+    loader.prime(id, data);
+  }
+
+  /**
+   * Clear cache after mutations
+   */
+  clearCache(id?: string): void {
+    if (id) {
+      const loader = this.dataLoaderFactory.getLoader<string, any>(
+        '{{camelName}}ById',
+        async () => [],
+      );
+      loader.clear(id);
+    } else {
+      this.dataLoaderFactory.clear('{{camelName}}ById');
+      this.dataLoaderFactory.clear('{{camelName}}ByForeignKey');
+    }
+  }
+}

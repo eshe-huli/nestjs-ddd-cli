@@ -1,0 +1,12 @@
+import { Injectable } from "@nestjs/common";
+import type { UnitOfWorkPort } from "@shared/application/ports/unit-of-work.port";
+import { TypeOrmTransactionContext } from "@platform/database/typeorm-transaction.context";
+
+@Injectable()
+export class TypeOrmUnitOfWorkAdapter implements UnitOfWorkPort {
+  constructor(private readonly transaction: TypeOrmTransactionContext) {}
+
+  run<TResult>(work: () => Promise<TResult>): Promise<TResult> {
+    return this.transaction.run(work);
+  }
+}

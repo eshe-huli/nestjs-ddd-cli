@@ -1,0 +1,10 @@
+import { RuleViolationError } from "@shared/domain/errors/domain.error";
+import { CurrencyCode } from "@shared/domain/vocabularies/currency-code.vocabulary";
+
+export class CurrencyMismatchError extends RuleViolationError {
+  override readonly code = "money.currency_mismatch";
+
+  constructor(left: CurrencyCode, right: CurrencyCode) {
+    super(`Cannot combine ${left} and ${right} amounts`);
+  }
+}

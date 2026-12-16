@@ -1,0 +1,219 @@
+/**
+ * Contract Validator
+ * Validates API responses against contracts
+ */
+
+import Ajv, { ValidateFunction, ErrorObject } from 'ajv';
+import addFormats from 'ajv-formats';
+
+export interface ContractValidationResult {
+  valid: boolean;
+  errors: ContractError[];
+  warnings: ContractWarning[];
+}
+
+export interface ContractError {
+  path: string;
+  message: string;
+  expected?: any;
+  actual?: any;
+}
+
+export interface ContractWarning {
+  path: string;
+  message: string;
+}
+
+export interface Contract {
+  name: string;
+  version: string;
+  provider: string;
+  consumer?: string;
+  endpoints: EndpointContract[];
+}
+
+export interface EndpointContract {
+  method: string;
+  path: string;
+  description?: string;
+  request?: {
+    headers?: Record<string, SchemaDefinition>;
+    query?: Record<string, SchemaDefinition>;
+    body?: SchemaDefinition;
+  };
+  response: {
+    statusCode: number;
+    headers?: Record<string, SchemaDefinition>;
+    body?: SchemaDefinition;
+  };
+  examples?: {
+    request?: any;
+    response?: any;
+  };
+}
+
+export interface SchemaDefinition {
+  type: string;
+  properties?: Record<string, SchemaDefinition>;
+  items?: SchemaDefinition;
+  required?: string[];
+  enum?: any[];
+  format?: string;
+  pattern?: string;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  nullable?: boolean;
+}
+
+/**
+ * Contract Validator
+ */
+export class ContractValidator {
+  private ajv: Ajv;
+  private validators: Map<string, ValidateFunction> = new Map();
+
+  constructor() {
+    this.ajv = new Ajv({ allErrors: true, strict: false });
+    addFormats(this.ajv);
+  }
+
+  /**
+   * Register a contract
+   */
+  registerContract(contract: Contract): void {
+    for (const endpoint of contract.endpoints) {
+      const key = this.getEndpointKey(endpoint);
+
+      if (endpoint.request?.body) {
+        const requestKey = `${key}:request`;
+        this.validators.set(
+          requestKey,
+          this.ajv.compile(this.toJsonSchema(endpoint.request.body)),
+        );
+      }
+
+      if (endpoint.response.body) {
+        const responseKey = `${key}:response:${endpoint.response.statusCode}`;
+        this.validators.set(
+          responseKey,
+          this.ajv.compile(this.toJsonSchema(endpoint.response.body)),
+        );
+      }
+    }
+  }
+
+  /**
+   * Validate request against contract
+   */
+  validateRequest(
+    method: string,
+    path: string,
+    body: any,
+  ): ContractValidationResult {
+    const key = `${method.toUpperCase()}:${path}:request`;
+    return this.validate(key, body);
+  }
+
+  /**
+   * Validate response against contract
+   */
+  validateResponse(
+    method: string,
+    path: string,
+    statusCode: number,
+    body: any,
+  ): ContractValidationResult {
+    const key = `${method.toUpperCase()}:${path}:response:${statusCode}`;
+    return this.validate(key, body);
+  }
+
+  /**
+   * Validate data against a key
+   */
+  private validate(key: string, data: any): ContractValidationResult {
+    const validator = this.validators.get(key);
+
+    if (!validator) {
+      return {
+        valid: false,
+        errors: [{ path: '', message: `No contract found for: ${key}` }],
+        warnings: [],
+      };
+    }
+
+    const valid = validator(data);
+
+    if (valid) {
+      return { valid: true, errors: [], warnings: [] };
+    }
+
+    return {
+      valid: false,
+      errors: this.formatErrors(validator.errors || []),
+      warnings: [],
+    };
+  }
+
+  /**
+   * Validate schema directly
+   */
+  validateSchema(schema: SchemaDefinition, data: any): ContractValidationResult {
+    const validate = this.ajv.compile(this.toJsonSchema(schema));
+    const valid = validate(data);
+
+    if (valid) {
+      return { valid: true, errors: [], warnings: [] };
+    }
+
+    return {
+      valid: false,
+      errors: this.formatErrors(validate.errors || []),
+      warnings: [],
+    };
+  }
+
+  private getEndpointKey(endpoint: EndpointContract): string {
+    return `${endpoint.method.toUpperCase()}:${endpoint.path}`;
+  }
+
+  private toJsonSchema(schema: SchemaDefinition): any {
+    return {
+      type: schema.type,
+      properties: schema.properties
+        ? Object.fromEntries(
+            Object.entries(schema.properties).map(([k, v]) => [
+              k,
+              this.toJsonSchema(v),
+            ]),
+          )
+        : undefined,
+      items: schema.items ? this.toJsonSchema(schema.items) : undefined,
+      required: schema.required,
+      enum: schema.enum,
+      format: schema.format,
+      pattern: schema.pattern,
+      minimum: schema.minimum,
+      maximum: schema.maximum,
+      minLength: schema.minLength,
+      maxLength: schema.maxLength,
+      nullable: schema.nullable,
+    };
+  }
+
+  private formatErrors(errors: ErrorObject[]): ContractError[] {
+    return errors.map(error => ({
+      path: error.instancePath || '/',
+      message: error.message || 'Validation failed',
+      expected: error.params,
+    }));
+  }
+}
+
+/**
+ * Create contract validator
+ */
+export function createContractValidator(): ContractValidator {
+  return new ContractValidator();
+}

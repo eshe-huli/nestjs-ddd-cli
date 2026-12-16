@@ -1,0 +1,9 @@
+{{#if needsMoney}}
+import { MoneyValueObject } from "@shared/domain/value-objects/money.value-object";
+{{/if}}
+{{#if needsCurrency}}
+import { CurrencyCode } from "@shared/domain/vocabularies/currency-code.vocabulary";
+{{/if}}
+{{#each vocabularies}}
+import { {{this.name}} } from "{{this.importPath}}";
+{{/each}}

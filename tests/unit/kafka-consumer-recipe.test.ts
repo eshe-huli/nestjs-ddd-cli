@@ -8,7 +8,7 @@ import { applyRecipe } from '../../src/commands/recipe';
 
 describe('Kafka consumer recipe', () => {
   let root: string;
-  const target = 'src/shared/kafka-consumer/kafka-consumer.ts';
+  const target = 'src/platform/kafka-consumer/kafka-consumer.ts';
   beforeEach(async () => {
     root = await fs.mkdtemp(path.join(os.tmpdir(), 'ddd-kafka-'));
   });

@@ -1,0 +1,92 @@
+import { Injectable } from '@nestjs/common';
+import { SeedRunner, SeedContext } from '{{choiceText}}';
+import { FixtureFactory, SeedDataGenerators } from '{{choiceText2}}';
+
+/**
+ * Example seeder for {{pascalName}}
+ */
+@Injectable()
+export class {{pascalName}}Seeder {
+  static readonly config = {
+    name: '{{camelName}}Seeder',
+    priority: 10,
+    environments: ['development', 'test', 'staging'],
+    dependencies: [], // Add dependencies here
+  };
+
+  constructor(private readonly seedRunner: SeedRunner) {
+    this.seedRunner.register(this);
+  }
+
+  /**
+   * Check if seeder should run
+   */
+  async shouldRun(context: SeedContext): Promise<boolean> {
+    // Example: Check if data already exists
+    // const count = await context.entityManager.count({{pascalName}}Entity);
+    // return count === 0;
+    return true;
+  }
+
+  /**
+   * Run the seeder
+   */
+  async run(context: SeedContext): Promise<void> {
+    context.logger.log('Seeding {{pascalName}} data...');
+
+    // Generate seed data
+    const items = FixtureFactory.createMany('{{camelName}}', 50);
+
+    // Insert data
+    // await context.entityManager.save({{pascalName}}Entity, items);
+
+    // Store reference for dependent seeders
+    context.data.set('{{camelName}}Ids', items.map(i => i.id));
+
+    context.logger.log(`Seeded ${items.length} {{camelName}} records`);
+  }
+
+  /**
+   * Rollback the seeder
+   */
+  async rollback(context: SeedContext): Promise<void> {
+    context.logger.log('Rolling back {{pascalName}} data...');
+
+    // Delete seeded data
+    // await context.entityManager.delete({{pascalName}}Entity, {});
+
+    context.data.delete('{{camelName}}Ids');
+  }
+}
+
+/**
+ * Reference data seeder (static/lookup data)
+ */
+@Injectable()
+export class ReferenceDataSeeder {
+  static readonly config = {
+    name: 'referenceDataSeeder',
+    priority: 1, // Run first
+    environments: ['*'], // All environments
+  };
+
+  constructor(private readonly seedRunner: SeedRunner) {
+    this.seedRunner.register(this);
+  }
+
+  async run(context: SeedContext): Promise<void> {
+    context.logger.log('Seeding reference data...');
+
+    // Example: Seed status types, categories, etc.
+    const statuses = [
+      { code: 'ACTIVE', name: 'Active', order: 1 },
+      { code: 'INACTIVE', name: 'Inactive', order: 2 },
+      { code: 'PENDING', name: 'Pending', order: 3 },
+      { code: 'ARCHIVED', name: 'Archived', order: 4 },
+    ];
+
+    // await context.entityManager.upsert(StatusEntity, statuses, ['code']);
+
+    context.data.set('statuses', statuses);
+  }
+}

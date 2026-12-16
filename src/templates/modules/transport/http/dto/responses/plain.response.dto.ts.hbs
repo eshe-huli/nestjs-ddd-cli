@@ -1,0 +1,16 @@
+import { ApiProperty } from "@nestjs/swagger";
+{{#if hasMoney}}
+import { MoneyResponseDto } from "@platform/http/dto/money.response.dto";
+{{/if}}
+{{#each vocabularies}}
+import { {{this.name}} } from "{{this.importPath}}";
+{{/each}}
+
+/** The API contract, nothing more (EDGE). */
+export class {{a.dto.className}} {
+{{#each fields}}
+  {{this.responseDecorator}}
+  {{this.name}}!: {{this.responseType}};
+
+{{/each}}
+}

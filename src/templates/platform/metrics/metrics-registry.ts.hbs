@@ -1,0 +1,160 @@
+import { Injectable, OnModuleInit } from '@nestjs/common';
+import {
+  Registry,
+  Counter,
+  Gauge,
+  Histogram,
+  Summary,
+  collectDefaultMetrics,
+  Metric,
+} from 'prom-client';
+
+export type MetricType = 'counter' | 'gauge' | 'histogram' | 'summary';
+
+export interface MetricConfig {
+  name: string;
+  help: string;
+  type: MetricType;
+  labelNames?: string[];
+  buckets?: number[]; // For histograms
+  percentiles?: number[]; // For summaries
+}
+
+/**
+ * Prometheus metrics registry and factory
+ */
+@Injectable()
+export class MetricsRegistry implements OnModuleInit {
+  private readonly registry: Registry;
+  private readonly metrics: Map<string, Metric<string>> = new Map();
+
+  constructor() {
+    this.registry = new Registry();
+    this.registry.setDefaultLabels({
+      app: process.env.APP_NAME || '{{kebabName}}',
+      env: process.env.NODE_ENV || 'development',
+    });
+  }
+
+  async onModuleInit(): Promise<void> {
+    {{includeDefaultMetricsText}}
+  }
+
+  /**
+   * Get the Prometheus registry
+   */
+  getRegistry(): Registry {
+    return this.registry;
+  }
+
+  /**
+   * Get metrics in Prometheus format
+   */
+  async getMetrics(): Promise<string> {
+    return this.registry.metrics();
+  }
+
+  /**
+   * Get metrics as JSON
+   */
+  async getMetricsAsJson(): Promise<object> {
+    return this.registry.getMetricsAsJSON();
+  }
+
+  /**
+   * Create or get a counter
+   */
+  counter(config: Omit<MetricConfig, 'type'>): Counter<string> {
+    const key = `counter_${config.name}`;
+
+    if (!this.metrics.has(key)) {
+      const counter = new Counter({
+        name: config.name,
+        help: config.help,
+        labelNames: config.labelNames || [],
+        registers: [this.registry],
+      });
+      this.metrics.set(key, counter);
+    }
+
+    return this.metrics.get(key) as Counter<string>;
+  }
+
+  /**
+   * Create or get a gauge
+   */
+  gauge(config: Omit<MetricConfig, 'type'>): Gauge<string> {
+    const key = `gauge_${config.name}`;
+
+    if (!this.metrics.has(key)) {
+      const gauge = new Gauge({
+        name: config.name,
+        help: config.help,
+        labelNames: config.labelNames || [],
+        registers: [this.registry],
+      });
+      this.metrics.set(key, gauge);
+    }
+
+    return this.metrics.get(key) as Gauge<string>;
+  }
+
+  /**
+   * Create or get a histogram
+   */
+  histogram(config: Omit<MetricConfig, 'type'> & { buckets?: number[] }): Histogram<string> {
+    const key = `histogram_${config.name}`;
+
+    if (!this.metrics.has(key)) {
+      const histogram = new Histogram({
+        name: config.name,
+        help: config.help,
+        labelNames: config.labelNames || [],
+        buckets: config.buckets || [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
+        registers: [this.registry],
+      });
+      this.metrics.set(key, histogram);
+    }
+
+    return this.metrics.get(key) as Histogram<string>;
+  }
+
+  /**
+   * Create or get a summary
+   */
+  summary(config: Omit<MetricConfig, 'type'> & { percentiles?: number[] }): Summary<string> {
+    const key = `summary_${config.name}`;
+
+    if (!this.metrics.has(key)) {
+      const summary = new Summary({
+        name: config.name,
+        help: config.help,
+        labelNames: config.labelNames || [],
+        percentiles: config.percentiles || [0.5, 0.9, 0.95, 0.99],
+        registers: [this.registry],
+      });
+      this.metrics.set(key, summary);
+    }
+
+    return this.metrics.get(key) as Summary<string>;
+  }
+
+  /**
+   * Remove a metric
+   */
+  removeMetric(name: string): void {
+    this.registry.removeSingleMetric(name);
+    // Remove from all type keys
+    ['counter', 'gauge', 'histogram', 'summary'].forEach((type) => {
+      this.metrics.delete(`${type}_${name}`);
+    });
+  }
+
+  /**
+   * Clear all metrics
+   */
+  clear(): void {
+    this.registry.clear();
+    this.metrics.clear();
+  }
+}

@@ -1,0 +1,13 @@
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import { DomainEvent } from "@shared/domain/events/domain-event.base";
+
+/**
+ * Publishes what the domain recorded (EVENT). Called inside the unit of
+ * work: the events leave only if the state change commits, and they carry
+ * the context's correlation and causation.
+ */
+export const EVENT_BUS = Symbol("EVENT_BUS");
+
+export interface EventBusPort {
+  publish(events: readonly DomainEvent[], context: ExecutionContext): Promise<void>;
+}

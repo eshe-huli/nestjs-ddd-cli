@@ -1,0 +1,90 @@
+import { Injectable, Inject, Logger } from '@nestjs/common';
+
+export interface DeprecationInfo {
+  deprecated: boolean;
+  sunsetDate?: Date;
+  message?: string;
+  replacementVersion?: string;
+}
+
+@Injectable()
+export class DeprecationHandler {
+  private readonly logger = new Logger(DeprecationHandler.name);
+
+  constructor(@Inject('VERSIONING_OPTIONS') private readonly options: any) {}
+
+  /**
+   * Check if a version is deprecated
+   */
+  check(version: string): DeprecationInfo {
+    // Check if version is in deprecated list
+    if (this.options.deprecatedVersions?.includes(version)) {
+      const sunsetInfo = this.options.sunsetVersions?.find(
+        (s: any) => s.version === version,
+      );
+
+      return {
+        deprecated: true,
+        sunsetDate: sunsetInfo?.sunsetDate,
+        message: `API version ${version} is deprecated. Please upgrade to version ${this.options.defaultVersion}.`,
+        replacementVersion: this.options.defaultVersion,
+      };
+    }
+
+    return { deprecated: false };
+  }
+
+  /**
+   * Check if a version is sunsetted (no longer available)
+   */
+  isSunsetted(version: string): boolean {
+    const sunsetInfo = this.options.sunsetVersions?.find(
+      (s: any) => s.version === version,
+    );
+
+    if (sunsetInfo && new Date() > sunsetInfo.sunsetDate) {
+      return true;
+    }
+
+    return false;
+  }
+
+  /**
+   * Get deprecation notice for documentation
+   */
+  getDeprecationNotice(version: string): string | null {
+    const info = this.check(version);
+    if (!info.deprecated) return null;
+
+    let notice = `This API version (${version}) is deprecated.`;
+
+    if (info.sunsetDate) {
+      notice += ` It will be removed on ${info.sunsetDate.toISOString().split('T')[0]}.`;
+    }
+
+    if (info.replacementVersion) {
+      notice += ` Please migrate to version ${info.replacementVersion}.`;
+    }
+
+    return notice;
+  }
+}
+
+/**
+ * Deprecated decorator for marking deprecated endpoints
+ */
+export function Deprecated(options?: {
+  version?: string;
+  replacement?: string;
+  sunsetDate?: Date;
+}): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    Reflect.defineMetadata('deprecated', true, target, propertyKey);
+    Reflect.defineMetadata('deprecatedOptions', options || {}, target, propertyKey);
+    return descriptor;
+  };
+}

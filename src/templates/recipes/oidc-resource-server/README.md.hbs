@@ -8,28 +8,25 @@ ddd recipe oidc-resource-server --path <service>
 ```
 
 Dry-run writes nothing. Conflicting files abort before writes; identical reruns
-leave files alone. No module is auto-wired and no dependency is added: the
-verifier uses NestJS plus the Node/Bun `node:crypto` and Fetch APIs already
-available to the service.
+leave files alone. No dependency is added: the verifier uses NestJS plus the
+Node/Bun `node:crypto` and Fetch APIs already available to the service.
 
 ## Runtime registration
 
-Prefer `registerAsync` so deployment configuration passes through the owning
-service's validated configuration boundary:
+The recipe imports `OidcAuthenticationModule`
+(`src/platform/auth/oidc-authentication.module.ts`) into the platform's
+`AuthModule` (`src/platform/auth/auth.module.ts`). Its middleware verifies the
+bearer token and sets the request's principal before the permission guard
+runs: the subject (`sub`), the client application (`azp`), the tenant and the
+processing mode, all from verified claims. Settings are validated at boot:
 
-```ts
-OidcResourceServerModule.registerAsync({
-  imports: [ConfigModule],
-  inject: [ConfigService],
-  useFactory: (config: ConfigService): OidcResourceServerOptions => ({
-    issuer: config.getOrThrow<string>('OIDC_ISSUER'),
-    jwksUri: config.getOrThrow<string>('OIDC_JWKS_URI'),
-    audiences: [config.getOrThrow<string>('OIDC_RESOURCE_AUDIENCE')],
-    authorizedClients: [config.getOrThrow<string>('OIDC_AUTHORIZED_CLIENT_ID')],
-    clockToleranceSeconds: 5,
-  }),
-})
-```
+| Setting | Meaning |
+| --- | --- |
+| `OIDC_ISSUER`, `OIDC_JWKS_URI` | The identity provider |
+| `OIDC_AUDIENCES`, `OIDC_AUTHORIZED_CLIENTS` | Comma-separated accepted audiences and clients |
+| `OIDC_TENANT_CLAIM` | The claim naming the tenant; unset for platform-level callers only |
+| `OIDC_MODE_CLAIM` | The claim carrying `live` or `sandbox` |
+| `OIDC_PROCESSING_MODE` | The deployment's mode when tokens carry none; required without `OIDC_MODE_CLAIM` |
 
 Static `register(options)` remains available for already-validated in-memory
 configuration and focused tests. The barrel exports:

@@ -21,14 +21,14 @@ describe('OIDC resource-server recipe', () => {
     await applyOidcResourceServerRecipe(target);
     const file = path.join(
       target,
-      'src/shared/auth/oidc-resource-server/oidc-access-token-verifier.ts',
+      'src/platform/auth/oidc-resource-server/oidc-access-token-verifier.ts',
     );
     const before = await fs.stat(file);
     expect(
       await fs.pathExists(
         path.join(
           target,
-          'src/shared/auth/oidc-resource-server/oidc-access-token-verifier.spec.ts',
+          'src/platform/auth/oidc-resource-server/oidc-access-token-verifier.spec.ts',
         ),
       ),
     ).toBe(true);
@@ -50,7 +50,7 @@ describe('OIDC resource-server recipe', () => {
   });
   it('executes real crypto against generated CommonJS verifier and module', async () => {
     await applyOidcResourceServerRecipe(target);
-    const sourceDir = path.join(target, 'src/shared/auth/oidc-resource-server');
+    const sourceDir = path.join(target, 'src/platform/auth/oidc-resource-server');
     const files = (await fs.readdir(sourceDir)).filter((file) => file.endsWith('.ts'));
     const program = ts.createProgram(
       files.map((file) => path.join(sourceDir, file)),

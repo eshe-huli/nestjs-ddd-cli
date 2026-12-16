@@ -1,0 +1,38 @@
+import { Module, Global, DynamicModule } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { FeatureFlagService } from './feature-flag.service';
+import { FeatureGuard } from './feature.guard';
+import { ABTestingService } from './ab-testing.service';
+import { FeatureFlagEntity } from './feature-flag.entity';
+
+export interface FeatureModuleOptions {
+  provider?: 'memory' | 'database' | 'redis';
+  refreshInterval?: number;
+}
+
+@Global()
+@Module({})
+export class FeatureModule {
+  static forRoot(options: FeatureModuleOptions = {}): DynamicModule {
+    const imports = [];
+
+    if (options.provider === 'database') {
+      imports.push(TypeOrmModule.forFeature([FeatureFlagEntity]));
+    }
+
+    return {
+      module: FeatureModule,
+      imports,
+      providers: [
+        {
+          provide: 'FEATURE_OPTIONS',
+          useValue: options,
+        },
+        FeatureFlagService,
+        ABTestingService,
+        FeatureGuard,
+      ],
+      exports: [FeatureFlagService, ABTestingService, FeatureGuard],
+    };
+  }
+}

@@ -1,0 +1,10 @@
+import { SetMetadata } from "@nestjs/common";
+
+export const REQUIRED_PERMISSION = "platform:required-permission";
+
+/**
+ * The permission a route needs, such as "payments.create" (INTENT). A route
+ * that names none is refused: access is denied by default.
+ */
+export const RequirePermission = (permission: string): MethodDecorator & ClassDecorator =>
+  SetMetadata(REQUIRED_PERMISSION, permission);

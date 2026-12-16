@@ -1,0 +1,18 @@
+import { OperationKeyValueObject } from "@shared/domain/value-objects/operation-key.value-object";
+import { ProcessingMode } from "@shared/domain/vocabularies/processing-mode.vocabulary";
+
+/**
+ * Derives the one key of a business operation (EFFECT): the same operation,
+ * mode and business key give the same key on every attempt, so a retry or
+ * the second lane of a handoff is applied once. Which business fields form
+ * the key is decided per command in application/operations/.
+ */
+export const OPERATION_KEY_FACTORY = Symbol("OPERATION_KEY_FACTORY");
+
+export interface OperationKeyFactoryPort {
+  keyFor(
+    operation: string,
+    mode: ProcessingMode,
+    businessKey: readonly string[],
+  ): OperationKeyValueObject;
+}

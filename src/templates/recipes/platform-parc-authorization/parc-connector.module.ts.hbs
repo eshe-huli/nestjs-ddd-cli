@@ -1,0 +1,21 @@
+import { Module } from "@nestjs/common";
+import { ENVIRONMENT_SOURCE, type EnvironmentSource, validateSettings } from "@platform/config/validate-settings";
+import { ParcClient } from "@connectors/parc/parc.client";
+import { PARC_CONFIG, type ParcConfig, ParcSettings, toParcConfig } from "@connectors/parc/parc.config";
+import { ParcPermissionCheckerAdapter } from "@connectors/parc/parc-permission-checker.adapter";
+
+/** PARC once for the service (PORT): its client and the permission checker the platform guard uses. */
+@Module({
+  providers: [
+    {
+      provide: PARC_CONFIG,
+      inject: [ENVIRONMENT_SOURCE],
+      useFactory: (source: EnvironmentSource): ParcConfig =>
+        toParcConfig(validateSettings(ParcSettings, source, "PARC")),
+    },
+    ParcClient,
+    ParcPermissionCheckerAdapter,
+  ],
+  exports: [ParcClient, ParcPermissionCheckerAdapter],
+})
+export class ParcConnectorModule {}

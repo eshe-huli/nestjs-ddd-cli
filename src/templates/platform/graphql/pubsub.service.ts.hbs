@@ -1,0 +1,70 @@
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { PubSub } from 'graphql-subscriptions';
+{{useRedisText}}
+
+export type SubscriptionPayload<T> = {
+  data: T;
+  metadata: {
+    timestamp: Date;
+    correlationId?: string;
+    userId?: string;
+  };
+};
+
+/**
+ * PubSub service for GraphQL subscriptions
+ * {{useRedisText2}}
+ */
+@Injectable()
+export class PubSubService implements OnModuleDestroy {
+  private readonly pubSub: PubSub{{useRedisText3}};
+{{useRedisText4}}
+
+  constructor() {
+{{useRedisText5}}
+  }
+
+  async onModuleDestroy(): Promise<void> {
+{{useRedisText6}}
+  }
+
+  /**
+   * Publish an event
+   */
+  async publish<T>(trigger: string, payload: SubscriptionPayload<T>): Promise<void> {
+    await this.pubSub.publish(trigger, {
+      [trigger]: payload,
+    });
+  }
+
+  /**
+   * Subscribe to an event
+   */
+  asyncIterator<T>(triggers: string | string[]): AsyncIterator<T> {
+    return this.pubSub.asyncIterator(triggers);
+  }
+
+  /**
+   * Create a filtered subscription
+   */
+  asyncIteratorWithFilter<T>(
+    triggers: string | string[],
+    filterFn: (payload: T, variables: any, context: any) => boolean | Promise<boolean>,
+  ): AsyncIterator<T> {
+    const asyncIterator = this.pubSub.asyncIterator<T>(triggers);
+
+    return {
+      ...asyncIterator,
+      next: async () => {
+        while (true) {
+          const result = await asyncIterator.next();
+          if (result.done) {
+            return result;
+          }
+          // Filter logic would be applied by resolver
+          return result;
+        }
+      },
+    };
+  }
+}

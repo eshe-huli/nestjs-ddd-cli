@@ -1,0 +1,178 @@
+import { Injectable, Logger } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+import { WebhookEntity, WebhookEvent } from "./webhook.entity";
+import { WebhookDeliveryEntity } from "./webhook-delivery.entity";
+import axios from "axios";
+import * as crypto from "crypto";
+
+@Injectable()
+export class WebhookService {
+  private readonly logger = new Logger(WebhookService.name);
+  private readonly maxRetries = 3;
+  private readonly retryDelays = [60, 300, 900]; // seconds
+
+  constructor(
+    @InjectRepository(WebhookEntity)
+    private readonly webhookRepo: Repository<WebhookEntity>,
+    @InjectRepository(WebhookDeliveryEntity)
+    private readonly deliveryRepo: Repository<WebhookDeliveryEntity>
+  ) {}
+
+  async registerWebhook(
+    name: string,
+    url: string,
+    events: WebhookEvent[],
+    secret?: string
+  ): Promise<WebhookEntity> {
+    const webhook = this.webhookRepo.create({
+      name,
+      url,
+      events,
+      secret: secret || this.generateSecret(),
+    });
+    return this.webhookRepo.save(webhook);
+  }
+
+  async trigger(event: WebhookEvent, payload: Record<string, any>): Promise<void> {
+    const webhooks = await this.webhookRepo.find({
+      where: { isActive: true },
+    });
+
+    const relevantWebhooks = webhooks.filter((w) => w.events.includes(event));
+
+    for (const webhook of relevantWebhooks) {
+      await this.deliver(webhook, event, payload);
+    }
+  }
+
+  private async deliver(
+    webhook: WebhookEntity,
+    event: string,
+    payload: Record<string, any>
+  ): Promise<void> {
+    const delivery = this.deliveryRepo.create({
+      webhookId: webhook.id,
+      event,
+      payload,
+      status: "pending",
+    });
+    await this.deliveryRepo.save(delivery);
+
+    await this.attemptDelivery(webhook, delivery);
+  }
+
+  private async attemptDelivery(
+    webhook: WebhookEntity,
+    delivery: WebhookDeliveryEntity
+  ): Promise<void> {
+    try {
+      const signature = this.generateSignature(delivery.payload, webhook.secret);
+
+      const response = await axios.post(webhook.url, delivery.payload, {
+        headers: {
+          "Content-Type": "application/json",
+          "X-Webhook-Signature": signature,
+          "X-Webhook-Event": delivery.event,
+          "X-Webhook-Delivery": delivery.id,
+        },
+        timeout: 30000,
+      });
+
+      delivery.status = "success";
+      delivery.responseStatus = response.status;
+      delivery.responseBody = JSON.stringify(response.data).slice(0, 1000);
+      delivery.attempts += 1;
+
+      webhook.lastTriggeredAt = new Date();
+      webhook.failureCount = 0;
+
+      await Promise.all([
+        this.deliveryRepo.save(delivery),
+        this.webhookRepo.save(webhook),
+      ]);
+
+      this.logger.log(`Webhook delivered successfully: ${delivery.id}`);
+    } catch (error: any) {
+      delivery.attempts += 1;
+      delivery.responseStatus = error.response?.status;
+      delivery.responseBody = error.message;
+
+      if (delivery.attempts < this.maxRetries) {
+        delivery.status = "retrying";
+        delivery.nextRetryAt = new Date(
+          Date.now() + this.retryDelays[delivery.attempts - 1] * 1000
+        );
+      } else {
+        delivery.status = "failed";
+        webhook.failureCount += 1;
+
+        if (webhook.failureCount >= 10) {
+          webhook.isActive = false;
+          this.logger.warn(`Webhook disabled due to failures: ${webhook.id}`);
+        }
+      }
+
+      await Promise.all([
+        this.deliveryRepo.save(delivery),
+        this.webhookRepo.save(webhook),
+      ]);
+
+      this.logger.error(`Webhook delivery failed: ${delivery.id}`, error.message);
+    }
+  }
+
+  private generateSignature(payload: Record<string, any>, secret?: string): string {
+    if (!secret) return "";
+    const hmac = crypto.createHmac("sha256", secret);
+    hmac.update(JSON.stringify(payload));
+    return `sha256=${hmac.digest("hex")}`;
+  }
+
+  private generateSecret(): string {
+    return crypto.randomBytes(32).toString("hex");
+  }
+
+  verifySignature(
+    payload: string,
+    signature: string,
+    secret: string
+  ): boolean {
+    const expected = this.generateSignature(JSON.parse(payload), secret);
+    return crypto.timingSafeEqual(
+      Buffer.from(signature),
+      Buffer.from(expected)
+    );
+  }
+
+  async getDeliveries(webhookId: string): Promise<WebhookDeliveryEntity[]> {
+    return this.deliveryRepo.find({
+      where: { webhookId },
+      order: { createdAt: "DESC" },
+      take: 100,
+    });
+  }
+
+  async retryDelivery(deliveryId: string): Promise<void> {
+    const delivery = await this.deliveryRepo.findOne({
+      where: { id: deliveryId },
+      relations: ["webhook"],
+    });
+
+    if (!delivery) {
+      throw new Error("Delivery not found");
+    }
+
+    delivery.status = "pending";
+    delivery.attempts = 0;
+    await this.deliveryRepo.save(delivery);
+
+    const webhook = await this.webhookRepo.findOne({
+      where: { id: delivery.webhookId },
+    });
+
+    if (webhook) {
+      await this.attemptDelivery(webhook, delivery);
+    }
+  }
+}

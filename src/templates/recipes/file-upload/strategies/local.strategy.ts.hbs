@@ -1,0 +1,44 @@
+import { Injectable } from "@nestjs/common";
+import { StorageProvider, UploadResult } from "../storage.interface";
+import * as fs from "fs/promises";
+import * as path from "path";
+import { v4 as uuid } from "uuid";
+
+@Injectable()
+export class LocalStorageStrategy implements StorageProvider {
+  private readonly uploadDir: string;
+  private readonly baseUrl: string;
+
+  constructor() {
+    this.uploadDir = process.env.UPLOAD_DIR || "./uploads";
+    this.baseUrl = process.env.UPLOAD_BASE_URL || "http://localhost:3000/uploads";
+  }
+
+  async upload(file: Express.Multer.File, filePath?: string): Promise<UploadResult> {
+    const ext = path.extname(file.originalname);
+    const fileName = `${uuid()}${ext}`;
+    const relativePath = filePath ? `${filePath}/${fileName}` : fileName;
+    const fullPath = path.join(this.uploadDir, relativePath);
+
+    await fs.mkdir(path.dirname(fullPath), { recursive: true });
+    await fs.writeFile(fullPath, file.buffer);
+
+    return {
+      key: relativePath,
+      url: `${this.baseUrl}/${relativePath}`,
+      size: file.size,
+      mimeType: file.mimetype,
+      originalName: file.originalname,
+    };
+  }
+
+  async delete(fileKey: string): Promise<void> {
+    const fullPath = path.join(this.uploadDir, fileKey);
+    await fs.unlink(fullPath);
+  }
+
+  async getSignedUrl(fileKey: string, _expiresIn?: number): Promise<string> {
+    // Local storage doesn't need signed URLs
+    return `${this.baseUrl}/${fileKey}`;
+  }
+}

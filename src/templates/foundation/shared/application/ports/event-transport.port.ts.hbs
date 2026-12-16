@@ -1,0 +1,19 @@
+/**
+ * Carries a published event to the event backbone (EVENT). The relay hands
+ * it each outbox row; the connector of the backbone implements it.
+ */
+export const EVENT_TRANSPORT = Symbol("EVENT_TRANSPORT");
+
+export interface TransportEnvelope {
+  readonly eventId: string;
+  readonly name: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly occurredAt: Date;
+  readonly correlationId: string;
+  readonly causationId: string | null;
+  readonly operationKey: string | null;
+}
+
+export interface EventTransportPort {
+  send(envelope: TransportEnvelope): Promise<void>;
+}

@@ -1,0 +1,9 @@
+import { NotFoundError } from "@shared/domain/errors/domain.error";
+
+export class {{a.notFoundError.className}} extends NotFoundError {
+  override readonly code = "{{e.codePrefix}}_not_found";
+
+  constructor() {
+    super("The {{e.label}} does not exist");
+  }
+}

@@ -1,0 +1,157 @@
+import { Injectable } from '@nestjs/common';
+import { MetricsRegistry } from './metrics-registry';
+import { Counter, Gauge, Histogram } from 'prom-client';
+
+/**
+ * Business-specific metrics for {{pascalName}}
+ */
+@Injectable()
+export class {{pascalName}}MetricsService {
+  // Counters
+  private readonly operationsTotal: Counter<string>;
+  private readonly errorsTotal: Counter<string>;
+  private readonly eventsProcessed: Counter<string>;
+
+  // Gauges
+  private readonly activeUsers: Gauge<string>;
+  private readonly queueSize: Gauge<string>;
+  private readonly cacheHitRatio: Gauge<string>;
+
+  // Histograms
+  private readonly operationDuration: Histogram<string>;
+  private readonly payloadSize: Histogram<string>;
+
+  constructor(private readonly metricsRegistry: MetricsRegistry) {
+    // Initialize counters
+    this.operationsTotal = this.metricsRegistry.counter({
+      name: '{{camelName}}_operations_total',
+      help: 'Total number of {{camelName}} operations',
+      labelNames: ['operation', 'status'],
+    });
+
+    this.errorsTotal = this.metricsRegistry.counter({
+      name: '{{camelName}}_errors_total',
+      help: 'Total number of {{camelName}} errors',
+      labelNames: ['operation', 'error_type'],
+    });
+
+    this.eventsProcessed = this.metricsRegistry.counter({
+      name: '{{camelName}}_events_processed_total',
+      help: 'Total number of events processed',
+      labelNames: ['event_type'],
+    });
+
+    // Initialize gauges
+    this.activeUsers = this.metricsRegistry.gauge({
+      name: '{{camelName}}_active_users',
+      help: 'Number of currently active users',
+    });
+
+    this.queueSize = this.metricsRegistry.gauge({
+      name: '{{camelName}}_queue_size',
+      help: 'Current size of processing queue',
+      labelNames: ['queue_name'],
+    });
+
+    this.cacheHitRatio = this.metricsRegistry.gauge({
+      name: '{{camelName}}_cache_hit_ratio',
+      help: 'Cache hit ratio (0-1)',
+      labelNames: ['cache_name'],
+    });
+
+    // Initialize histograms
+    this.operationDuration = this.metricsRegistry.histogram({
+      name: '{{camelName}}_operation_duration_seconds',
+      help: 'Duration of {{camelName}} operations',
+      labelNames: ['operation'],
+      buckets: [0.01, 0.05, 0.1, 0.5, 1, 2, 5, 10],
+    });
+
+    this.payloadSize = this.metricsRegistry.histogram({
+      name: '{{camelName}}_payload_size_bytes',
+      help: 'Size of {{camelName}} payloads',
+      labelNames: ['operation'],
+      buckets: [100, 500, 1000, 5000, 10000, 50000, 100000],
+    });
+  }
+
+  // ==================
+  // Counter Methods
+  // ==================
+
+  /**
+   * Increment operation counter
+   */
+  recordOperation(operation: string, status: 'success' | 'failure'): void {
+    this.operationsTotal.inc({ operation, status });
+  }
+
+  /**
+   * Record an error
+   */
+  recordError(operation: string, errorType: string): void {
+    this.errorsTotal.inc({ operation, error_type: errorType });
+  }
+
+  /**
+   * Record event processing
+   */
+  recordEventProcessed(eventType: string): void {
+    this.eventsProcessed.inc({ event_type: eventType });
+  }
+
+  // ==================
+  // Gauge Methods
+  // ==================
+
+  /**
+   * Set active users count
+   */
+  setActiveUsers(count: number): void {
+    this.activeUsers.set(count);
+  }
+
+  /**
+   * Update queue size
+   */
+  setQueueSize(queueName: string, size: number): void {
+    this.queueSize.set({ queue_name: queueName }, size);
+  }
+
+  /**
+   * Update cache hit ratio
+   */
+  setCacheHitRatio(cacheName: string, ratio: number): void {
+    this.cacheHitRatio.set({ cache_name: cacheName }, Math.min(1, Math.max(0, ratio)));
+  }
+
+  // ==================
+  // Histogram Methods
+  // ==================
+
+  /**
+   * Record operation duration
+   */
+  recordOperationDuration(operation: string, durationSeconds: number): void {
+    this.operationDuration.observe({ operation }, durationSeconds);
+  }
+
+  /**
+   * Record payload size
+   */
+  recordPayloadSize(operation: string, sizeBytes: number): void {
+    this.payloadSize.observe({ operation }, sizeBytes);
+  }
+
+  /**
+   * Create a timer for measuring operation duration
+   */
+  startTimer(operation: string): () => void {
+    const startTime = process.hrtime();
+    return () => {
+      const [seconds, nanoseconds] = process.hrtime(startTime);
+      const duration = seconds + nanoseconds / 1e9;
+      this.recordOperationDuration(operation, duration);
+    };
+  }
+}

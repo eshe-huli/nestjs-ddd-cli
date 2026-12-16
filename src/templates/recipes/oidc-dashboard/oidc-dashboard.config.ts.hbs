@@ -1,0 +1,56 @@
+export interface OidcDashboardConfig {
+  issuerUrl: string;
+  clientId: string;
+  clientSecret?: string;
+  callbackUrl: string;
+  postLogoutRedirectUrl?: string;
+  scopes: string[];
+  adminEmails: string[];
+  allowedEmailDomains: string[];
+  roleClaim: string;
+  groupClaim: string;
+  audience?: string;
+  jwksUrl?: string;
+}
+
+function listFromEnv(value: string | undefined, fallback: string[] = []): string[] {
+  if (!value) {
+    return fallback;
+  }
+
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+export function oidcDashboardConfigFromEnv(): OidcDashboardConfig {
+  const issuerUrl = process.env.OIDC_ISSUER_URL;
+  const clientId = process.env.OIDC_CLIENT_ID;
+  const callbackUrl = process.env.OIDC_CALLBACK_URL;
+
+  if (!issuerUrl || !clientId || !callbackUrl) {
+    throw new Error(
+      "OIDC_ISSUER_URL, OIDC_CLIENT_ID, and OIDC_CALLBACK_URL are required for dashboard SSO",
+    );
+  }
+
+  return {
+    issuerUrl: issuerUrl.replace(/\/+$/, ""),
+    clientId,
+    clientSecret: process.env.OIDC_CLIENT_SECRET,
+    callbackUrl,
+    postLogoutRedirectUrl: process.env.OIDC_POST_LOGOUT_REDIRECT_URL,
+    scopes: listFromEnv(process.env.OIDC_SCOPES, ["openid", "profile", "email"]),
+    adminEmails: listFromEnv(process.env.OIDC_ADMIN_EMAILS).map((email) =>
+      email.toLowerCase(),
+    ),
+    allowedEmailDomains: listFromEnv(process.env.OIDC_ALLOWED_EMAIL_DOMAINS).map(
+      (domain) => domain.toLowerCase(),
+    ),
+    roleClaim: process.env.OIDC_ROLE_CLAIM ?? "roles",
+    groupClaim: process.env.OIDC_GROUP_CLAIM ?? "groups",
+    audience: process.env.OIDC_AUDIENCE ?? clientId,
+    jwksUrl: process.env.OIDC_JWKS_URL || undefined,
+  };
+}

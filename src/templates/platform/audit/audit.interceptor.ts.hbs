@@ -1,0 +1,149 @@
+import {
+  Injectable,
+  NestInterceptor,
+  ExecutionContext,
+  CallHandler,
+  Inject,
+} from '@nestjs/common';
+import { Observable } from 'rxjs';
+import { tap } from 'rxjs/operators';
+import { Reflector } from '@nestjs/core';
+import { AuditService } from './audit.service';
+import { AuditAction, AuditCategory } from './audit-log.entity';
+
+@Injectable()
+export class AuditInterceptor implements NestInterceptor {
+  constructor(
+    private readonly auditService: AuditService,
+    private readonly reflector: Reflector,
+    @Inject('AUDIT_OPTIONS') private readonly options: any,
+  ) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+    // Check if auditing is disabled for this handler
+    const skipAudit = this.reflector.get<boolean>('skipAudit', context.getHandler());
+    if (skipAudit) {
+      return next.handle();
+    }
+
+    // Check if path is excluded
+    const request = context.switchToHttp().getRequest();
+    if (this.shouldExclude(request)) {
+      return next.handle();
+    }
+
+    // Get audit metadata
+    const auditMeta = this.reflector.get<AuditMetadata>('audit', context.getHandler());
+    const startTime = Date.now();
+
+    return next.handle().pipe(
+      tap({
+        next: (data) => {
+          this.logRequest(context, request, data, startTime, auditMeta);
+        },
+        error: (error) => {
+          this.logError(context, request, error, startTime, auditMeta);
+        },
+      }),
+    );
+  }
+
+  private shouldExclude(request: any): boolean {
+    const excludePaths = this.options.excludePaths || ['/health', '/metrics'];
+    const excludeMethods = this.options.excludeMethods || ['OPTIONS'];
+
+    if (excludeMethods.includes(request.method)) {
+      return true;
+    }
+
+    for (const path of excludePaths) {
+      if (request.path.startsWith(path)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private async logRequest(
+    context: ExecutionContext,
+    request: any,
+    response: any,
+    startTime: number,
+    auditMeta?: AuditMetadata,
+  ): Promise<void> {
+    const action = this.getActionFromMethod(request.method);
+    const duration = Date.now() - startTime;
+
+    await this.auditService.log({
+      action,
+      category: auditMeta?.category || AuditCategory.API_CALL,
+      userId: request.user?.id,
+      resourceType: auditMeta?.resourceType || this.extractResourceType(request.path),
+      resourceId: auditMeta?.resourceId || request.params?.id,
+      description: auditMeta?.description || `${request.method} ${request.path}`,
+      metadata: {
+        method: request.method,
+        path: request.path,
+        query: request.query,
+        duration,
+        statusCode: context.switchToHttp().getResponse().statusCode,
+      },
+      ipAddress: request.ip,
+      userAgent: request.headers['user-agent'],
+    });
+  }
+
+  private async logError(
+    context: ExecutionContext,
+    request: any,
+    error: Error,
+    startTime: number,
+    auditMeta?: AuditMetadata,
+  ): Promise<void> {
+    const duration = Date.now() - startTime;
+
+    await this.auditService.log({
+      action: AuditAction.ERROR,
+      category: AuditCategory.ERROR,
+      userId: request.user?.id,
+      resourceType: auditMeta?.resourceType || this.extractResourceType(request.path),
+      resourceId: request.params?.id,
+      description: `Error: ${error.message}`,
+      metadata: {
+        method: request.method,
+        path: request.path,
+        duration,
+        errorName: error.name,
+        errorStack: error.stack,
+      },
+      ipAddress: request.ip,
+      userAgent: request.headers['user-agent'],
+    });
+  }
+
+  private getActionFromMethod(method: string): AuditAction {
+    const actionMap: Record<string, AuditAction> = {
+      GET: AuditAction.READ,
+      POST: AuditAction.CREATE,
+      PUT: AuditAction.UPDATE,
+      PATCH: AuditAction.UPDATE,
+      DELETE: AuditAction.DELETE,
+    };
+    return actionMap[method] || AuditAction.OTHER;
+  }
+
+  private extractResourceType(path: string): string {
+    const parts = path.split('/').filter(Boolean);
+    // Remove version prefix and get resource name
+    return parts.find(p => !p.startsWith('v') && !p.match(/^\d+$/)) || 'unknown';
+  }
+}
+
+interface AuditMetadata {
+  action?: AuditAction;
+  category?: AuditCategory;
+  resourceType?: string;
+  resourceId?: string;
+  description?: string;
+}

@@ -1,0 +1,24 @@
+import { Injectable } from '@nestjs/common';
+import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
+
+// TODO: Define your command
+export class YourCommand {
+  constructor(
+    // Add command properties
+  ) {}
+}
+
+@CommandHandler(YourCommand)
+export class YourCommandHandler implements ICommandHandler<YourCommand> {
+  constructor(
+    // Inject dependencies
+  ) {}
+
+  async execute(command: YourCommand): Promise<void> {
+    // TODO: Implement use case logic
+    // 1. Validate input
+    // 2. Execute business logic
+    // 3. Persist changes
+    // 4. Emit domain events
+  }
+}

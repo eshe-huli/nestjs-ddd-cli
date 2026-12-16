@@ -1,0 +1,268 @@
+import { Injectable, Logger } from '@nestjs/common';
+{{choiceText}}
+
+interface QueryMetrics {
+  query: string;
+  duration: number;
+  rowsAffected?: number;
+  timestamp: Date;
+  explain?: ExplainResult;
+}
+
+interface ExplainResult {
+  type: string;
+  possibleKeys?: string[];
+  key?: string;
+  rows?: number;
+  filtered?: number;
+  extra?: string;
+}
+
+interface SlowQueryReport {
+  query: string;
+  avgDuration: number;
+  maxDuration: number;
+  count: number;
+  suggestion: string;
+}
+
+interface IndexSuggestion {
+  table: string;
+  columns: string[];
+  reason: string;
+  impact: 'high' | 'medium' | 'low';
+}
+
+/**
+ * Query performance analyzer for identifying slow queries and optimization opportunities
+ */
+@Injectable()
+export class QueryAnalyzerService {
+  private readonly logger = new Logger(QueryAnalyzerService.name);
+  private readonly queryMetrics: Map<string, QueryMetrics[]> = new Map();
+  private readonly slowQueryThreshold: number;
+  private readonly maxStoredQueries: number;
+
+  constructor(
+{{choiceText2}}
+  ) {
+    this.slowQueryThreshold = parseInt(process.env.SLOW_QUERY_THRESHOLD_MS || '100', 10);
+    this.maxStoredQueries = parseInt(process.env.MAX_STORED_QUERIES || '1000', 10);
+  }
+
+  /**
+   * Record query execution metrics
+   */
+  recordQuery(query: string, duration: number, rowsAffected?: number): void {
+    const normalizedQuery = this.normalizeQuery(query);
+
+    if (!this.queryMetrics.has(normalizedQuery)) {
+      this.queryMetrics.set(normalizedQuery, []);
+    }
+
+    const metrics = this.queryMetrics.get(normalizedQuery)!;
+    metrics.push({
+      query,
+      duration,
+      rowsAffected,
+      timestamp: new Date(),
+    });
+
+    // Keep only recent queries
+    if (metrics.length > this.maxStoredQueries) {
+      metrics.shift();
+    }
+
+    // Log slow queries
+    if (duration > this.slowQueryThreshold) {
+      this.logger.warn(`Slow query detected (${duration}ms): ${query.substring(0, 200)}...`);
+    }
+  }
+
+  /**
+   * Normalize query for grouping (remove specific values)
+   */
+  private normalizeQuery(query: string): string {
+    return query
+      .replace(/= \d+/g, '= ?')
+      .replace(/= '[^']*'/g, "= '?'")
+      .replace(/IN \([^)]+\)/gi, 'IN (?)')
+      .replace(/LIMIT \d+/gi, 'LIMIT ?')
+      .replace(/OFFSET \d+/gi, 'OFFSET ?')
+      .trim();
+  }
+
+  /**
+   * Get slow query report
+   */
+  getSlowQueryReport(thresholdMs?: number): SlowQueryReport[] {
+    const threshold = thresholdMs || this.slowQueryThreshold;
+    const reports: SlowQueryReport[] = [];
+
+    this.queryMetrics.forEach((metrics, normalizedQuery) => {
+      const slowQueries = metrics.filter((m) => m.duration > threshold);
+
+      if (slowQueries.length > 0) {
+        const durations = slowQueries.map((m) => m.duration);
+        const avgDuration = durations.reduce((a, b) => a + b, 0) / durations.length;
+        const maxDuration = Math.max(...durations);
+
+        reports.push({
+          query: normalizedQuery,
+          avgDuration: Math.round(avgDuration),
+          maxDuration,
+          count: slowQueries.length,
+          suggestion: this.generateSuggestion(normalizedQuery, avgDuration),
+        });
+      }
+    });
+
+    return reports.sort((a, b) => b.avgDuration - a.avgDuration);
+  }
+
+  /**
+   * Generate optimization suggestion for a query
+   */
+  private generateSuggestion(query: string, avgDuration: number): string {
+    const suggestions: string[] = [];
+    const upperQuery = query.toUpperCase();
+
+    // Check for SELECT *
+    if (upperQuery.includes('SELECT *')) {
+      suggestions.push('Avoid SELECT *, specify only needed columns');
+    }
+
+    // Check for missing WHERE clause
+    if (!upperQuery.includes('WHERE') && (upperQuery.includes('UPDATE') || upperQuery.includes('DELETE'))) {
+      suggestions.push('Missing WHERE clause - full table scan');
+    }
+
+    // Check for LIKE with leading wildcard
+    if (upperQuery.includes("LIKE '%") || upperQuery.includes("LIKE '?%")) {
+      suggestions.push('Leading wildcard in LIKE prevents index usage');
+    }
+
+    // Check for OR conditions
+    if (upperQuery.includes(' OR ')) {
+      suggestions.push('Consider using UNION instead of OR for better index usage');
+    }
+
+    // Check for NOT IN
+    if (upperQuery.includes('NOT IN')) {
+      suggestions.push('Consider using NOT EXISTS instead of NOT IN');
+    }
+
+    // Check for functions on indexed columns
+    if (/WHERE\s+\w+\s*\(/.test(query)) {
+      suggestions.push('Functions on columns prevent index usage');
+    }
+
+    // Check for ORDER BY without LIMIT
+    if (upperQuery.includes('ORDER BY') && !upperQuery.includes('LIMIT')) {
+      suggestions.push('ORDER BY without LIMIT may cause full result set sorting');
+    }
+
+    // Duration-based suggestions
+    if (avgDuration > 1000) {
+      suggestions.push('Consider query restructuring or adding composite index');
+    } else if (avgDuration > 500) {
+      suggestions.push('Review indexes on filtered/joined columns');
+    }
+
+    return suggestions.length > 0 ? suggestions.join('; ') : 'Profile query execution plan for detailed analysis';
+  }
+{{choiceText3}}
+  /**
+   * Suggest indexes based on query patterns
+   */
+  suggestIndexes(): IndexSuggestion[] {
+    const suggestions: IndexSuggestion[] = [];
+    const tableColumns: Map<string, Set<string>> = new Map();
+
+    // Analyze WHERE and JOIN clauses
+    this.queryMetrics.forEach((metrics, normalizedQuery) => {
+      const avgDuration = metrics.reduce((a, m) => a + m.duration, 0) / metrics.length;
+
+      if (avgDuration > this.slowQueryThreshold) {
+        // Extract table and column from WHERE clauses
+        const whereMatches = normalizedQuery.matchAll(/FROM\s+(\w+).*?WHERE.*?(\w+)\s*=/gi);
+        for (const match of whereMatches) {
+          const table = match[1];
+          const column = match[2];
+
+          if (!tableColumns.has(table)) {
+            tableColumns.set(table, new Set());
+          }
+          tableColumns.get(table)!.add(column);
+        }
+
+        // Extract JOIN conditions
+        const joinMatches = normalizedQuery.matchAll(/JOIN\s+(\w+).*?ON.*?(\w+)\s*=/gi);
+        for (const match of joinMatches) {
+          const table = match[1];
+          const column = match[2];
+
+          if (!tableColumns.has(table)) {
+            tableColumns.set(table, new Set());
+          }
+          tableColumns.get(table)!.add(column);
+        }
+      }
+    });
+
+    // Generate index suggestions
+    tableColumns.forEach((columns, table) => {
+      if (columns.size > 0) {
+        suggestions.push({
+          table,
+          columns: Array.from(columns),
+          reason: `Frequently used in WHERE/JOIN conditions on slow queries`,
+          impact: columns.size > 2 ? 'high' : columns.size > 1 ? 'medium' : 'low',
+        });
+      }
+    });
+
+    return suggestions.sort((a, b) => {
+      const impactOrder = { high: 0, medium: 1, low: 2 };
+      return impactOrder[a.impact] - impactOrder[b.impact];
+    });
+  }
+
+  /**
+   * Get query statistics
+   */
+  getStatistics(): {
+    totalQueries: number;
+    uniqueQueries: number;
+    slowQueries: number;
+    avgDuration: number;
+  } {
+    let totalQueries = 0;
+    let slowQueries = 0;
+    let totalDuration = 0;
+
+    this.queryMetrics.forEach((metrics) => {
+      totalQueries += metrics.length;
+      metrics.forEach((m) => {
+        totalDuration += m.duration;
+        if (m.duration > this.slowQueryThreshold) {
+          slowQueries++;
+        }
+      });
+    });
+
+    return {
+      totalQueries,
+      uniqueQueries: this.queryMetrics.size,
+      slowQueries,
+      avgDuration: totalQueries > 0 ? Math.round(totalDuration / totalQueries) : 0,
+    };
+  }
+
+  /**
+   * Clear collected metrics
+   */
+  clearMetrics(): void {
+    this.queryMetrics.clear();
+  }
+}

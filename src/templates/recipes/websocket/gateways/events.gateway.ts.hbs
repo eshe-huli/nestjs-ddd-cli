@@ -1,0 +1,93 @@
+import {
+  SubscribeMessage,
+  MessageBody,
+  ConnectedSocket,
+} from "@nestjs/websockets";
+import { UseGuards } from "@nestjs/common";
+import { BaseGateway, WsClient } from "./base.gateway";
+import { WsJwtGuard } from "../guards/ws-jwt.guard";
+
+export class EventsGateway extends BaseGateway {
+  @UseGuards(WsJwtGuard)
+  @SubscribeMessage("authenticate")
+  handleAuthenticate(
+    @ConnectedSocket() client: WsClient,
+    @MessageBody() data: { userId: string }
+  ) {
+    this.associateUser(client, data.userId);
+    return { event: "authenticated", data: { success: true } };
+  }
+
+  @SubscribeMessage("join_room")
+  handleJoinRoom(
+    @ConnectedSocket() client: WsClient,
+    @MessageBody() data: { room: string }
+  ) {
+    client.join(data.room);
+    client.rooms.add(data.room);
+    this.logger.log(`Client ${client.id} joined room ${data.room}`);
+
+    // Notify others in room
+    client.to(data.room).emit("user_joined", {
+      userId: client.userId,
+      room: data.room,
+    });
+
+    return { event: "joined_room", data: { room: data.room } };
+  }
+
+  @SubscribeMessage("leave_room")
+  handleLeaveRoom(
+    @ConnectedSocket() client: WsClient,
+    @MessageBody() data: { room: string }
+  ) {
+    client.leave(data.room);
+    client.rooms.delete(data.room);
+
+    // Notify others in room
+    client.to(data.room).emit("user_left", {
+      userId: client.userId,
+      room: data.room,
+    });
+
+    return { event: "left_room", data: { room: data.room } };
+  }
+
+  @SubscribeMessage("message")
+  handleMessage(
+    @ConnectedSocket() client: WsClient,
+    @MessageBody() data: { room?: string; content: string; type?: string }
+  ) {
+    const message = {
+      id: Date.now().toString(),
+      userId: client.userId,
+      content: data.content,
+      type: data.type || "text",
+      timestamp: new Date().toISOString(),
+    };
+
+    if (data.room) {
+      this.sendToRoom(data.room, "new_message", message);
+    } else {
+      this.broadcast("new_message", message, client.id);
+    }
+
+    return { event: "message_sent", data: message };
+  }
+
+  @SubscribeMessage("typing")
+  handleTyping(
+    @ConnectedSocket() client: WsClient,
+    @MessageBody() data: { room: string; isTyping: boolean }
+  ) {
+    client.to(data.room).emit("user_typing", {
+      userId: client.userId,
+      isTyping: data.isTyping,
+    });
+  }
+
+  @SubscribeMessage("ping")
+  handlePing(@ConnectedSocket() client: WsClient) {
+    return { event: "pong", data: { timestamp: Date.now() } };
+  }
+}

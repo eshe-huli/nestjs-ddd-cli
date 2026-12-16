@@ -1,0 +1,18 @@
+import { InputType, Field, Int, Float } from "@nestjs/graphql";
+
+@InputType()
+export class {{name}}FilterInput {
+{{filterFields}}
+
+  @Field(() => Int, { nullable: true })
+  page?: number;
+
+  @Field(() => Int, { nullable: true })
+  limit?: number;
+
+  @Field(() => String, { nullable: true })
+  sortBy?: string;
+
+  @Field(() => String, { nullable: true })
+  sortOrder?: 'ASC' | 'DESC';
+}

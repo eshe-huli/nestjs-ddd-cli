@@ -1,0 +1,7 @@
+import { ApiProperty } from "@nestjs/swagger";
+
+/** What a create answers: the identifier of the new item, to read it with GET. */
+export class CreatedResponseDto {
+  @ApiProperty({ example: "0192f3c4-5a6b-7c8d-9e0f-1a2b3c4d5e6f" })
+  id!: string;
+}

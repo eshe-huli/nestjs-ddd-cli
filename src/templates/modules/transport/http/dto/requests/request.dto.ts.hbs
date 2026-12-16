@@ -1,0 +1,24 @@
+import { {{apiImports}} } from "@nestjs/swagger";
+{{#if needsType}}
+import { Type } from "class-transformer";
+{{/if}}
+{{#if validators}}
+import { {{validators}} } from "class-validator";
+{{/if}}
+{{#if hasMoney}}
+import { MoneyRequestDto } from "@platform/http/dto/money.request.dto";
+{{/if}}
+{{#each vocabularies}}
+import { {{this.name}} } from "{{this.importPath}}";
+{{/each}}
+
+/** Validated here, at the edge (INTENT). */
+export class {{a.dto.className}} {
+{{#each fields}}
+{{#each this.requestDecorators}}
+  {{this}}
+{{/each}}
+  {{this.name}}{{#if this.isOptional}}?: {{this.requestType}} | null{{else}}!: {{this.requestType}}{{/if}};
+
+{{/each}}
+}

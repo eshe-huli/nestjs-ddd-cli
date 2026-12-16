@@ -1,0 +1,172 @@
+import { IsOptional, IsString, IsInt, Min, Max, IsIn, IsArray, ValidateNested } from 'class-validator';
+import { Type, Transform } from 'class-transformer';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+
+/**
+ * Base pagination query DTO
+ */
+export class PaginationQueryDto {
+  @ApiPropertyOptional({ minimum: 1, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number = 1;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 10 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number = 10;
+}
+
+/**
+ * Base sorting query DTO
+ */
+export class SortQueryDto {
+  @ApiPropertyOptional({ description: 'Field to sort by' })
+  @IsOptional()
+  @IsString()
+  sortBy?: string;
+
+  @ApiPropertyOptional({ enum: ['ASC', 'DESC'], default: 'ASC' })
+  @IsOptional()
+  @IsIn(['ASC', 'DESC', 'asc', 'desc'])
+  @Transform(({ value }) => value?.toUpperCase())
+  sortOrder?: 'ASC' | 'DESC' = 'ASC';
+}
+
+/**
+ * Base search query DTO
+ */
+export class SearchQueryDto {
+  @ApiPropertyOptional({ description: 'Search query string' })
+  @IsOptional()
+  @IsString()
+  q?: string;
+
+  @ApiPropertyOptional({ description: 'Fields to search in', type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @Transform(({ value }) => (typeof value === 'string' ? value.split(',') : value))
+  searchFields?: string[];
+}
+
+/**
+ * Combined filter query DTO
+ */
+export class BaseFilterQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ description: 'Field to sort by' })
+  @IsOptional()
+  @IsString()
+  sortBy?: string;
+
+  @ApiPropertyOptional({ enum: ['ASC', 'DESC'], default: 'ASC' })
+  @IsOptional()
+  @IsIn(['ASC', 'DESC', 'asc', 'desc'])
+  @Transform(({ value }) => value?.toUpperCase())
+  sortOrder?: 'ASC' | 'DESC' = 'ASC';
+
+  @ApiPropertyOptional({ description: 'Search query string' })
+  @IsOptional()
+  @IsString()
+  search?: string;
+
+  @ApiPropertyOptional({ description: 'Relations to include' })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @Transform(({ value }) => (typeof value === 'string' ? value.split(',') : value))
+  include?: string[];
+
+  @ApiPropertyOptional({ description: 'Fields to select' })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @Transform(({ value }) => (typeof value === 'string' ? value.split(',') : value))
+  select?: string[];
+}
+
+/**
+ * Date range filter DTO
+ */
+export class DateRangeFilterDto {
+  @ApiPropertyOptional({ description: 'Start date' })
+  @IsOptional()
+  @Type(() => Date)
+  from?: Date;
+
+  @ApiPropertyOptional({ description: 'End date' })
+  @IsOptional()
+  @Type(() => Date)
+  to?: Date;
+
+  @ApiPropertyOptional({
+    description: 'Preset date range',
+    enum: ['today', 'yesterday', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'last7Days', 'last30Days'],
+  })
+  @IsOptional()
+  @IsString()
+  preset?: string;
+}
+
+/**
+ * Numeric range filter DTO
+ */
+export class NumericRangeFilterDto {
+  @ApiPropertyOptional({ description: 'Minimum value' })
+  @IsOptional()
+  @Type(() => Number)
+  min?: number;
+
+  @ApiPropertyOptional({ description: 'Maximum value' })
+  @IsOptional()
+  @Type(() => Number)
+  max?: number;
+}
+
+/**
+ * String filter DTO
+ */
+export class StringFilterDto {
+  @ApiPropertyOptional({ description: 'Exact match' })
+  @IsOptional()
+  @IsString()
+  eq?: string;
+
+  @ApiPropertyOptional({ description: 'Contains substring' })
+  @IsOptional()
+  @IsString()
+  contains?: string;
+
+  @ApiPropertyOptional({ description: 'Starts with' })
+  @IsOptional()
+  @IsString()
+  startsWith?: string;
+
+  @ApiPropertyOptional({ description: 'Ends with' })
+  @IsOptional()
+  @IsString()
+  endsWith?: string;
+
+  @ApiPropertyOptional({ description: 'In list', type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  in?: string[];
+}
+
+/**
+ * Factory to create entity-specific filter DTOs
+ */
+export function createFilterDto<T>(
+  entityName: string,
+  filterableFields: (keyof T)[]
+): any {
+  // This is a placeholder - actual implementation would use
+  // class-transformer and class-validator dynamically
+  return BaseFilterQueryDto;
+}

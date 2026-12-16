@@ -1,0 +1,135 @@
+export type EventPayload = Record<string, unknown>;
+
+export enum EventPiiClassification {
+  None = "NONE",
+  Internal = "INTERNAL",
+  Restricted = "RESTRICTED",
+  Sensitive = "SENSITIVE",
+}
+
+export interface EventBackboneActorMetadata {
+  subjectId?: string;
+  businessId?: string;
+  applicationId?: string;
+  serviceName?: string;
+}
+
+export interface EventBackboneMetadata {
+  schemaVersion?: number;
+  correlationId?: string;
+  causationId?: string;
+  idempotencyKey?: string;
+  actor?: EventBackboneActorMetadata;
+  businessId?: string;
+  applicationId?: string;
+  piiClassification?: EventPiiClassification;
+  tenantId?: string;
+  traceId?: string;
+  source?: string;
+  [key: string]: unknown;
+}
+
+export interface EventBackboneEnvelope<TPayload extends EventPayload = EventPayload> {
+  id: string;
+  schemaVersion: number;
+  reference?: string;
+  type: string;
+  source: string;
+  aggregateType: string;
+  aggregateId: string;
+  streamId: string;
+  version?: number;
+  subject?: string;
+  payload: TPayload;
+  metadata: EventBackboneMetadata;
+  occurredAt: string;
+}
+
+export interface AppendDomainEventInput<TPayload extends EventPayload = EventPayload> {
+  type: string;
+  aggregateType: string;
+  aggregateId: string;
+  payload: TPayload;
+  metadata?: EventBackboneMetadata;
+  occurredAt?: Date;
+  reference?: string;
+}
+
+export interface AppendDomainEventsInput {
+  streamId: string;
+  expectedVersion?: number;
+  events: AppendDomainEventInput[];
+}
+
+export interface StoredDomainEvent<TPayload extends EventPayload = EventPayload> {
+  globalSeq: string;
+  eventId: string;
+  reference?: string | null;
+  streamId: string;
+  version: number;
+  type: string;
+  aggregateType: string;
+  aggregateId: string;
+  payload: TPayload;
+  metadata: EventBackboneMetadata;
+  occurredAt: Date;
+  createdAt: Date;
+}
+
+/**
+ * Outbox row lifecycle (EFFECT).
+ * - A fact is done once the transport accepts it: PENDING -> PUBLISHING -> PUBLISHED.
+ * - A handoff to another service is done only when that service confirms it
+ *   applied the effect: ... -> AWAITING_RECEIPT -> RECEIVED. Without a receipt
+ *   in time it is sent again with the same event id; when the sends run out it
+ *   becomes UNCONFIRMED and must be reconciled.
+ * - FAILED: the transport refused every attempt.
+ */
+export enum OutboxEventStatus {
+  Pending = "PENDING",
+  Publishing = "PUBLISHING",
+  Published = "PUBLISHED",
+  AwaitingReceipt = "AWAITING_RECEIPT",
+  Received = "RECEIVED",
+  Failed = "FAILED",
+  Unconfirmed = "UNCONFIRMED",
+}
+
+export interface OutboxPublishInput<TPayload extends EventPayload = EventPayload> {
+  eventId: string;
+  type: string;
+  source: string;
+  aggregateType: string;
+  aggregateId: string;
+  streamId: string;
+  version: number;
+  payload: TPayload;
+  metadata?: EventBackboneMetadata;
+  occurredAt?: Date;
+  reference?: string;
+  subject?: string;
+}
+
+/**
+ * A handoff: another service must apply this event's effect and confirm it.
+ * The event id is the idempotency key the receiver applies once.
+ */
+export interface OutboxHandoffInput<TPayload extends EventPayload = EventPayload>
+  extends OutboxPublishInput<TPayload> {
+  receiver: string;
+  receiptWithinSeconds: number;
+}
+
+/**
+ * The receiver's confirmation that it applied a handoff, from its receipt
+ * event or from the answer to the direct HTTP call.
+ */
+export interface OutboxReceipt {
+  receiver: string;
+  receiptReference: string;
+  appliedAt: Date;
+}
+
+export interface EventBackbonePublisher {
+  publish(envelope: EventBackboneEnvelope): Promise<void>;
+}

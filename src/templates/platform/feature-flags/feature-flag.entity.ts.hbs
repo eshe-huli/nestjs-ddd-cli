@@ -1,0 +1,37 @@
+import {
+  Entity,
+  PrimaryColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
+
+@Entity('feature_flags')
+export class FeatureFlagEntity {
+  @PrimaryColumn()
+  key: string;
+
+  @Column({ default: false })
+  enabled: boolean;
+
+  @Column({ nullable: true })
+  description: string;
+
+  @Column({ type: 'jsonb', nullable: true })
+  conditions: any;
+
+  @Column({ type: 'jsonb', nullable: true })
+  variants: any;
+
+  @Column({ type: 'float', nullable: true })
+  percentage: number;
+
+  @Column({ type: 'jsonb', nullable: true })
+  metadata: any;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}

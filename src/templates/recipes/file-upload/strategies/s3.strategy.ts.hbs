@@ -1,0 +1,70 @@
+import { Injectable } from "@nestjs/common";
+import { StorageProvider, UploadResult } from "../storage.interface";
+import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { v4 as uuid } from "uuid";
+import * as path from "path";
+
+@Injectable()
+export class S3StorageStrategy implements StorageProvider {
+  private readonly s3Client: S3Client;
+  private readonly bucket: string;
+  private readonly region: string;
+
+  constructor() {
+    this.region = process.env.AWS_REGION || "us-east-1";
+    this.bucket = process.env.AWS_S3_BUCKET || "uploads";
+
+    this.s3Client = new S3Client({
+      region: this.region,
+      credentials: {
+        accessKeyId: process.env.AWS_ACCESS_KEY_ID || "",
+        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || "",
+      },
+    });
+  }
+
+  async upload(file: Express.Multer.File, filePath?: string): Promise<UploadResult> {
+    const ext = path.extname(file.originalname);
+    const fileName = `${uuid()}${ext}`;
+    const key = filePath ? `${filePath}/${fileName}` : fileName;
+
+    await this.s3Client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: file.buffer,
+        ContentType: file.mimetype,
+        Metadata: {
+          originalName: file.originalname,
+        },
+      })
+    );
+
+    return {
+      key,
+      url: `https://${this.bucket}.s3.${this.region}.amazonaws.com/${key}`,
+      size: file.size,
+      mimeType: file.mimetype,
+      originalName: file.originalname,
+    };
+  }
+
+  async delete(fileKey: string): Promise<void> {
+    await this.s3Client.send(
+      new DeleteObjectCommand({
+        Bucket: this.bucket,
+        Key: fileKey,
+      })
+    );
+  }
+
+  async getSignedUrl(fileKey: string, expiresIn: number = 3600): Promise<string> {
+    const command = new GetObjectCommand({
+      Bucket: this.bucket,
+      Key: fileKey,
+    });
+
+    return getSignedUrl(this.s3Client, command, { expiresIn });
+  }
+}

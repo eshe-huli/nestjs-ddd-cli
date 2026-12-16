@@ -1,0 +1,45 @@
+import { Logger } from "@nestjs/common";
+import { DomainEvent, Projection } from "../event-sourcing.types";
+
+export abstract class BaseProjection implements Projection {
+  protected readonly logger = new Logger(this.constructor.name);
+  protected position = 0;
+
+  abstract readonly name: string;
+
+  /**
+   * Initialize the projection
+   */
+  async init(): Promise<void> {
+    this.logger.log(`Initializing projection: ${this.name}`);
+  }
+
+  /**
+   * Handle an event
+   */
+  async handle(event: DomainEvent): Promise<void> {
+    const handlerName = `on${event.eventType}`;
+    const handler = (this as any)[handlerName];
+
+    if (typeof handler === "function") {
+      await handler.call(this, event);
+    }
+
+    this.position = event.metadata.position || this.position + 1;
+  }
+
+  /**
+   * Get current position
+   */
+  async getPosition(): Promise<number> {
+    return this.position;
+  }
+
+  /**
+   * Reset the projection
+   */
+  async reset(): Promise<void> {
+    this.position = 0;
+    this.logger.log(`Reset projection: ${this.name}`);
+  }
+}

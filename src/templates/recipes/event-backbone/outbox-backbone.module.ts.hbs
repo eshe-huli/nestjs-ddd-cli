@@ -1,0 +1,58 @@
+import { Module } from "@nestjs/common";
+import { ConfigModule, ConfigService } from "@nestjs/config";
+import { ScheduleModule } from "@nestjs/schedule";
+import { TypeOrmModule } from "@nestjs/typeorm";
+import { BusinessReferenceModule } from "../business-references";
+import {
+  EVENT_BACKBONE_ENV,
+  EVENT_BACKBONE_PUBLISHER,
+  EVENT_BACKBONE_TRANSPORT,
+} from "./event-backbone.constants";
+import { EventStoreService } from "./event-store.service";
+import { OutboxRelayService } from "./outbox-relay.service";
+import { OutboxService } from "./outbox.service";
+import { EventStoreOrmEntity } from "./entities/event-store.orm-entity";
+import { OutboxEventOrmEntity } from "./entities/outbox-event.orm-entity";
+import { ProjectionCheckpointOrmEntity } from "./entities/projection-checkpoint.orm-entity";
+import { NoopEventPublisher } from "./publishers/noop-event.publisher";
+import { PulsarEventPublisher } from "./publishers/pulsar-event.publisher";
+import { RelayHttpPublisher } from "./publishers/relay-http.publisher";
+
+@Module({
+  imports: [
+    ConfigModule,
+    BusinessReferenceModule,
+    ScheduleModule.forRoot(),
+    TypeOrmModule.forFeature([
+      EventStoreOrmEntity,
+      OutboxEventOrmEntity,
+      ProjectionCheckpointOrmEntity,
+    ]),
+  ],
+  providers: [
+    EventStoreService,
+    OutboxService,
+    OutboxRelayService,
+    {
+      provide: EVENT_BACKBONE_PUBLISHER,
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => {
+        const transport =
+          configService.get<string>(EVENT_BACKBONE_ENV.transport) ??
+          EVENT_BACKBONE_TRANSPORT.none;
+
+        if (transport === EVENT_BACKBONE_TRANSPORT.pulsar) {
+          return new PulsarEventPublisher(configService);
+        }
+
+        if (transport === EVENT_BACKBONE_TRANSPORT.relayHttp) {
+          return new RelayHttpPublisher(configService);
+        }
+
+        return new NoopEventPublisher();
+      },
+    },
+  ],
+  exports: [EventStoreService, OutboxService, EVENT_BACKBONE_PUBLISHER],
+})
+export class OutboxBackboneModule {}

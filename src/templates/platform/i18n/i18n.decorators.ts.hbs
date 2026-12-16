@@ -1,0 +1,48 @@
+import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/common';
+
+/**
+ * Get current locale from request
+ */
+export const CurrentLocale = createParamDecorator(
+  (data: unknown, ctx: ExecutionContext): string => {
+    const request = ctx.switchToHttp().getRequest();
+    return request.locale;
+  },
+);
+
+/**
+ * Get i18n service from request
+ */
+export const I18n = createParamDecorator(
+  (data: unknown, ctx: ExecutionContext) => {
+    const request = ctx.switchToHttp().getRequest();
+    return request.i18n;
+  },
+);
+
+/**
+ * Get translation function from request
+ */
+export const T = createParamDecorator(
+  (data: unknown, ctx: ExecutionContext) => {
+    const request = ctx.switchToHttp().getRequest();
+    const locale = request.locale;
+    return (key: string, args?: Record<string, any>) => {
+      return request.i18n?.t(key, { locale, args }) || key;
+    };
+  },
+);
+
+/**
+ * Set required locale for endpoint
+ */
+export function RequireLocale(...locales: string[]) {
+  return SetMetadata('requiredLocales', locales);
+}
+
+/**
+ * Mark endpoint as locale-specific
+ */
+export function LocaleSpecific() {
+  return SetMetadata('localeSpecific', true);
+}

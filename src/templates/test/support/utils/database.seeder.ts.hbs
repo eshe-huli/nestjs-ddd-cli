@@ -1,0 +1,202 @@
+import { DataSource, EntityTarget, Repository } from 'typeorm';
+
+export interface SeederOptions {
+  truncate?: boolean;
+  order?: string[];
+}
+
+export type SeederFactory<T> = () => T | T[] | Promise<T | T[]>;
+
+export interface SeederDefinition<T = any> {
+  entity: EntityTarget<T>;
+  factory: SeederFactory<T>;
+  count?: number;
+  dependencies?: EntityTarget<any>[];
+}
+
+/**
+ * Database seeder for test setup
+ */
+export class DatabaseSeeder {
+  private seeders: Map<EntityTarget<any>, SeederDefinition> = new Map();
+  private seededData: Map<EntityTarget<any>, any[]> = new Map();
+
+  constructor(private dataSource: DataSource) {}
+
+  /**
+   * Register a seeder
+   */
+  register<T>(definition: SeederDefinition<T>): this {
+    this.seeders.set(definition.entity, definition);
+    return this;
+  }
+
+  /**
+   * Run all seeders
+   */
+  async seed(options: SeederOptions = {}): Promise<void> {
+    const order = options.order || this.getSeederOrder();
+
+    if (options.truncate) {
+      await this.truncateAll(order);
+    }
+
+    for (const entity of order) {
+      const seeder = this.seeders.get(entity);
+      if (seeder) {
+        await this.runSeeder(seeder);
+      }
+    }
+  }
+
+  /**
+   * Run a single seeder
+   */
+  private async runSeeder<T>(definition: SeederDefinition<T>): Promise<void> {
+    const repository = this.dataSource.getRepository(definition.entity);
+    const count = definition.count || 1;
+    const data: T[] = [];
+
+    for (let i = 0; i < count; i++) {
+      const result = await definition.factory();
+      const items = Array.isArray(result) ? result : [result];
+      data.push(...items);
+    }
+
+    const saved = await repository.save(data as any);
+    this.seededData.set(definition.entity, Array.isArray(saved) ? saved : [saved]);
+  }
+
+  /**
+   * Get seeded data for an entity
+   */
+  getSeeded<T>(entity: EntityTarget<T>): T[] {
+    return this.seededData.get(entity) || [];
+  }
+
+  /**
+   * Get first seeded item
+   */
+  getFirst<T>(entity: EntityTarget<T>): T | undefined {
+    return this.getSeeded(entity)[0];
+  }
+
+  /**
+   * Truncate all tables
+   */
+  async truncateAll(order: EntityTarget<any>[]): Promise<void> {
+    // Reverse order for truncation to handle foreign keys
+    const reversed = [...order].reverse();
+
+    for (const entity of reversed) {
+      const repository = this.dataSource.getRepository(entity);
+      const tableName = repository.metadata.tableName;
+
+      try {
+        await this.dataSource.query(`TRUNCATE TABLE "${tableName}" CASCADE`);
+      } catch {
+        // SQLite doesn't support TRUNCATE
+        await repository.clear();
+      }
+    }
+  }
+
+  /**
+   * Clean up seeded data
+   */
+  async cleanup(): Promise<void> {
+    const order = this.getSeederOrder().reverse();
+
+    for (const entity of order) {
+      const data = this.seededData.get(entity);
+      if (data && data.length > 0) {
+        const repository = this.dataSource.getRepository(entity);
+        await repository.remove(data);
+      }
+    }
+
+    this.seededData.clear();
+  }
+
+  /**
+   * Get seeder order based on dependencies
+   */
+  private getSeederOrder(): EntityTarget<any>[] {
+    const ordered: EntityTarget<any>[] = [];
+    const visited = new Set<EntityTarget<any>>();
+
+    const visit = (entity: EntityTarget<any>) => {
+      if (visited.has(entity)) return;
+      visited.add(entity);
+
+      const seeder = this.seeders.get(entity);
+      if (seeder?.dependencies) {
+        for (const dep of seeder.dependencies) {
+          visit(dep);
+        }
+      }
+
+      ordered.push(entity);
+    };
+
+    for (const entity of this.seeders.keys()) {
+      visit(entity);
+    }
+
+    return ordered;
+  }
+}
+
+/**
+ * Create a database seeder
+ */
+export function createSeeder(dataSource: DataSource): DatabaseSeeder {
+  return new DatabaseSeeder(dataSource);
+}
+
+/**
+ * Test database helper
+ */
+export class TestDatabase {
+  private dataSource: DataSource | null = null;
+
+  async connect(options?: any): Promise<DataSource> {
+    this.dataSource = new DataSource({
+      type: 'sqlite',
+      database: ':memory:',
+      synchronize: true,
+      dropSchema: true,
+      logging: false,
+      entities: options?.entities || [],
+      ...options,
+    });
+
+    await this.dataSource.initialize();
+    return this.dataSource;
+  }
+
+  async disconnect(): Promise<void> {
+    if (this.dataSource?.isInitialized) {
+      await this.dataSource.destroy();
+    }
+  }
+
+  async reset(): Promise<void> {
+    if (this.dataSource?.isInitialized) {
+      await this.dataSource.synchronize(true);
+    }
+  }
+
+  getDataSource(): DataSource {
+    if (!this.dataSource) {
+      throw new Error('Database not connected');
+    }
+    return this.dataSource;
+  }
+
+  getRepository<T>(entity: EntityTarget<T>): Repository<T> {
+    return this.getDataSource().getRepository(entity);
+  }
+}
+
+export const testDb = new TestDatabase();

@@ -1,0 +1,18 @@
+import { Module, Global } from "@nestjs/common";
+import { JwtModule } from "@nestjs/jwt";
+import { EventsGateway } from "./gateways/events.gateway";
+import { PresenceService } from "./presence.service";
+import { WsJwtGuard } from "./guards/ws-jwt.guard";
+
+@Global()
+@Module({
+  imports: [
+    JwtModule.register({
+      secret: process.env.JWT_SECRET,
+      signOptions: { expiresIn: "7d" },
+    }),
+  ],
+  providers: [EventsGateway, PresenceService, WsJwtGuard],
+  exports: [EventsGateway, PresenceService],
+})
+export class WebSocketModule {}

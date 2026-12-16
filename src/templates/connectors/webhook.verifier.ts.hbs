@@ -1,0 +1,13 @@
+import { Injectable } from "@nestjs/common";
+
+/**
+ * Checks that a webhook comes from {{p.label}}, on the raw bytes received (EDGE).
+ * Implement {{p.label}}'s signature scheme here with a constant-time comparison;
+ * until then every webhook is refused.
+ */
+@Injectable()
+export class {{p.pascal}}WebhookVerifier {
+  verify(_rawBody: Buffer, _headers: Readonly<Record<string, string | string[] | undefined>>): Promise<boolean> {
+    return Promise.resolve(false);
+  }
+}

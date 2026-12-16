@@ -1,0 +1,91 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "title": "{{pascalName}} Metrics Dashboard",
+  "uid": "{{kebabName}}-metrics",
+  "version": 1,
+  "panels": [
+    {
+      "title": "Request Rate",
+      "type": "graph",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "rate(http_requests_total{app=\"{{kebabName}}\"}[5m])",
+          "legendFormat": "\{{method}} \{{path}}"
+        }
+      ]
+    },
+    {
+      "title": "Request Duration (p99)",
+      "type": "graph",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.99, rate(http_request_duration_seconds_bucket{app=\"{{kebabName}}\"}[5m]))",
+          "legendFormat": "\{{method}} \{{path}}"
+        }
+      ]
+    },
+    {
+      "title": "Error Rate",
+      "type": "graph",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "rate({{camelName}}_errors_total[5m])",
+          "legendFormat": "\{{operation}} - \{{error_type}}"
+        }
+      ]
+    },
+    {
+      "title": "Active Users",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "expr": "{{camelName}}_active_users",
+          "legendFormat": "Active Users"
+        }
+      ]
+    },
+    {
+      "title": "Cache Hit Ratio",
+      "type": "gauge",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 8 },
+      "targets": [
+        {
+          "expr": "{{camelName}}_cache_hit_ratio",
+          "legendFormat": "\{{cache_name}}"
+        }
+      ]
+    },
+    {
+      "title": "Memory Usage",
+      "type": "graph",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "targets": [
+        {
+          "expr": "{{camelName}}_nodejs_heap_size_used_bytes / 1024 / 1024",
+          "legendFormat": "Heap Used (MB)"
+        },
+        {
+          "expr": "{{camelName}}_nodejs_external_memory_bytes / 1024 / 1024",
+          "legendFormat": "External (MB)"
+        }
+      ]
+    },
+    {
+      "title": "Event Loop Lag",
+      "type": "graph",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "targets": [
+        {
+          "expr": "{{camelName}}_nodejs_eventloop_lag_seconds",
+          "legendFormat": "Event Loop Lag"
+        }
+      ]
+    }
+  ]
+}

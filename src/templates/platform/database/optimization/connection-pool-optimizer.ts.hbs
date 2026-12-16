@@ -1,0 +1,122 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+
+interface PoolConfig {
+  min: number;
+  max: number;
+  acquireTimeoutMs: number;
+  idleTimeoutMs: number;
+  reapIntervalMs: number;
+}
+
+interface PoolMetrics {
+  totalConnections: number;
+  activeConnections: number;
+  idleConnections: number;
+  waitingRequests: number;
+  avgAcquireTime: number;
+}
+
+/**
+ * Connection pool optimizer with adaptive sizing
+ */
+@Injectable()
+export class ConnectionPoolOptimizer implements OnModuleInit {
+  private readonly logger = new Logger(ConnectionPoolOptimizer.name);
+  private metrics: PoolMetrics = {
+    totalConnections: 0,
+    activeConnections: 0,
+    idleConnections: 0,
+    waitingRequests: 0,
+    avgAcquireTime: 0,
+  };
+  private acquireTimes: number[] = [];
+  private readonly maxAcquireTimeSamples = 100;
+
+  async onModuleInit(): Promise<void> {
+    this.logger.log('Connection pool optimizer initialized');
+  }
+
+  /**
+   * Get optimal pool configuration based on workload
+   */
+  getOptimalConfig(currentConfig: PoolConfig, cpuCount: number = 4): PoolConfig {
+    // Formula: connections = (core_count * 2) + effective_spindle_count
+    // For SSDs, effective_spindle_count is typically 1
+    const optimalMax = Math.min(cpuCount * 2 + 1, 20);
+    const optimalMin = Math.max(Math.floor(optimalMax / 4), 2);
+
+    return {
+      min: optimalMin,
+      max: optimalMax,
+      acquireTimeoutMs: Math.max(currentConfig.acquireTimeoutMs, 10000),
+      idleTimeoutMs: currentConfig.idleTimeoutMs || 30000,
+      reapIntervalMs: currentConfig.reapIntervalMs || 1000,
+    };
+  }
+
+  /**
+   * Record connection acquire time
+   */
+  recordAcquireTime(timeMs: number): void {
+    this.acquireTimes.push(timeMs);
+
+    if (this.acquireTimes.length > this.maxAcquireTimeSamples) {
+      this.acquireTimes.shift();
+    }
+
+    this.metrics.avgAcquireTime =
+      this.acquireTimes.reduce((a, b) => a + b, 0) / this.acquireTimes.length;
+
+    // Warn if acquire time is high
+    if (timeMs > 1000) {
+      this.logger.warn(`High connection acquire time: ${timeMs}ms. Consider increasing pool size.`);
+    }
+  }
+
+  /**
+   * Update pool metrics
+   */
+  updateMetrics(metrics: Partial<PoolMetrics>): void {
+    this.metrics = { ...this.metrics, ...metrics };
+
+    // Log warnings based on metrics
+    if (this.metrics.waitingRequests > 0) {
+      this.logger.warn(`${this.metrics.waitingRequests} requests waiting for connections`);
+    }
+
+    if (this.metrics.activeConnections === this.metrics.totalConnections) {
+      this.logger.warn('Connection pool exhausted - all connections in use');
+    }
+  }
+
+  /**
+   * Get current metrics
+   */
+  getMetrics(): PoolMetrics {
+    return { ...this.metrics };
+  }
+
+  /**
+   * Should pool be scaled up?
+   */
+  shouldScaleUp(currentMax: number): boolean {
+    const utilizationRatio = this.metrics.activeConnections / this.metrics.totalConnections;
+    return (
+      utilizationRatio > 0.8 ||
+      this.metrics.waitingRequests > 0 ||
+      this.metrics.avgAcquireTime > 500
+    );
+  }
+
+  /**
+   * Should pool be scaled down?
+   */
+  shouldScaleDown(currentMin: number): boolean {
+    const utilizationRatio = this.metrics.activeConnections / this.metrics.totalConnections;
+    return (
+      utilizationRatio < 0.2 &&
+      this.metrics.waitingRequests === 0 &&
+      this.metrics.idleConnections > currentMin
+    );
+  }
+}

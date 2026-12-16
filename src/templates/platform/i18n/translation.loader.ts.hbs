@@ -1,0 +1,85 @@
+import { Injectable, Inject, Logger } from '@nestjs/common';
+import * as fs from 'fs';
+import * as path from 'path';
+
+@Injectable()
+export class TranslationLoader {
+  private readonly logger = new Logger(TranslationLoader.name);
+  private cache: Map<string, Record<string, any>> = new Map();
+
+  constructor(@Inject('I18N_OPTIONS') private readonly options: any) {}
+
+  /**
+   * Load translations for a locale
+   */
+  async load(locale: string): Promise<Record<string, any>> {
+    // Check cache
+    if (this.options.enableCaching && this.cache.has(locale)) {
+      return this.cache.get(locale)!;
+    }
+
+    const translations: Record<string, any> = {};
+    const localeDir = path.join(this.options.localesPath, locale);
+
+    if (!fs.existsSync(localeDir)) {
+      // Try single file format
+      const singleFile = path.join(this.options.localesPath, `${locale}.json`);
+      if (fs.existsSync(singleFile)) {
+        const content = fs.readFileSync(singleFile, 'utf-8');
+        const parsed = JSON.parse(content);
+        if (this.options.enableCaching) {
+          this.cache.set(locale, parsed);
+        }
+        return parsed;
+      }
+      throw new Error(`Locale directory or file not found: ${locale}`);
+    }
+
+    // Load all JSON files in locale directory
+    const files = fs.readdirSync(localeDir).filter(f => f.endsWith('.json'));
+
+    for (const file of files) {
+      const namespace = path.basename(file, '.json');
+      const filePath = path.join(localeDir, file);
+      const content = fs.readFileSync(filePath, 'utf-8');
+      translations[namespace] = JSON.parse(content);
+    }
+
+    if (this.options.enableCaching) {
+      this.cache.set(locale, translations);
+    }
+
+    return translations;
+  }
+
+  /**
+   * Clear cache
+   */
+  clearCache(): void {
+    this.cache.clear();
+  }
+
+  /**
+   * Get available locales
+   */
+  getAvailableLocales(): string[] {
+    const localesPath = this.options.localesPath;
+
+    if (!fs.existsSync(localesPath)) {
+      return [];
+    }
+
+    const entries = fs.readdirSync(localesPath, { withFileTypes: true });
+    const locales: string[] = [];
+
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        locales.push(entry.name);
+      } else if (entry.name.endsWith('.json')) {
+        locales.push(entry.name.replace('.json', ''));
+      }
+    }
+
+    return locales;
+  }
+}

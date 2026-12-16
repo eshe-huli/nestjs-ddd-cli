@@ -1,0 +1,15 @@
+/**
+ * A fact the domain recorded (EVENT). The use case publishes it through
+ * EventBusPort in the same unit of work as the state change; the platform
+ * adds the event ID, correlation and causation when it delivers it.
+ */
+export abstract class DomainEvent<TPayload extends object = object> {
+  /** Stable name, "<module>.<aggregate>.<fact>", such as "payments.payment.captured". */
+  abstract readonly name: string;
+
+  protected constructor(
+    readonly aggregateId: string,
+    readonly occurredAt: Date,
+    readonly payload: Readonly<TPayload>,
+  ) {}
+}

@@ -1,0 +1,23 @@
+/**
+ * Messages that must leave the service, stored with the state that caused
+ * them (EFFECT). A row lives until the receiver's receipt arrives.
+ */
+export const OUTBOX = Symbol("OUTBOX");
+
+export interface OutboxMessage {
+  /** UUIDv7 from IdGeneratorPort.newOutboxId(). */
+  readonly id: string;
+  /** The published contract's name and version, such as "payments.payment-captured.v1". */
+  readonly name: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly occurredAt: Date;
+  readonly correlationId: string;
+  readonly causationId: string | null;
+  /** Set when the message is one lane of a handoff, shared with the direct HTTP lane. */
+  readonly operationKey: string | null;
+}
+
+export interface OutboxPort {
+  /** Adds the messages inside the current unit of work. */
+  add(messages: readonly OutboxMessage[]): Promise<void>;
+}

@@ -1,0 +1,42 @@
+import { Module, Global, DynamicModule } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { AuditService } from './audit.service';
+import { AuditInterceptor } from './audit.interceptor';
+import { AuditLog } from './audit-log.entity';
+import { ComplianceReporter } from './compliance.reporter';
+
+export interface AuditModuleOptions {
+  storage: 'database' | 'file' | 'elasticsearch';
+  retentionDays?: number;
+  excludePaths?: string[];
+  excludeMethods?: string[];
+  sensitiveFields?: string[];
+  enableCompression?: boolean;
+}
+
+@Global()
+@Module({})
+export class AuditModule {
+  static forRoot(options: AuditModuleOptions): DynamicModule {
+    return {
+      module: AuditModule,
+      imports: [
+        TypeOrmModule.forFeature([AuditLog]),
+      ],
+      providers: [
+        {
+          provide: 'AUDIT_OPTIONS',
+          useValue: options,
+        },
+        AuditService,
+        ComplianceReporter,
+        {
+          provide: APP_INTERCEPTOR,
+          useClass: AuditInterceptor,
+        },
+      ],
+      exports: [AuditService, ComplianceReporter],
+    };
+  }
+}

@@ -40,7 +40,7 @@ describe('external projection worker recipe', () => {
       orm: 'typeorm',
       database: 'postgres',
       paths: {
-        shared: 'packages/runtime/shared',
+        platform: 'packages/runtime/platform',
         migrations: 'packages/runtime/migrations',
       },
     });
@@ -58,7 +58,7 @@ describe('external projection worker recipe', () => {
       'packages/runtime/migrations/1790000000000-CreateExternalProjectionOperations.ts',
     );
     expect(log.mock.calls.flat().join('\n')).toContain(
-      'packages/runtime/shared/external-projection-worker/external-projection-enqueuer.ts',
+      'packages/runtime/platform/external-projection-worker/external-projection-enqueuer.ts',
     );
   });
 
@@ -91,7 +91,7 @@ describe('external projection worker recipe', () => {
     resetConfigCache();
     await applyExternalProjectionWorkerRecipe(root, { migrationTimestamp: timestamp });
     await fs.writeFile(
-      path.join(root, 'src/shared/external-projection-worker/external-projection-enqueuer.ts'),
+      path.join(root, 'src/platform/external-projection-worker/external-projection-enqueuer.ts'),
       '// application-owned adaptation\n',
     );
     await expect(
@@ -138,7 +138,7 @@ describe('external projection worker recipe', () => {
 
   it('reruns without touching identical files and preflights conflicts before any write', async () => {
     await applyExternalProjectionWorkerRecipe(root, { migrationTimestamp: timestamp });
-    const worker = path.join(root, 'src/shared/external-projection-worker');
+    const worker = path.join(root, 'src/platform/external-projection-worker');
     const enqueuer = path.join(worker, 'external-projection-enqueuer.ts');
     const docs = path.join(root, 'docs/platform/external-projection-worker.md');
     const before = await fs.stat(enqueuer);
@@ -161,7 +161,7 @@ describe('external projection worker recipe', () => {
       applyExternalProjectionWorkerRecipe(root, { migrationTimestamp: timestamp }),
     ]);
 
-    const worker = path.join(root, 'src/shared/external-projection-worker');
+    const worker = path.join(root, 'src/platform/external-projection-worker');
     expect(await fs.readdir(worker)).toHaveLength(7);
     expect(
       await fs.pathExists(
@@ -198,7 +198,7 @@ describe('external projection worker recipe', () => {
     const elsewhere = await fs.mkdtemp(path.join(os.tmpdir(), 'ddd-external-elsewhere-'));
     try {
       await fs.ensureDir(path.join(linkedRoot, 'src'));
-      await fs.symlink(elsewhere, path.join(linkedRoot, 'src/shared'));
+      await fs.symlink(elsewhere, path.join(linkedRoot, 'src/platform'));
       resetConfigCache();
       await expect(
         applyExternalProjectionWorkerRecipe(linkedRoot, { migrationTimestamp: timestamp }),
@@ -270,7 +270,7 @@ describe('external projection worker recipe', () => {
     expect(program.emit().emitSkipped).toBe(false);
     await prepareGeneratedRuntimeDependencies(root);
 
-    const generatedRoot = path.join(build, 'shared/external-projection-worker');
+    const generatedRoot = path.join(build, 'platform/external-projection-worker');
     const canonical = require(path.join(generatedRoot, 'canonical-json.js')) as {
       canonicalizeExternalProjectionJson(value: unknown): {
         value: unknown;

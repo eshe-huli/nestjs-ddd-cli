@@ -1,0 +1,22 @@
+import { UnauthorizedException } from "@nestjs/common";
+import { VerifiedPlatformPrincipal } from "../../platform-context/platform-context.types";
+import { OidcDashboardPrincipal } from "./oidc-principal";
+
+export const CANONICAL_PLATFORM_PRINCIPAL_RESOLVER = Symbol(
+  "CANONICAL_PLATFORM_PRINCIPAL_RESOLVER",
+);
+
+export interface CanonicalPlatformPrincipalResolver {
+  resolve(
+    principal: OidcDashboardPrincipal,
+  ): VerifiedPlatformPrincipal | Promise<VerifiedPlatformPrincipal>;
+}
+
+export const defaultCanonicalPlatformPrincipalResolver: CanonicalPlatformPrincipalResolver =
+  {
+    resolve() {
+      throw new UnauthorizedException(
+        "Canonical platform principal mapping is not configured",
+      );
+    },
+  };

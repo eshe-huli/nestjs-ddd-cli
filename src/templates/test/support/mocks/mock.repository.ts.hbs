@@ -1,0 +1,236 @@
+/**
+ * Mock Repository Implementation
+ * For testing without database
+ */
+
+import { randomUUID } from 'node:crypto';
+
+export interface IMockRepository<T extends { id: string | number }> {
+  findAll(): Promise<T[]>;
+  findById(id: string | number): Promise<T | null>;
+  findOne(where: Partial<T>): Promise<T | null>;
+  findMany(where: Partial<T>): Promise<T[]>;
+  create(data: Partial<T>): Promise<T>;
+  update(id: string | number, data: Partial<T>): Promise<T | null>;
+  delete(id: string | number): Promise<void>;
+  clear(): void;
+  seed(data: T[]): void;
+}
+
+/**
+ * In-memory mock repository
+ */
+export class MockRepository<T extends { id: string | number }> implements IMockRepository<T> {
+  private data: Map<string | number, T> = new Map();
+  private idGenerator: () => string | number;
+
+  constructor(
+    private options: {
+      idGenerator?: () => string | number;
+      initialData?: T[];
+    } = {}
+  ) {
+    this.idGenerator = options.idGenerator || (() => `mock_${randomUUID()}`);
+
+    if (options.initialData) {
+      this.seed(options.initialData);
+    }
+  }
+
+  async findAll(): Promise<T[]> {
+    return Array.from(this.data.values());
+  }
+
+  async findById(id: string | number): Promise<T | null> {
+    return this.data.get(id) || null;
+  }
+
+  async findOne(where: Partial<T>): Promise<T | null> {
+    const all = Array.from(this.data.values());
+    return all.find(item => this.matches(item, where)) || null;
+  }
+
+  async findMany(where: Partial<T>): Promise<T[]> {
+    const all = Array.from(this.data.values());
+    return all.filter(item => this.matches(item, where));
+  }
+
+  async create(data: Partial<T>): Promise<T> {
+    const id = data.id || this.idGenerator();
+    const entity = { ...data, id } as T;
+    this.data.set(id, entity);
+    return entity;
+  }
+
+  async update(id: string | number, data: Partial<T>): Promise<T | null> {
+    const existing = this.data.get(id);
+    if (!existing) return null;
+
+    const updated = { ...existing, ...data, id };
+    this.data.set(id, updated);
+    return updated;
+  }
+
+  async delete(id: string | number): Promise<void> {
+    this.data.delete(id);
+  }
+
+  clear(): void {
+    this.data.clear();
+  }
+
+  seed(data: T[]): void {
+    for (const item of data) {
+      this.data.set(item.id, item);
+    }
+  }
+
+  // For testing
+  getAll(): T[] {
+    return Array.from(this.data.values());
+  }
+
+  count(): number {
+    return this.data.size;
+  }
+
+  private matches(item: T, where: Partial<T>): boolean {
+    return Object.entries(where).every(([key, value]) => {
+      return (item as any)[key] === value;
+    });
+  }
+}
+
+/**
+ * Create a type-safe mock repository
+ */
+export function createMockRepository<T extends { id: string | number }>(
+  options?: {
+    idGenerator?: () => string | number;
+    initialData?: T[];
+  }
+): MockRepository<T> {
+  return new MockRepository<T>(options);
+}
+
+/**
+ * Jest mock helpers for repositories
+ */
+export function createJestMockRepository<T extends { id: string | number }>(): {
+  findAll: jest.Mock<Promise<T[]>>;
+  findById: jest.Mock<Promise<T | null>>;
+  findOne: jest.Mock<Promise<T | null>>;
+  findMany: jest.Mock<Promise<T[]>>;
+  create: jest.Mock<Promise<T>>;
+  update: jest.Mock<Promise<T | null>>;
+  delete: jest.Mock<Promise<void>>;
+  save: jest.Mock<Promise<T>>;
+  remove: jest.Mock<Promise<void>>;
+} {
+  return {
+    findAll: jest.fn().mockResolvedValue([]),
+    findById: jest.fn().mockResolvedValue(null),
+    findOne: jest.fn().mockResolvedValue(null),
+    findMany: jest.fn().mockResolvedValue([]),
+    create: jest.fn().mockImplementation((data) => Promise.resolve(data)),
+    update: jest.fn().mockImplementation((id, data) => Promise.resolve({ id, ...data })),
+    delete: jest.fn().mockResolvedValue(undefined),
+    save: jest.fn().mockImplementation((data) => Promise.resolve(data)),
+    remove: jest.fn().mockResolvedValue(undefined),
+  };
+}
+
+/**
+ * Mock query builder for TypeORM
+ */
+export class MockQueryBuilder<T> {
+  private data: T[] = [];
+  private conditions: any[] = [];
+  private orderByFields: any[] = [];
+  private skipCount = 0;
+  private takeCount = 0;
+  private selectedFields: string[] = [];
+  private relations: string[] = [];
+
+  constructor(initialData: T[] = []) {
+    this.data = [...initialData];
+  }
+
+  select(selection: string | string[]): this {
+    this.selectedFields = Array.isArray(selection) ? selection : [selection];
+    return this;
+  }
+
+  where(condition: string, params?: Record<string, any>): this {
+    this.conditions.push({ condition, params });
+    return this;
+  }
+
+  andWhere(condition: string, params?: Record<string, any>): this {
+    return this.where(condition, params);
+  }
+
+  orWhere(condition: string, params?: Record<string, any>): this {
+    return this.where(condition, params);
+  }
+
+  orderBy(field: string, direction: 'ASC' | 'DESC' = 'ASC'): this {
+    this.orderByFields.push({ field, direction });
+    return this;
+  }
+
+  addOrderBy(field: string, direction: 'ASC' | 'DESC' = 'ASC'): this {
+    return this.orderBy(field, direction);
+  }
+
+  skip(count: number): this {
+    this.skipCount = count;
+    return this;
+  }
+
+  take(count: number): this {
+    this.takeCount = count;
+    return this;
+  }
+
+  leftJoinAndSelect(relation: string, alias: string): this {
+    this.relations.push(relation);
+    return this;
+  }
+
+  async getMany(): Promise<T[]> {
+    let result = [...this.data];
+
+    if (this.skipCount > 0) {
+      result = result.slice(this.skipCount);
+    }
+
+    if (this.takeCount > 0) {
+      result = result.slice(0, this.takeCount);
+    }
+
+    return result;
+  }
+
+  async getOne(): Promise<T | null> {
+    return this.data[0] || null;
+  }
+
+  async getManyAndCount(): Promise<[T[], number]> {
+    const data = await this.getMany();
+    return [data, this.data.length];
+  }
+
+  async getCount(): Promise<number> {
+    return this.data.length;
+  }
+
+  setData(data: T[]): this {
+    this.data = data;
+    return this;
+  }
+}
+
+export function createMockQueryBuilder<T>(data: T[] = []): MockQueryBuilder<T> {
+  return new MockQueryBuilder(data);
+}

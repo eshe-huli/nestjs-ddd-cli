@@ -1,0 +1,45 @@
+import { Injectable } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+import { AuditLogEntity, AuditAction } from "./audit-log.entity";
+
+export interface AuditContext {
+  userId?: string;
+  userEmail?: string;
+}
+
+@Injectable()
+export class AuditService {
+  constructor(
+    @InjectRepository(AuditLogEntity)
+    private readonly auditRepository: Repository<AuditLogEntity>
+  ) {}
+
+  async log(
+    entityName: string,
+    entityId: string,
+    action: AuditAction,
+    oldValues: Record<string, any> | null,
+    newValues: Record<string, any> | null,
+    context?: AuditContext
+  ): Promise<void> {
+    const auditLog = this.auditRepository.create({
+      entityName,
+      entityId,
+      action,
+      oldValues: oldValues || undefined,
+      newValues: newValues || undefined,
+      userId: context?.userId,
+      userEmail: context?.userEmail,
+    });
+
+    await this.auditRepository.save(auditLog);
+  }
+
+  async getAuditHistory(entityName: string, entityId: string): Promise<AuditLogEntity[]> {
+    return this.auditRepository.find({
+      where: { entityName, entityId },
+      order: { createdAt: "DESC" },
+    });
+  }
+}

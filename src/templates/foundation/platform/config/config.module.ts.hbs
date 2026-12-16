@@ -1,0 +1,19 @@
+import { Global, Module } from "@nestjs/common";
+import { APP_CONFIG, type AppConfig, toAppConfig } from "@platform/config/app.config";
+import { validateEnvironment } from "@platform/config/env.schema";
+import { ENVIRONMENT_SOURCE, type EnvironmentSource } from "@platform/config/validate-settings";
+
+/** The only reader of process.env (EDGE): a frozen copy for every module, validated at boot. */
+@Global()
+@Module({
+  providers: [
+    { provide: ENVIRONMENT_SOURCE, useFactory: (): EnvironmentSource => Object.freeze({ ...process.env }) },
+    {
+      provide: APP_CONFIG,
+      inject: [ENVIRONMENT_SOURCE],
+      useFactory: (source: EnvironmentSource): AppConfig => toAppConfig(validateEnvironment(source)),
+    },
+  ],
+  exports: [ENVIRONMENT_SOURCE, APP_CONFIG],
+})
+export class PlatformConfigModule {}

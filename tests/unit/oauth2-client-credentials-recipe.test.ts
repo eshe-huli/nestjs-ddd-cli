@@ -7,7 +7,7 @@ import { applyOAuth2ClientCredentialsRecipe } from '../../src/commands/recipes/o
 describe('OAuth2 client credentials recipe', () => {
   let target: string;
   const clientPath =
-    'src/shared/auth/oauth2-client-credentials/oauth2-client-credentials.client.ts';
+    'src/platform/auth/oauth2-client-credentials/oauth2-client-credentials.client.ts';
   beforeEach(async () => {
     target = await fs.mkdtemp(path.join(__dirname, '.introspection-'));
   });
@@ -120,8 +120,8 @@ describe('OAuth2 client credentials recipe', () => {
 
   it('strict-compiles generated output and executes the emitted consumer behavior spec', async () => {
     await applyOAuth2ClientCredentialsRecipe(target);
-    const sourceDir = path.join(target, 'src/shared/auth/oauth2-client-credentials');
-    const transportDir = path.join(target, 'src/shared/auth/oauth2-token-introspection');
+    const sourceDir = path.join(target, 'src/platform/auth/oauth2-client-credentials');
+    const transportDir = path.join(target, 'src/platform/auth/oauth2-token-introspection');
     const transportFiles = (await fs.readdir(transportDir)).filter((file) => file.endsWith('.ts'));
     const files = (await fs.readdir(sourceDir)).filter((file) => file.endsWith('.ts'));
     const compilerOptions: ts.CompilerOptions = {
@@ -179,7 +179,7 @@ describe('OAuth2 client credentials recipe', () => {
         path.join(target, 'consumer-proof.json'),
         '--config',
         JSON.stringify({
-          rootDir: path.join(target, 'src/shared/auth'),
+          rootDir: path.join(target, 'src/platform/auth'),
           testEnvironment: 'node',
           // Jest 30 global GC traverses Bun Web Stream getters incorrectly.
           testEnvironmentOptions: { globalsCleanup: 'off' },

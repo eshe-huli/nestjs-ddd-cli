@@ -1,0 +1,105 @@
+import { Test, TestingModule } from "@nestjs/testing";
+import { INestApplication, ValidationPipe } from "@nestjs/common";
+import { DataSource } from "typeorm";
+
+/**
+ * Test Setup Utilities
+ */
+
+/**
+ * Create a testing module with common configuration
+ */
+export async function createTestingModule(
+  imports: any[] = [],
+  providers: any[] = [],
+  controllers: any[] = []
+): Promise<TestingModule> {
+  return Test.createTestingModule({
+    imports,
+    providers,
+    controllers,
+  }).compile();
+}
+
+/**
+ * Create and configure a test application
+ */
+export async function createTestApp(
+  module: TestingModule,
+  options: {
+    validation?: boolean;
+    prefix?: string;
+  } = {}
+): Promise<INestApplication> {
+  const app = module.createNestApplication();
+
+  if (options.validation !== false) {
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        transform: true,
+        forbidNonWhitelisted: true,
+      })
+    );
+  }
+
+  if (options.prefix) {
+    app.setGlobalPrefix(options.prefix);
+  }
+
+  await app.init();
+  return app;
+}
+
+/**
+ * Clean up test resources
+ */
+export async function cleanupTest(
+  app?: INestApplication,
+  dataSource?: DataSource
+): Promise<void> {
+  if (dataSource?.isInitialized) {
+    await dataSource.destroy();
+  }
+  if (app) {
+    await app.close();
+  }
+}
+
+/**
+ * Wait for condition with timeout
+ */
+export async function waitFor(
+  condition: () => boolean | Promise<boolean>,
+  timeout = 5000,
+  interval = 100
+): Promise<void> {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    if (await condition()) return;
+    await new Promise((r) => setTimeout(r, interval));
+  }
+  throw new Error(`Condition not met within ${timeout}ms`);
+}
+
+/**
+ * Retry async operation
+ */
+export async function retry<T>(
+  fn: () => Promise<T>,
+  maxAttempts = 3,
+  delay = 100
+): Promise<T> {
+  let lastError: Error | undefined;
+  for (let i = 0; i < maxAttempts; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error as Error;
+      if (i < maxAttempts - 1) {
+        await new Promise((r) => setTimeout(r, delay));
+      }
+    }
+  }
+  throw lastError;
+}

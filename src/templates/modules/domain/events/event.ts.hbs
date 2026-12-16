@@ -1,0 +1,21 @@
+import { DomainEvent } from "@shared/domain/events/domain-event.base";
+{{> fieldImports}}
+
+{{#if fields.length}}
+export interface {{payloadType}} {
+{{#each fields}}
+  readonly {{this.name}}: {{this.snapshotType}};
+{{/each}}
+}
+{{else}}
+export type {{payloadType}} = Readonly<Record<string, never>>;
+{{/if}}
+
+/** {{sentence}}. */
+export class {{a.event.className}} extends DomainEvent<{{payloadType}}> {
+  override readonly name = "{{eventName}}";
+
+  constructor(aggregateId: string, occurredAt: Date, payload: {{payloadType}}) {
+    super(aggregateId, occurredAt, payload);
+  }
+}

@@ -1,0 +1,99 @@
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from "@nestjs/common";
+import * as amqp from "amqplib";
+
+export interface RabbitMQConfig {
+  url: string;
+  heartbeat?: number;
+  reconnectDelay?: number;
+  maxReconnectAttempts?: number;
+}
+
+@Injectable()
+export class RabbitMQConnection implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(RabbitMQConnection.name);
+  private connection: amqp.Connection | null = null;
+  private channel: amqp.Channel | null = null;
+  private reconnectAttempts = 0;
+  private isConnecting = false;
+
+  private config: RabbitMQConfig = {
+    url: process.env.RABBITMQ_URL || "amqp://localhost:5672",
+    heartbeat: 60,
+    reconnectDelay: 5000,
+    maxReconnectAttempts: 10,
+  };
+
+  async onModuleInit() {
+    await this.connect();
+  }
+
+  async onModuleDestroy() {
+    await this.disconnect();
+  }
+
+  async connect(): Promise<void> {
+    if (this.isConnecting) return;
+    this.isConnecting = true;
+
+    try {
+      this.connection = await amqp.connect(this.config.url, {
+        heartbeat: this.config.heartbeat,
+      });
+
+      this.connection.on("error", (err) => {
+        this.logger.error("RabbitMQ connection error:", err.message);
+      });
+
+      this.connection.on("close", () => {
+        this.logger.warn("RabbitMQ connection closed, attempting reconnect...");
+        this.scheduleReconnect();
+      });
+
+      this.channel = await this.connection.createChannel();
+      this.reconnectAttempts = 0;
+      this.logger.log("Connected to RabbitMQ");
+    } catch (error) {
+      this.logger.error("Failed to connect to RabbitMQ:", error);
+      this.scheduleReconnect();
+    } finally {
+      this.isConnecting = false;
+    }
+  }
+
+  private scheduleReconnect() {
+    if (this.reconnectAttempts >= (this.config.maxReconnectAttempts || 10)) {
+      this.logger.error("Max reconnection attempts reached");
+      return;
+    }
+
+    this.reconnectAttempts++;
+    setTimeout(() => this.connect(), this.config.reconnectDelay);
+  }
+
+  async disconnect(): Promise<void> {
+    try {
+      if (this.channel) {
+        await this.channel.close();
+        this.channel = null;
+      }
+      if (this.connection) {
+        await this.connection.close();
+        this.connection = null;
+      }
+      this.logger.log("Disconnected from RabbitMQ");
+    } catch (error) {
+      this.logger.error("Error disconnecting from RabbitMQ:", error);
+    }
+  }
+
+  getChannel(): amqp.Channel {
+    if (!this.channel) {
+      throw new Error("RabbitMQ channel not available");
+    }
+    return this.channel;
+  }
+
+  isConnected(): boolean {
+    return this.channel !== null;
+  }
+}

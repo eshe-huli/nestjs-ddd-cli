@@ -1,0 +1,11 @@
+import "reflect-metadata";
+import { DataSource } from "typeorm";
+import { validateEnvironment } from "@platform/config/env.schema";
+
+/** Used by the TypeORM CLI to run src/migrations; the service itself uses DatabaseModule. */
+export default new DataSource({
+  type: "postgres",
+  url: validateEnvironment(process.env).DATABASE_URL,
+  entities: [`${__dirname}/../../**/*.orm-entity.{ts,js}`],
+  migrations: [`${__dirname}/../../migrations/*.{ts,js}`],
+});

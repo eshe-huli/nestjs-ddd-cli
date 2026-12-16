@@ -1,0 +1,195 @@
+import { Test, TestingModule, TestingModuleBuilder } from '@nestjs/testing';
+import { Type, Provider, ModuleMetadata, DynamicModule } from '@nestjs/common';
+
+/**
+ * Fluent builder for test modules
+ */
+export class TestModuleBuilder {
+  private imports: any[] = [];
+  private providers: Provider[] = [];
+  private controllers: Type<any>[] = [];
+  private exports: any[] = [];
+  private overrides: Map<Type<any> | string | symbol, any> = new Map();
+
+  /**
+   * Add imports
+   */
+  withImports(...modules: any[]): this {
+    this.imports.push(...modules);
+    return this;
+  }
+
+  /**
+   * Add providers
+   */
+  withProviders(...providers: Provider[]): this {
+    this.providers.push(...providers);
+    return this;
+  }
+
+  /**
+   * Add controllers
+   */
+  withControllers(...controllers: Type<any>[]): this {
+    this.controllers.push(...controllers);
+    return this;
+  }
+
+  /**
+   * Add exports
+   */
+  withExports(...exports: any[]): this {
+    this.exports.push(...exports);
+    return this;
+  }
+
+  /**
+   * Override a provider
+   */
+  override<T>(token: Type<T> | string | symbol, mock: any): this {
+    this.overrides.set(token as any, mock);
+    return this;
+  }
+
+  /**
+   * Override with a value
+   */
+  overrideValue<T>(token: Type<T> | string | symbol, value: T): this {
+    return this.override(token, { useValue: value });
+  }
+
+  /**
+   * Override with a factory
+   */
+  overrideFactory<T>(
+    token: Type<T> | string | symbol,
+    factory: (...args: any[]) => T,
+    inject?: any[]
+  ): this {
+    return this.override(token, { useFactory: factory, inject });
+  }
+
+  /**
+   * Override with a class
+   */
+  overrideClass<T>(token: Type<T> | string | symbol, mockClass: Type<T>): this {
+    return this.override(token, { useClass: mockClass });
+  }
+
+  /**
+   * Mock a provider with jest mocks
+   */
+  mock<T>(token: Type<T>): this {
+    const mockProvider = this.createAutoMock(token);
+    return this.override(token, { useValue: mockProvider });
+  }
+
+  /**
+   * Build the test module
+   */
+  async compile(): Promise<TestingModule> {
+    let builder = Test.createTestingModule({
+      imports: this.imports,
+      providers: this.providers,
+      controllers: this.controllers,
+      exports: this.exports,
+    });
+
+    // Apply overrides
+    for (const [token, mock] of this.overrides) {
+      if (mock.useValue !== undefined) {
+        builder = builder.overrideProvider(token as any).useValue(mock.useValue);
+      } else if (mock.useFactory !== undefined) {
+        builder = builder.overrideProvider(token as any).useFactory({
+          factory: mock.useFactory,
+          inject: mock.inject,
+        });
+      } else if (mock.useClass !== undefined) {
+        builder = builder.overrideProvider(token as any).useClass(mock.useClass);
+      }
+    }
+
+    return builder.compile();
+  }
+
+  /**
+   * Create auto-mock for a class
+   */
+  private createAutoMock<T>(classType: Type<T>): Record<string, jest.Mock> {
+    const mock: Record<string, jest.Mock> = {};
+    const prototype = classType.prototype;
+
+    const methodNames = Object.getOwnPropertyNames(prototype).filter(
+      (name) => name !== 'constructor' && typeof prototype[name] === 'function'
+    );
+
+    for (const methodName of methodNames) {
+      mock[methodName] = jest.fn();
+    }
+
+    return mock;
+  }
+
+  /**
+   * Create a new builder
+   */
+  static create(): TestModuleBuilder {
+    return new TestModuleBuilder();
+  }
+}
+
+/**
+ * Helper to create test module
+ */
+export function testModule(): TestModuleBuilder {
+  return TestModuleBuilder.create();
+}
+
+/**
+ * Quick compile a module for testing
+ */
+export async function compileTestModule(metadata: ModuleMetadata): Promise<TestingModule> {
+  return Test.createTestingModule(metadata).compile();
+}
+
+/**
+ * Test context with common utilities
+ */
+export interface TestContext<T = any> {
+  module: TestingModule;
+  service: T;
+  cleanup: () => Promise<void>;
+}
+
+/**
+ * Create a test context for a service
+ */
+export async function createTestContext<T>(
+  serviceClass: Type<T>,
+  options: {
+    imports?: any[];
+    providers?: Provider[];
+    mocks?: Map<Type<any>, any>;
+  } = {}
+): Promise<TestContext<T>> {
+  const builder = testModule()
+    .withImports(...(options.imports || []))
+    .withProviders(serviceClass, ...(options.providers || []));
+
+  if (options.mocks) {
+    for (const [token, mock] of options.mocks) {
+      builder.override(token, { useValue: mock });
+    }
+  }
+
+  const module = await builder.compile();
+  const service = module.get<T>(serviceClass);
+
+  return {
+    module,
+    service,
+    cleanup: async () => {
+      await module.close();
+    },
+  };
+}

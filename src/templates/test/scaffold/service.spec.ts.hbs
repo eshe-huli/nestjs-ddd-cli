@@ -1,0 +1,111 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { {{pascalName}}Service } from '../../application/services/{{kebabEntityName}}.service';
+import { {{pascalName}}Repository } from '../../infrastructure/repositories/{{kebabEntityName}}.repository';
+import { {{pascalName}}Factory } from '../factories/{{kebabEntityName}}.factory';
+
+describe('{{pascalName}}Service', () => {
+  let service: {{pascalName}}Service;
+  let repository: jest.Mocked<{{pascalName}}Repository>;
+
+  const mockRepository = {
+    findAll: jest.fn(),
+    findById: jest.fn(),
+    create: jest.fn(),
+    update: jest.fn(),
+    delete: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        {{pascalName}}Service,
+        {
+          provide: {{pascalName}}Repository,
+          useValue: mockRepository,
+        },
+      ],
+    }).compile();
+
+    service = module.get<{{pascalName}}Service>({{pascalName}}Service);
+    repository = module.get({{pascalName}}Repository);
+
+    jest.clearAllMocks();
+  });
+
+  describe('findAll', () => {
+    it('should return all {{camelName}}s', async () => {
+      const expected = {{pascalName}}Factory.createMany(3);
+      mockRepository.findAll.mockResolvedValue(expected);
+
+      const result = await service.findAll();
+
+      expect(result).toEqual(expected);
+      expect(mockRepository.findAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('should return empty array when no {{camelName}}s exist', async () => {
+      mockRepository.findAll.mockResolvedValue([]);
+
+      const result = await service.findAll();
+
+      expect(result).toEqual([]);
+    });
+  });
+
+  describe('findById', () => {
+    it('should return {{camelName}} when found', async () => {
+      const expected = {{pascalName}}Factory.create();
+      mockRepository.findById.mockResolvedValue(expected);
+
+      const result = await service.findById(expected.id);
+
+      expect(result).toEqual(expected);
+      expect(mockRepository.findById).toHaveBeenCalledWith(expected.id);
+    });
+
+    it('should return null when {{camelName}} not found', async () => {
+      mockRepository.findById.mockResolvedValue(null);
+
+      const result = await service.findById('non-existent-id');
+
+      expect(result).toBeNull();
+    });
+  });
+
+  describe('create', () => {
+    it('should create and return new {{camelName}}', async () => {
+      const data = {{pascalName}}Factory.createData();
+      const expected = {{pascalName}}Factory.create(data);
+      mockRepository.create.mockResolvedValue(expected);
+
+      const result = await service.create(data);
+
+      expect(result).toEqual(expected);
+      expect(mockRepository.create).toHaveBeenCalledWith(expect.objectContaining(data));
+    });
+  });
+
+  describe('update', () => {
+    it('should update and return {{camelName}}', async () => {
+      const existing = {{pascalName}}Factory.create();
+      const updateData = { id: existing.id };
+      mockRepository.update.mockResolvedValue({ ...existing, ...updateData });
+
+      const result = await service.update(existing.id, updateData);
+
+      expect(result).toBeDefined();
+      expect(mockRepository.update).toHaveBeenCalled();
+    });
+  });
+
+  describe('delete', () => {
+    it('should delete {{camelName}}', async () => {
+      const {{camelName}} = {{pascalName}}Factory.create();
+      mockRepository.delete.mockResolvedValue(undefined);
+
+      await service.delete({{camelName}}.id);
+
+      expect(mockRepository.delete).toHaveBeenCalledWith({{camelName}}.id);
+    });
+  });
+});

@@ -1,0 +1,205 @@
+import { SelectQueryBuilder, ObjectLiteral } from 'typeorm';
+import { randomUUID } from 'node:crypto';
+import { FilterCondition, FilterQuery, FilterResult, FilterGroup } from './filter.types';
+
+/**
+ * TypeORM adapter for filter queries
+ */
+export class TypeORMFilterAdapter {
+  /**
+   * Apply filter query to TypeORM query builder
+   */
+  static apply<T extends ObjectLiteral>(
+    qb: SelectQueryBuilder<T>,
+    query: FilterQuery,
+    alias?: string
+  ): SelectQueryBuilder<T> {
+    const tableAlias = alias || qb.alias;
+
+    // Apply conditions
+    for (const condition of query.conditions) {
+      if ('type' in condition) {
+        // It's a filter group
+        this.applyGroup(qb, condition as unknown as FilterGroup, tableAlias);
+      } else {
+        this.applyCondition(qb, condition, tableAlias);
+      }
+    }
+
+    // Apply search
+    if (query.search) {
+      const searchConditions = query.search.fields.map(field => {
+        const paramName = `search_${field.replace('.', '_')}`;
+        qb.setParameter(paramName, `%${query.search!.query}%`);
+        return `${tableAlias}.${field} ILIKE :${paramName}`;
+      });
+
+      const operator = query.search.mode === 'all' ? ' AND ' : ' OR ';
+      qb.andWhere(`(${searchConditions.join(operator)})`);
+    }
+
+    // Apply sorting
+    if (query.sort?.length) {
+      for (const sort of query.sort) {
+        qb.addOrderBy(
+          `${tableAlias}.${sort.field}`,
+          sort.direction,
+          sort.nulls === 'first' ? 'NULLS FIRST' : sort.nulls === 'last' ? 'NULLS LAST' : undefined
+        );
+      }
+    }
+
+    // Apply pagination
+    if (query.pagination) {
+      qb.skip(query.pagination.offset ?? (query.pagination.page - 1) * query.pagination.limit);
+      qb.take(query.pagination.limit);
+    }
+
+    // Apply relations
+    if (query.include?.length) {
+      for (const relation of query.include) {
+        qb.leftJoinAndSelect(`${tableAlias}.${relation}`, relation);
+      }
+    }
+
+    // Apply field selection
+    if (query.select?.length) {
+      qb.select(query.select.map(f => `${tableAlias}.${f}`));
+    }
+
+    return qb;
+  }
+
+  /**
+   * Apply a single condition
+   */
+  private static applyCondition<T extends ObjectLiteral>(
+    qb: SelectQueryBuilder<T>,
+    condition: FilterCondition,
+    alias: string
+  ): void {
+    const field = `${alias}.${condition.field}`;
+    const paramName = `${condition.field.replace('.', '_')}_${Date.now()}`;
+
+    switch (condition.operator) {
+      case 'eq':
+        qb.andWhere(`${field} = :${paramName}`, { [paramName]: condition.value });
+        break;
+      case 'ne':
+        qb.andWhere(`${field} != :${paramName}`, { [paramName]: condition.value });
+        break;
+      case 'gt':
+        qb.andWhere(`${field} > :${paramName}`, { [paramName]: condition.value });
+        break;
+      case 'gte':
+        qb.andWhere(`${field} >= :${paramName}`, { [paramName]: condition.value });
+        break;
+      case 'lt':
+        qb.andWhere(`${field} < :${paramName}`, { [paramName]: condition.value });
+        break;
+      case 'lte':
+        qb.andWhere(`${field} <= :${paramName}`, { [paramName]: condition.value });
+        break;
+      case 'in':
+        qb.andWhere(`${field} IN (:${paramName})`, { [paramName]: condition.value });
+        break;
+      case 'nin':
+        qb.andWhere(`${field} NOT IN (:${paramName})`, { [paramName]: condition.value });
+        break;
+      case 'like':
+        qb.andWhere(`${field} LIKE :${paramName}`, { [paramName]: condition.value });
+        break;
+      case 'ilike':
+        qb.andWhere(`${field} ILIKE :${paramName}`, { [paramName]: condition.value });
+        break;
+      case 'between':
+        const [from, to] = condition.value;
+        qb.andWhere(`${field} BETWEEN :${paramName}_from AND :${paramName}_to`, {
+          [`${paramName}_from`]: from,
+          [`${paramName}_to`]: to,
+        });
+        break;
+      case 'isNull':
+        qb.andWhere(`${field} IS NULL`);
+        break;
+      case 'isNotNull':
+        qb.andWhere(`${field} IS NOT NULL`);
+        break;
+      case 'contains':
+        qb.andWhere(`${field} ILIKE :${paramName}`, { [paramName]: `%${condition.value}%` });
+        break;
+      case 'startsWith':
+        qb.andWhere(`${field} ILIKE :${paramName}`, { [paramName]: `${condition.value}%` });
+        break;
+      case 'endsWith':
+        qb.andWhere(`${field} ILIKE :${paramName}`, { [paramName]: `%${condition.value}` });
+        break;
+    }
+  }
+
+  /**
+   * Apply a filter group (AND/OR)
+   */
+  private static applyGroup<T extends ObjectLiteral>(
+    qb: SelectQueryBuilder<T>,
+    group: FilterGroup,
+    alias: string
+  ): void {
+    // Create a subquery builder for the group
+    const conditions: string[] = [];
+    const params: Record<string, any> = {};
+
+    for (const condition of group.conditions) {
+      if ('type' in condition) {
+        // Nested group - recursive
+        // For simplicity, we'll handle one level of nesting
+        continue;
+      }
+
+      const cond = condition as FilterCondition;
+      const field = `${alias}.${cond.field}`;
+      const paramName = `${cond.field.replace('.', '_')}_${randomUUID().replace(/-/g, '')}`;
+
+      switch (cond.operator) {
+        case 'eq':
+          conditions.push(`${field} = :${paramName}`);
+          params[paramName] = cond.value;
+          break;
+        case 'ne':
+          conditions.push(`${field} != :${paramName}`);
+          params[paramName] = cond.value;
+          break;
+        // Add other operators as needed
+      }
+    }
+
+    if (conditions.length > 0) {
+      const joinOperator = group.type === 'and' ? ' AND ' : ' OR ';
+      qb.andWhere(`(${conditions.join(joinOperator)})`, params);
+    }
+  }
+
+  /**
+   * Execute query and return paginated result
+   */
+  static async execute<T extends ObjectLiteral>(
+    qb: SelectQueryBuilder<T>,
+    query: FilterQuery
+  ): Promise<FilterResult<T>> {
+    const [data, total] = await qb.getManyAndCount();
+
+    const page = query.pagination?.page || 1;
+    const limit = query.pagination?.limit || data.length;
+    const totalPages = Math.ceil(total / limit);
+
+    return {
+      data,
+      total,
+      page,
+      limit,
+      totalPages,
+      hasNext: page < totalPages,
+      hasPrev: page > 1,
+    };
+  }
+}

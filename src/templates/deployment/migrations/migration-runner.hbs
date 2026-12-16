@@ -1,0 +1,82 @@
+import 'reflect-metadata';
+import * as path from 'node:path';
+import { DataSource, DataSourceOptions } from 'typeorm';
+
+export type MigrationEnvironment = Readonly<Record<string, string | undefined>>;
+
+export function createMigrationDataSourceOptions(
+  environment: MigrationEnvironment = process.env,
+): DataSourceOptions {
+  const databaseUrl = environment.DATABASE_URL?.trim();
+  if (!databaseUrl) {
+    throw new Error('DATABASE_URL is required to run migrations');
+  }
+
+  const sslEnabled = parseBoolean(environment.DATABASE_SSL ?? 'false', 'DATABASE_SSL');
+  const insecureSkipVerify = parseBoolean(
+    environment.DATABASE_SSL_INSECURE_SKIP_VERIFY ?? 'false',
+    'DATABASE_SSL_INSECURE_SKIP_VERIFY',
+  );
+  const certificateAuthority = environment.DATABASE_SSL_CA?.trim();
+
+  if (!sslEnabled && (insecureSkipVerify || certificateAuthority)) {
+    throw new Error(
+      'DATABASE_SSL must be true when DATABASE_SSL_INSECURE_SKIP_VERIFY or DATABASE_SSL_CA is set',
+    );
+  }
+  if (insecureSkipVerify && certificateAuthority) {
+    throw new Error(
+      'DATABASE_SSL_CA cannot be combined with DATABASE_SSL_INSECURE_SKIP_VERIFY=true',
+    );
+  }
+
+  const ssl = sslEnabled
+    ? {
+        rejectUnauthorized: !insecureSkipVerify,
+        ...(certificateAuthority ? { ca: certificateAuthority } : {}),
+      }
+    : false;
+
+  return {
+    type: 'postgres',
+    url: databaseUrl,
+    ssl,
+    synchronize: false,
+    migrationsRun: false,
+    migrationsTableName: 'migrations',
+    migrations: [path.resolve(__dirname, {{serializedRuntimeDirectory}}, '*.js')],
+  };
+}
+
+export async function runMigrations(dataSource: DataSource): Promise<void> {
+  await dataSource.initialize();
+  try {
+    await dataSource.runMigrations({ transaction: 'all' });
+  } finally {
+    if (dataSource.isInitialized) {
+      await dataSource.destroy();
+    }
+  }
+}
+
+function parseBoolean(value: string, name: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  throw new Error(`{{value}} must be true or false`);
+}
+
+async function main(): Promise<void> {
+  const dataSource = new DataSource(createMigrationDataSourceOptions());
+  try {
+    await runMigrations(dataSource);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Unknown migration failure';
+    console.error(`Migration failed: {{value2}}`);
+    process.exitCode = 1;
+  }
+}
+
+if (require.main === module) {
+  void main(); // NOSONAR -- CommonJS executable entrypoints cannot use top-level await.
+}

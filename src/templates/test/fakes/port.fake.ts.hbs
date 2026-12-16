@@ -1,0 +1,11 @@
+import type { {{a.port.className}} } from "{{a.port.importPath}}";
+{{#if gateway}}
+import type { {{v.name}} } from "{{vocabulary.importPath}}";
+{{/if}}
+
+/** An in-memory {{a.port.className}} for tests. */
+export class {{fakeClass}} implements {{a.port.className}} {
+{{#if gateway}}
+  constructor(readonly provider: {{v.name}}) {}
+{{/if}}
+}

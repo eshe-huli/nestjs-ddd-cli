@@ -1,0 +1,21 @@
+import { Module, Global } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { MetricsRegistry } from './metrics-registry';
+import { MetricsController } from './metrics.controller';
+import { HttpMetricsInterceptor } from './http-metrics.interceptor';
+import { {{pascalName}}MetricsService } from './{{kebabName}}-metrics.service';
+
+@Global()
+@Module({
+  controllers: [MetricsController],
+  providers: [
+    MetricsRegistry,
+    {{pascalName}}MetricsService,
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: HttpMetricsInterceptor,
+    },
+  ],
+  exports: [MetricsRegistry, {{pascalName}}MetricsService],
+})
+export class {{pascalName}}MetricsModule {}

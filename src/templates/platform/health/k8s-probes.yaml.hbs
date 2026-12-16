@@ -1,0 +1,57 @@
+# Kubernetes Health Probe Configuration
+# Add these to your deployment spec
+
+# Example deployment.yaml probes configuration:
+#
+# spec:
+#   containers:
+#   - name: {{kebabName}}
+#     livenessProbe:
+#       httpGet:
+#         path: /health/live
+#         port: 3000
+#       initialDelaySeconds: 10
+#       periodSeconds: 10
+#       timeoutSeconds: 5
+#       failureThreshold: 3
+#
+#     readinessProbe:
+#       httpGet:
+#         path: /health/ready
+#         port: 3000
+#       initialDelaySeconds: 5
+#       periodSeconds: 5
+#       timeoutSeconds: 3
+#       failureThreshold: 3
+#
+#     startupProbe:
+#       httpGet:
+#         path: /health/startup
+#         port: 3000
+#       initialDelaySeconds: 0
+#       periodSeconds: 5
+#       timeoutSeconds: 3
+#       failureThreshold: 30  # 30 * 5s = 150s max startup time
+#
+# Environment variables for graceful shutdown:
+#   - name: SHUTDOWN_TIMEOUT_MS
+#     value: "30000"
+#   - name: PRE_SHUTDOWN_WAIT_MS
+#     value: "5000"
+#
+# Lifecycle hooks for graceful shutdown:
+#   lifecycle:
+#     preStop:
+#       exec:
+#         command: ["sh", "-c", "sleep 5"]  # Allow time for service mesh to drain
+#
+# Pod disruption budget (optional):
+# apiVersion: policy/v1
+# kind: PodDisruptionBudget
+# metadata:
+#   name: {{kebabName}}-pdb
+# spec:
+#   minAvailable: 1
+#   selector:
+#     matchLabels:
+#       app: {{kebabName}}

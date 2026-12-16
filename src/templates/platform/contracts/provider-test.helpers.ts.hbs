@@ -1,0 +1,221 @@
+/**
+ * Provider Test Helpers
+ * Helpers for provider-side contract verification
+ */
+
+import { INestApplication } from '@nestjs/common';
+import * as request from 'supertest';
+import { Pact, Interaction } from './consumer-test.helpers';
+import { ContractValidator } from './contract.validator';
+
+export interface ProviderState {
+  name: string;
+  setup: () => Promise<void>;
+  teardown?: () => Promise<void>;
+}
+
+export interface VerificationResult {
+  interaction: string;
+  passed: boolean;
+  errors: string[];
+  duration: number;
+}
+
+/**
+ * Provider Verifier
+ * Verifies provider against consumer contracts
+ */
+export class ProviderVerifier {
+  private states: Map<string, ProviderState> = new Map();
+  private validator: ContractValidator;
+
+  constructor(private readonly app: INestApplication) {
+    this.validator = new ContractValidator();
+  }
+
+  /**
+   * Register provider state
+   */
+  registerState(state: ProviderState): this {
+    this.states.set(state.name, state);
+    return this;
+  }
+
+  /**
+   * Verify all interactions in a pact
+   */
+  async verify(pact: Pact): Promise<VerificationResult[]> {
+    const results: VerificationResult[] = [];
+
+    for (const interaction of pact.interactions) {
+      const result = await this.verifyInteraction(interaction);
+      results.push(result);
+    }
+
+    return results;
+  }
+
+  /**
+   * Verify single interaction
+   */
+  async verifyInteraction(interaction: Interaction): Promise<VerificationResult> {
+    const startTime = Date.now();
+    const errors: string[] = [];
+
+    try {
+      // Setup provider state if exists
+      const state = this.states.get(interaction.description);
+      if (state) {
+        await state.setup();
+      }
+
+      // Make request
+      const response = await this.makeRequest(interaction);
+
+      // Verify response
+      if (response.status !== interaction.response.statusCode) {
+        errors.push(
+          `Status code mismatch: expected ${interaction.response.statusCode}, got ${response.status}`,
+        );
+      }
+
+      // Verify response body
+      if (interaction.response.body) {
+        const bodyErrors = this.verifyBody(interaction.response.body, response.body);
+        errors.push(...bodyErrors);
+      }
+
+      // Verify response headers
+      if (interaction.response.headers) {
+        const headerErrors = this.verifyHeaders(interaction.response.headers, response.headers);
+        errors.push(...headerErrors);
+      }
+
+      // Teardown provider state
+      if (state?.teardown) {
+        await state.teardown();
+      }
+
+      return {
+        interaction: interaction.description,
+        passed: errors.length === 0,
+        errors,
+        duration: Date.now() - startTime,
+      };
+    } catch (error) {
+      return {
+        interaction: interaction.description,
+        passed: false,
+        errors: [(error as Error).message],
+        duration: Date.now() - startTime,
+      };
+    }
+  }
+
+  private async makeRequest(interaction: Interaction): Promise<any> {
+    const req = interaction.request;
+    let testRequest = request(this.app.getHttpServer());
+
+    switch (req.method.toUpperCase()) {
+      case 'GET':
+        testRequest = testRequest.get(req.path);
+        break;
+      case 'POST':
+        testRequest = testRequest.post(req.path);
+        break;
+      case 'PUT':
+        testRequest = testRequest.put(req.path);
+        break;
+      case 'PATCH':
+        testRequest = testRequest.patch(req.path);
+        break;
+      case 'DELETE':
+        testRequest = testRequest.delete(req.path);
+        break;
+    }
+
+    if (req.headers) {
+      for (const [key, value] of Object.entries(req.headers)) {
+        testRequest = testRequest.set(key, value);
+      }
+    }
+
+    if (req.query) {
+      testRequest = testRequest.query(req.query);
+    }
+
+    if (req.body) {
+      testRequest = testRequest.send(req.body);
+    }
+
+    return testRequest;
+  }
+
+  private verifyBody(expected: any, actual: any): string[] {
+    const errors: string[] = [];
+    this.compareObjects(expected, actual, '', errors);
+    return errors;
+  }
+
+  private verifyHeaders(expected: Record<string, string>, actual: any): string[] {
+    const errors: string[] = [];
+
+    for (const [key, value] of Object.entries(expected)) {
+      const actualValue = actual[key.toLowerCase()];
+      if (actualValue !== value) {
+        errors.push(`Header '${key}' mismatch: expected '${value}', got '${actualValue}'`);
+      }
+    }
+
+    return errors;
+  }
+
+  private compareObjects(expected: any, actual: any, path: string, errors: string[]): void {
+    if (expected === null || expected === undefined) {
+      if (actual !== null && actual !== undefined) {
+        errors.push(`${path || 'root'}: expected null/undefined, got ${typeof actual}`);
+      }
+      return;
+    }
+
+    if (typeof expected !== typeof actual) {
+      errors.push(`${path || 'root'}: type mismatch - expected ${typeof expected}, got ${typeof actual}`);
+      return;
+    }
+
+    if (Array.isArray(expected)) {
+      if (!Array.isArray(actual)) {
+        errors.push(`${path || 'root'}: expected array, got ${typeof actual}`);
+        return;
+      }
+
+      for (let i = 0; i < expected.length; i++) {
+        this.compareObjects(expected[i], actual[i], `${path}[${i}]`, errors);
+      }
+      return;
+    }
+
+    if (typeof expected === 'object') {
+      for (const key of Object.keys(expected)) {
+        this.compareObjects(
+          expected[key],
+          actual?.[key],
+          path ? `${path}.${key}` : key,
+          errors,
+        );
+      }
+      return;
+    }
+
+    if (expected !== actual) {
+      errors.push(`${path || 'root'}: value mismatch - expected ${expected}, got ${actual}`);
+    }
+  }
+}
+
+/**
+ * Create provider verifier
+ */
+export function createVerifier(app: INestApplication): ProviderVerifier {
+  return new ProviderVerifier(app);
+}

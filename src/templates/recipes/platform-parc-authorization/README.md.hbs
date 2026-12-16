@@ -1,0 +1,29 @@
+# PARC authorization
+
+`src/connectors/parc/` binds the platform's `PERMISSION_CHECKER` to PARC.
+Every route names its permission with `@RequirePermission("<module>.<action>")`;
+the platform guard asks PARC with the verified subject (`principalId`),
+business (`tenantId`) and client application (`applicationId`) of the
+execution context, and `PARC_SERVICE` as the service. It never reads identity
+from headers, query parameters or the body. A missing subject, business or
+application, missing PARC configuration, a transport error, a timeout or an
+unreadable answer denies access.
+
+## Ownership And Audit
+
+`PARC_INTERNAL_API_KEY` authenticates this service to PARC transport. It is not
+the user's authorization and must never be treated as an allow decision. PARC
+decides the requested service capability; it does not own
+business truth.
+
+Owner invariants still apply after PARC allows access. The owner service must
+record `decisionReference` in the same owner transaction as the protected
+mutation and its outbox/audit record. The guard puts it on the execution
+context as `context.authorizationReference`.
+
+## IAM orchestrator calls
+
+This decision transport does not carry realm, session or relationship
+evidence. Calls authenticated by the IAM orchestrator need PARC's bound
+decision (`ddd recipe platform-parc-bound-authorization`); never list the IAM
+orchestrator's client in `OIDC_AUTHORIZED_CLIENTS` of a service checked here.

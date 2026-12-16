@@ -1,0 +1,55 @@
+import { Injectable, BadRequestException } from "@nestjs/common";
+import { StorageProvider, UploadResult, UploadOptions } from "./storage.interface";
+import { LocalStorageStrategy } from "./strategies/local.strategy";
+import { S3StorageStrategy } from "./strategies/s3.strategy";
+
+@Injectable()
+export class UploadService {
+  private readonly storageProvider: StorageProvider;
+
+  constructor() {
+    const storageType = process.env.STORAGE_TYPE || "local";
+    this.storageProvider =
+      storageType === "s3" ? new S3StorageStrategy() : new LocalStorageStrategy();
+  }
+
+  async uploadFile(
+    file: Express.Multer.File,
+    options: UploadOptions = {}
+  ): Promise<UploadResult> {
+    this.validateFile(file, options);
+    return this.storageProvider.upload(file, options.path);
+  }
+
+  async uploadFiles(
+    files: Express.Multer.File[],
+    options: UploadOptions = {}
+  ): Promise<UploadResult[]> {
+    return Promise.all(files.map((file) => this.uploadFile(file, options)));
+  }
+
+  async deleteFile(fileKey: string): Promise<void> {
+    return this.storageProvider.delete(fileKey);
+  }
+
+  async getSignedUrl(fileKey: string, expiresIn?: number): Promise<string> {
+    return this.storageProvider.getSignedUrl(fileKey, expiresIn);
+  }
+
+  private validateFile(file: Express.Multer.File, options: UploadOptions): void {
+    if (options.maxSize && file.size > options.maxSize) {
+      throw new BadRequestException(
+        `File size exceeds maximum allowed size of ${options.maxSize} bytes`
+      );
+    }
+
+    if (
+      options.allowedMimeTypes &&
+      !options.allowedMimeTypes.includes(file.mimetype)
+    ) {
+      throw new BadRequestException(
+        `File type ${file.mimetype} is not allowed. Allowed types: ${options.allowedMimeTypes.join(", ")}`
+      );
+    }
+  }
+}

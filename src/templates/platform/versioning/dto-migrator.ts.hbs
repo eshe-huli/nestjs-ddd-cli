@@ -1,0 +1,146 @@
+import { Injectable, Logger } from '@nestjs/common';
+
+/**
+ * DTO Migrator
+ * Handles transformation between different API versions
+ */
+@Injectable()
+export class DtoMigrator {
+  private readonly logger = new Logger(DtoMigrator.name);
+  private readonly migrations = new Map<string, MigrationDefinition[]>();
+
+  /**
+   * Register a migration between versions
+   */
+  register<TFrom, TTo>(
+    dtoName: string,
+    fromVersion: string,
+    toVersion: string,
+    migrate: (data: TFrom) => TTo,
+    rollback?: (data: TTo) => TFrom,
+  ): void {
+    const key = `${dtoName}:${fromVersion}:${toVersion}`;
+    const existing = this.migrations.get(dtoName) || [];
+
+    existing.push({
+      fromVersion,
+      toVersion,
+      migrate,
+      rollback,
+    });
+
+    this.migrations.set(dtoName, existing);
+    this.logger.debug(`Registered migration: ${key}`);
+  }
+
+  /**
+   * Migrate DTO from one version to another
+   */
+  migrate<T>(dtoName: string, data: any, fromVersion: string, toVersion: string): T {
+    if (fromVersion === toVersion) {
+      return data as T;
+    }
+
+    const migrations = this.migrations.get(dtoName);
+    if (!migrations) {
+      this.logger.warn(`No migrations found for ${dtoName}`);
+      return data as T;
+    }
+
+    // Find migration path
+    const path = this.findMigrationPath(migrations, fromVersion, toVersion);
+    if (!path.length) {
+      throw new Error(`No migration path found from v${fromVersion} to v${toVersion} for ${dtoName}`);
+    }
+
+    // Apply migrations in sequence
+    let result = data;
+    for (const migration of path) {
+      result = migration.migrate(result);
+    }
+
+    return result as T;
+  }
+
+  /**
+   * Rollback DTO from newer version to older
+   */
+  rollback<T>(dtoName: string, data: any, fromVersion: string, toVersion: string): T {
+    if (fromVersion === toVersion) {
+      return data as T;
+    }
+
+    const migrations = this.migrations.get(dtoName);
+    if (!migrations) {
+      return data as T;
+    }
+
+    // Find rollback path (reverse)
+    const path = this.findMigrationPath(migrations, toVersion, fromVersion);
+    if (!path.length) {
+      throw new Error(`No rollback path found from v${fromVersion} to v${toVersion} for ${dtoName}`);
+    }
+
+    // Apply rollbacks in reverse sequence
+    let result = data;
+    for (const migration of path.reverse()) {
+      if (!migration.rollback) {
+        throw new Error(`Rollback not supported for ${dtoName} migration`);
+      }
+      result = migration.rollback(result);
+    }
+
+    return result as T;
+  }
+
+  private findMigrationPath(
+    migrations: MigrationDefinition[],
+    fromVersion: string,
+    toVersion: string,
+  ): MigrationDefinition[] {
+    // Simple linear path finding (for more complex scenarios, use graph algorithms)
+    const path: MigrationDefinition[] = [];
+    let currentVersion = fromVersion;
+
+    while (currentVersion !== toVersion) {
+      const migration = migrations.find(m => m.fromVersion === currentVersion);
+      if (!migration) break;
+
+      path.push(migration);
+      currentVersion = migration.toVersion;
+    }
+
+    return path;
+  }
+}
+
+interface MigrationDefinition {
+  fromVersion: string;
+  toVersion: string;
+  migrate: (data: any) => any;
+  rollback?: (data: any) => any;
+}
+
+/**
+ * DTO version decorator
+ */
+export function DtoVersion(version: string): ClassDecorator {
+  return function (target: Function) {
+    Reflect.defineMetadata('dtoVersion', version, target);
+  };
+}
+
+/**
+ * Property migration decorator
+ */
+export function Migrated(options: {
+  from?: string;
+  to?: string;
+  transformer?: (value: any) => any;
+}): PropertyDecorator {
+  return function (target: Object, propertyKey: string | symbol) {
+    const existing = Reflect.getMetadata('migratedProperties', target.constructor) || [];
+    existing.push({ propertyKey, ...options });
+    Reflect.defineMetadata('migratedProperties', existing, target.constructor);
+  };
+}

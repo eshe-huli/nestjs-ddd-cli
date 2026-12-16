@@ -1,0 +1,133 @@
+import { Injectable, Logger, Type } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { DomainEvent, EventHandler } from './event.types';
+
+export interface IEventBus {
+  publish<T>(event: DomainEvent<T>): Promise<void>;
+  publishAll(events: DomainEvent[]): Promise<void>;
+  subscribe<T>(eventType: string, handler: EventHandler<T>): void;
+  unsubscribe(eventType: string, handler: EventHandler): void;
+}
+
+/**
+ * Simple in-process event bus
+ */
+@Injectable()
+export class EventBus implements IEventBus {
+  private readonly logger = new Logger(EventBus.name);
+  private handlers: Map<string, Set<EventHandler>> = new Map();
+
+  constructor(private readonly moduleRef: ModuleRef) {}
+
+  async publish<T>(event: DomainEvent<T>): Promise<void> {
+    const handlers = this.handlers.get(event.eventType);
+    if (!handlers || handlers.size === 0) {
+      this.logger.debug(`No handlers for event type: ${event.eventType}`);
+      return;
+    }
+
+    this.logger.debug(`Publishing event ${event.eventType} to ${handlers.size} handlers`);
+
+    const promises = Array.from(handlers).map(async (handler) => {
+      try {
+        await handler(event);
+      } catch (error) {
+        this.logger.error(
+          `Error in event handler for ${event.eventType}: ${(error as Error).message}`,
+          (error as Error).stack
+        );
+      }
+    });
+
+    await Promise.all(promises);
+  }
+
+  async publishAll(events: DomainEvent[]): Promise<void> {
+    for (const event of events) {
+      await this.publish(event);
+    }
+  }
+
+  subscribe<T>(eventType: string, handler: EventHandler<T>): void {
+    if (!this.handlers.has(eventType)) {
+      this.handlers.set(eventType, new Set());
+    }
+    this.handlers.get(eventType)!.add(handler);
+    this.logger.debug(`Subscribed handler to event type: ${eventType}`);
+  }
+
+  unsubscribe(eventType: string, handler: EventHandler): void {
+    const handlers = this.handlers.get(eventType);
+    if (handlers) {
+      handlers.delete(handler);
+    }
+  }
+
+  /**
+   * Register a handler class
+   */
+  registerHandler(handler: Type<IEventHandler>): void {
+    const instance = this.moduleRef.get(handler, { strict: false });
+    const eventTypes = Reflect.getMetadata('event:handles', handler) || [];
+
+    for (const eventType of eventTypes) {
+      this.subscribe(eventType, instance.handle.bind(instance));
+    }
+  }
+}
+
+/**
+ * Event handler interface
+ */
+export interface IEventHandler<T = any> {
+  handle(event: DomainEvent<T>): Promise<void> | void;
+}
+
+/**
+ * Decorator to mark a class as an event handler
+ */
+export function EventsHandler(...eventTypes: string[]): ClassDecorator {
+  return (target) => {
+    Reflect.defineMetadata('event:handles', eventTypes, target);
+  };
+}
+
+/**
+ * Event bus with retry support
+ */
+@Injectable()
+export class RetryableEventBus extends EventBus {
+  private readonly maxRetries = 3;
+  private readonly retryDelay = 1000;
+
+  async publish<T>(event: DomainEvent<T>): Promise<void> {
+    const handlers = this['handlers'].get(event.eventType);
+    if (!handlers || handlers.size === 0) return;
+
+    const promises = Array.from(handlers).map(async (handler) => {
+      let lastError: Error | undefined;
+
+      for (let attempt = 0; attempt < this.maxRetries; attempt++) {
+        try {
+          await handler(event);
+          return;
+        } catch (error) {
+          lastError = error as Error;
+          if (attempt < this.maxRetries - 1) {
+            await this.delay(this.retryDelay * Math.pow(2, attempt));
+          }
+        }
+      }
+
+      this['logger'].error(
+        `Failed to handle event ${event.eventType} after ${this.maxRetries} attempts: ${lastError?.message}`
+      );
+    });
+
+    await Promise.all(promises);
+  }
+
+  private delay(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+}

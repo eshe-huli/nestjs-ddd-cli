@@ -1,0 +1,11 @@
+import { ApiPropertyOptional } from "@nestjs/swagger";
+import { IsIn, IsOptional } from "class-validator";
+import { PageQueryDto } from "@platform/http/dto/page-query.dto";
+import { {{e.pascal}}SortField } from "{{a.readModel.importPath}}";
+
+export class {{a.listFilter.className}} extends PageQueryDto {
+  @ApiPropertyOptional({ enum: Object.values({{e.pascal}}SortField), default: {{e.pascal}}SortField.CreatedAt })
+  @IsOptional()
+  @IsIn(Object.values({{e.pascal}}SortField))
+  sortBy: {{e.pascal}}SortField = {{e.pascal}}SortField.CreatedAt;
+}

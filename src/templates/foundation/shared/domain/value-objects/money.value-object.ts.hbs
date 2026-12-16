@@ -1,0 +1,132 @@
+import { CurrencyMismatchError } from "@shared/domain/errors/currency-mismatch.error";
+import { InvalidMoneyError } from "@shared/domain/errors/invalid-money.error";
+import { ValueObject } from "@shared/domain/value-objects/value-object.base";
+import {
+  CURRENCY_MINOR_UNITS,
+  CurrencyCode,
+  isCurrencyCode,
+} from "@shared/domain/vocabularies/currency-code.vocabulary";
+
+const DECIMAL_AMOUNT = /^(-?)(\d+)(?:\.(\d+))?$/;
+
+interface MoneyProps {
+  minorUnits: bigint;
+  currency: CurrencyCode;
+}
+
+/**
+ * An exact amount in integer minor units with its currency (TYPE). Never a
+ * float: 19.99 USD is 1999n and 1 500 XOF is 1500n. Amounts in different
+ * currencies never combine.
+ */
+export class MoneyValueObject extends ValueObject<MoneyProps> {
+  private constructor(props: MoneyProps) {
+    super(props);
+  }
+
+  static ofMinorUnits(minorUnits: bigint, currency: CurrencyCode): MoneyValueObject {
+    return new MoneyValueObject({ minorUnits, currency });
+  }
+
+  static zero(currency: CurrencyCode): MoneyValueObject {
+    return new MoneyValueObject({ minorUnits: 0n, currency });
+  }
+
+  /**
+   * Parses exact decimal text such as "19.99" or "1500". Refuses more decimal
+   * places than the currency has instead of rounding them away.
+   */
+  static fromDecimal(amount: string, currency: string): MoneyValueObject {
+    if (!isCurrencyCode(currency)) {
+      throw new InvalidMoneyError("The currency is not supported");
+    }
+    const match = DECIMAL_AMOUNT.exec(amount);
+    if (!match) {
+      throw new InvalidMoneyError("The amount must be decimal text such as 19.99");
+    }
+    const [, sign, whole, fraction = ""] = match;
+    const digits = CURRENCY_MINOR_UNITS[currency];
+    if (fraction.length > digits) {
+      throw new InvalidMoneyError(`${currency} amounts have at most ${digits} decimal places`);
+    }
+    const magnitude = BigInt(whole + fraction.padEnd(digits, "0"));
+    return new MoneyValueObject({ minorUnits: sign === "-" ? -magnitude : magnitude, currency });
+  }
+
+  get minorUnits(): bigint {
+    return this.props.minorUnits;
+  }
+
+  get currency(): CurrencyCode {
+    return this.props.currency;
+  }
+
+  add(other: MoneyValueObject): MoneyValueObject {
+    this.assertSameCurrency(other);
+    return MoneyValueObject.ofMinorUnits(this.minorUnits + other.minorUnits, this.currency);
+  }
+
+  subtract(other: MoneyValueObject): MoneyValueObject {
+    this.assertSameCurrency(other);
+    return MoneyValueObject.ofMinorUnits(this.minorUnits - other.minorUnits, this.currency);
+  }
+
+  times(factor: bigint): MoneyValueObject {
+    return MoneyValueObject.ofMinorUnits(this.minorUnits * factor, this.currency);
+  }
+
+  /**
+   * Splits a non-negative amount by integer ratios without losing a minor
+   * unit: what integer division leaves over goes one unit at a time to the
+   * first shares.
+   */
+  allocate(ratios: readonly bigint[]): MoneyValueObject[] {
+    const total = ratios.reduce((sum, ratio) => sum + ratio, 0n);
+    if (ratios.length === 0 || total <= 0n || ratios.some((ratio) => ratio < 0n)) {
+      throw new InvalidMoneyError("Allocation ratios must be non-negative and sum to more than zero");
+    }
+    if (this.minorUnits < 0n) {
+      throw new InvalidMoneyError("Only a non-negative amount can be allocated");
+    }
+    const shares = ratios.map((ratio) => (this.minorUnits * ratio) / total);
+    const remainder = this.minorUnits - shares.reduce((sum, share) => sum + share, 0n);
+    return shares.map((share, index) =>
+      MoneyValueObject.ofMinorUnits(BigInt(index) < remainder ? share + 1n : share, this.currency),
+    );
+  }
+
+  isZero(): boolean {
+    return this.minorUnits === 0n;
+  }
+
+  isNegative(): boolean {
+    return this.minorUnits < 0n;
+  }
+
+  isPositive(): boolean {
+    return this.minorUnits > 0n;
+  }
+
+  /**
+   * Exact decimal text such as "19.99" or "1500", for contracts and numeric
+   * columns. Formatting for people belongs to the client.
+   */
+  toDecimalString(): string {
+    const digits = CURRENCY_MINOR_UNITS[this.currency];
+    const negative = this.minorUnits < 0n;
+    const units = (negative ? -this.minorUnits : this.minorUnits).toString().padStart(digits + 1, "0");
+    const whole = digits === 0 ? units : units.slice(0, -digits);
+    const fraction = digits === 0 ? "" : `.${units.slice(-digits)}`;
+    return `${negative ? "-" : ""}${whole}${fraction}`;
+  }
+
+  toPrimitive(): { amount: string; currency: CurrencyCode } {
+    return { amount: this.toDecimalString(), currency: this.currency };
+  }
+
+  private assertSameCurrency(other: MoneyValueObject): void {
+    if (other.currency !== this.currency) {
+      throw new CurrencyMismatchError(this.currency, other.currency);
+    }
+  }
+}

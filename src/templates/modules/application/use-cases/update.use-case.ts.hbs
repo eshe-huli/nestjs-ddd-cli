@@ -1,0 +1,58 @@
+import { Inject, Injectable } from "@nestjs/common";
+import { type ExecutionContext{{#if tenant}}, requireTenantId{{/if}} } from "@shared/application/context/execution.context";
+import { CLOCK, type ClockPort } from "@shared/application/ports/clock.port";
+import { EVENT_BUS, type EventBusPort } from "@shared/application/ports/event-bus.port";
+import { UNIT_OF_WORK, type UnitOfWorkPort } from "@shared/application/ports/unit-of-work.port";
+import { {{a.aggregate.className}}, type {{e.pascal}}Changes } from "{{a.aggregate.importPath}}";
+import { {{a.notFoundError.className}} } from "{{a.notFoundError.importPath}}";
+{{#each uniqueUpdateFields}}
+import { {{this.errorClass}} } from "{{this.errorImport}}";
+{{/each}}
+import { {{a.repositoryPort.token}}, type {{a.repositoryPort.className}} } from "{{a.repositoryPort.importPath}}";
+{{#unless publicId}}
+import { {{a.idVo.className}} } from "{{a.idVo.importPath}}";
+{{/unless}}
+{{#each uniqueUpdateVocabularies}}
+import { {{this.name}} } from "{{this.importPath}}";
+{{/each}}
+
+/** Changes {{withArticle e.label}}, holding it for the transaction so changes never interleave (EFFECT). */
+@Injectable()
+export class {{a.updateUseCase.className}} {
+  constructor(
+    @Inject({{a.repositoryPort.token}}) private readonly {{e.pluralCamel}}: {{a.repositoryPort.className}},
+    @Inject(CLOCK) private readonly clock: ClockPort,
+    @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWorkPort,
+    @Inject(EVENT_BUS) private readonly events: EventBusPort,
+  ) {}
+
+  async execute({{e.camel}}Id: string, changes: {{e.pascal}}Changes, context: ExecutionContext): Promise<void> {
+    await this.unitOfWork.run(async () => {
+      const {{e.camel}} = await this.lock({{e.camel}}Id{{#if tenant}}, context{{/if}});
+{{#each uniqueUpdateFields}}
+      if (changes.{{this.name}} !== undefined{{#if this.isOptional}} && changes.{{this.name}} !== null{{/if}} && changes.{{this.name}} !== {{../e.camel}}.{{this.name}}) {
+        await this.assert{{this.pascal}}Free({{#if ../tenant}}{{../e.camel}}.tenantId, {{/if}}changes.{{this.name}});
+      }
+{{/each}}
+      {{e.camel}}.update(changes, this.clock.now());
+      await this.{{e.pluralCamel}}.save({{e.camel}});
+      await this.events.publish({{e.camel}}.pullEvents(), context);
+    });
+  }
+
+  private async lock({{e.camel}}Id: string{{#if tenant}}, context: ExecutionContext{{/if}}): Promise<{{a.aggregate.className}}> {
+    const {{e.camel}} = await this.{{e.pluralCamel}}.{{lockMethod}}({{lockArg}});
+    if ({{e.camel}} === null{{#if tenant}} || !{{e.camel}}.belongsTo(requireTenantId(context)){{/if}}) {
+      throw new {{a.notFoundError.className}}();
+    }
+    return {{e.camel}};
+  }
+{{#each uniqueUpdateFields}}
+
+  private async assert{{this.pascal}}Free({{this.findParams}}): Promise<void> {
+    if ((await this.{{../e.pluralCamel}}.{{this.findMethod}}({{this.findArgs}})) !== null) {
+      throw new {{this.errorClass}}();
+    }
+  }
+{{/each}}
+}

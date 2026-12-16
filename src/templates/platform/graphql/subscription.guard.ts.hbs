@@ -1,0 +1,69 @@
+import { CanActivate, ExecutionContext, Injectable, Logger } from '@nestjs/common';
+import { GqlExecutionContext } from '@nestjs/graphql';
+import { Observable } from 'rxjs';
+
+/**
+ * Guard for GraphQL subscriptions
+ * Validates connection parameters and authentication
+ */
+@Injectable()
+export class SubscriptionGuard implements CanActivate {
+  private readonly logger = new Logger(SubscriptionGuard.name);
+
+  canActivate(
+    context: ExecutionContext,
+  ): boolean | Promise<boolean> | Observable<boolean> {
+    const gqlContext = GqlExecutionContext.create(context);
+    const ctx = gqlContext.getContext();
+
+    // For WebSocket connections, check connection params
+    if (ctx.connection) {
+      return this.validateConnection(ctx.connection);
+    }
+
+    // For regular subscriptions
+    return this.validateSubscription(ctx);
+  }
+
+  private validateConnection(connection: any): boolean {
+    const { context } = connection;
+
+    // Check if authentication is required
+    if (process.env.REQUIRE_SUBSCRIPTION_AUTH === 'true') {
+      if (!context?.user) {
+        this.logger.warn('Subscription connection rejected: no authenticated user');
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  private validateSubscription(ctx: any): boolean {
+    // Add custom validation logic here
+    // Example: check rate limits, validate permissions, etc.
+    return true;
+  }
+}
+
+/**
+ * Decorator to require specific permission for subscription
+ */
+export function RequireSubscriptionPermission(permission: string): MethodDecorator {
+  return (target, propertyKey, descriptor) => {
+    const originalMethod = descriptor.value as Function;
+
+    (descriptor as any).value = function (...args: any[]) {
+      const context = args.find((arg) => arg?.connection || arg?.req);
+      const user = context?.connection?.context?.user || context?.req?.user;
+
+      if (!user?.permissions?.includes(permission)) {
+        throw new Error(`Permission denied: ${permission} required`);
+      }
+
+      return originalMethod.apply(this, args);
+    };
+
+    return descriptor;
+  };
+}

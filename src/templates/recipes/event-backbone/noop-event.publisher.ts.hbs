@@ -1,0 +1,13 @@
+import { Injectable, Logger } from "@nestjs/common";
+import { EventBackboneEnvelope, EventBackbonePublisher } from "../event-backbone.types";
+
+@Injectable()
+export class NoopEventPublisher implements EventBackbonePublisher {
+  private readonly logger = new Logger(NoopEventPublisher.name);
+
+  async publish(envelope: EventBackboneEnvelope): Promise<void> {
+    this.logger.debug(
+      "Event backbone publish skipped because transport is none: " + envelope.type,
+    );
+  }
+}

@@ -1,0 +1,23 @@
+import type { PageRequest } from "@shared/application/pagination/page-request";
+
+export interface Page<TItem> {
+  readonly items: readonly TItem[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly total: number;
+}
+
+export function pageOf<TItem>(
+  items: readonly TItem[],
+  request: PageRequest<string>,
+  total: number,
+): Page<TItem> {
+  return { items, page: request.page, pageSize: request.pageSize, total };
+}
+
+export function mapPage<TItem, TResult>(
+  page: Page<TItem>,
+  map: (item: TItem) => TResult,
+): Page<TResult> {
+  return { ...page, items: page.items.map(map) };
+}

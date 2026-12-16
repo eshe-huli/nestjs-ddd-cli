@@ -1,0 +1,27 @@
+import { Global, Module } from "@nestjs/common";
+import { TypeOrmModule } from "@nestjs/typeorm";
+import { UNIT_OF_WORK } from "@shared/application/ports/unit-of-work.port";
+import { APP_CONFIG, type AppConfig } from "@platform/config/app.config";
+import { PlatformConfigModule } from "@platform/config/config.module";
+import { TypeOrmTransactionContext } from "@platform/database/typeorm-transaction.context";
+import { TypeOrmUnitOfWorkAdapter } from "@platform/database/typeorm-unit-of-work.adapter";
+
+@Global()
+@Module({
+  imports: [
+    TypeOrmModule.forRootAsync({
+      imports: [PlatformConfigModule],
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig) => ({
+        type: "postgres" as const,
+        url: config.database.url,
+        autoLoadEntities: true,
+        synchronize: false,
+        migrationsRun: false,
+      }),
+    }),
+  ],
+  providers: [TypeOrmTransactionContext, { provide: UNIT_OF_WORK, useClass: TypeOrmUnitOfWorkAdapter }],
+  exports: [TypeOrmTransactionContext, UNIT_OF_WORK],
+})
+export class DatabaseModule {}

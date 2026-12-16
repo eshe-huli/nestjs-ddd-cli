@@ -2,6 +2,7 @@ import * as path from 'path';
 import chalk from 'chalk';
 import { ensureDir, fileExists, readTemplate, writeFile } from '../../utils/file.utils';
 import { applyPlatformContextRecipe } from './platform-context.recipe';
+import { layoutPath } from '../../layout/layout';
 
 interface RecipeTemplate {
   source: string;
@@ -12,40 +13,37 @@ const recipeTemplates: readonly RecipeTemplate[] = [
   {
     source: 'service-access-request-context.config.ts.hbs',
     target:
-      'src/shared/auth/platform-service-access-request-context/service-access-request-context.config.ts',
+      'src/connectors/service-access/request-context/service-access-request-context.config.ts',
   },
   {
     source: 'request-context-introspection.types.ts.hbs',
-    target:
-      'src/shared/auth/platform-service-access-request-context/request-context-introspection.types.ts',
+    target: 'src/connectors/service-access/request-context/request-context-introspection.types.ts',
   },
   {
     source: 'request-context-introspection.parser.ts.hbs',
-    target:
-      'src/shared/auth/platform-service-access-request-context/request-context-introspection.parser.ts',
+    target: 'src/connectors/service-access/request-context/request-context-introspection.parser.ts',
   },
   {
     source: 'request-context-headers.ts.hbs',
-    target: 'src/shared/auth/platform-service-access-request-context/request-context-headers.ts',
+    target: 'src/connectors/service-access/request-context/request-context-headers.ts',
   },
   {
     source: 'service-access-request-context.client.ts.hbs',
     target:
-      'src/shared/auth/platform-service-access-request-context/service-access-request-context.client.ts',
+      'src/connectors/service-access/request-context/service-access-request-context.client.ts',
   },
   {
     source: 'service-access-request-context.guard.ts.hbs',
-    target:
-      'src/shared/auth/platform-service-access-request-context/service-access-request-context.guard.ts',
+    target: 'src/connectors/service-access/request-context/service-access-request-context.guard.ts',
   },
   {
     source: 'service-access-request-context.module.ts.hbs',
     target:
-      'src/shared/auth/platform-service-access-request-context/service-access-request-context.module.ts',
+      'src/connectors/service-access/request-context/service-access-request-context.module.ts',
   },
   {
     source: 'index.ts.hbs',
-    target: 'src/shared/auth/platform-service-access-request-context/index.ts',
+    target: 'src/connectors/service-access/request-context/index.ts',
   },
   {
     source: 'docs.md.hbs',
@@ -65,7 +63,7 @@ export async function applyPlatformServiceAccessRequestContextRecipe(
 
   for (const template of recipeTemplates) {
     const content = await readTemplate(path.join(templatePath, template.source));
-    await writeFile(path.join(basePath, template.target), content);
+    await writeFile(layoutPath(basePath, template.target), content);
   }
 
   const envExamplePath = path.join(basePath, '.env.example');

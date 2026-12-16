@@ -1,0 +1,35 @@
+import type { AuthenticatedPrincipal } from "@platform/http/request-scope";
+import { isProcessingMode, type ProcessingMode } from "@shared/domain/vocabularies/processing-mode.vocabulary";
+import type { VerifiedOidcAccessToken } from "@platform/auth/oidc-resource-server/oidc-access-token-verifier";
+
+export const OIDC_PRINCIPAL_MAPPING = Symbol("OIDC_PRINCIPAL_MAPPING");
+
+/** Which verified claims name the tenant and the mode; set per deployment and validated at boot. */
+export interface OidcPrincipalMapping {
+  readonly tenantClaim: string | null;
+  /** The claim carrying "live" or "sandbox"; null when the whole deployment runs one mode. */
+  readonly modeClaim: string | null;
+  readonly deploymentMode: ProcessingMode | null;
+}
+
+/**
+ * The request's principal from a verified access token (EDGE). Everything
+ * comes from verified claims: the subject, the authorized client, the tenant
+ * and the mode. A claim of the wrong shape refuses the token.
+ */
+export function toPrincipal(token: VerifiedOidcAccessToken, mapping: OidcPrincipalMapping): AuthenticatedPrincipal {
+  const tenant = mapping.tenantClaim === null ? undefined : token[mapping.tenantClaim];
+  if (tenant !== undefined && (typeof tenant !== "string" || tenant.trim() === "")) {
+    throw new Error("The tenant claim is not a non-empty string");
+  }
+  const mode = mapping.modeClaim === null ? mapping.deploymentMode : token[mapping.modeClaim];
+  if (typeof mode !== "string" || !isProcessingMode(mode)) {
+    throw new Error("The token names no processing mode");
+  }
+  return {
+    principalId: token.sub,
+    tenantId: tenant ?? null,
+    applicationId: token.azp,
+    mode,
+  };
+}

@@ -1,0 +1,54 @@
+import { Module, Global, DynamicModule, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { TraceInterceptor } from './trace.interceptor';
+import { initTracing, shutdownTracing, TracingConfig } from './tracing.setup';
+import { MetricsRegistry, metricsRegistry } from './metrics';
+
+export interface ObservabilityModuleOptions {
+  tracing?: Partial<TracingConfig>;
+  enableHttpTracing?: boolean;
+}
+
+@Global()
+@Module({})
+export class ObservabilityModule implements OnModuleInit, OnModuleDestroy {
+  static options: ObservabilityModuleOptions = {};
+
+  static forRoot(options: ObservabilityModuleOptions = {}): DynamicModule {
+    this.options = options;
+
+    const providers: any[] = [
+      {
+        provide: 'OBSERVABILITY_OPTIONS',
+        useValue: options,
+      },
+      {
+        provide: MetricsRegistry,
+        useValue: metricsRegistry,
+      },
+    ];
+
+    if (options.enableHttpTracing !== false) {
+      providers.push({
+        provide: APP_INTERCEPTOR,
+        useClass: TraceInterceptor,
+      });
+    }
+
+    return {
+      module: ObservabilityModule,
+      providers,
+      exports: [MetricsRegistry],
+    };
+  }
+
+  async onModuleInit() {
+    if (ObservabilityModule.options.tracing) {
+      await initTracing(ObservabilityModule.options.tracing);
+    }
+  }
+
+  async onModuleDestroy() {
+    await shutdownTracing();
+  }
+}

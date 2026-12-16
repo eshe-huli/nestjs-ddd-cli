@@ -1,0 +1,5 @@
+/**
+ * {{p.label}}'s own wire types, in its words (MODEL). Add one interface per
+ * request and response from {{p.label}}'s documentation; modules never see them.
+ */
+export type {{p.pascal}}Payload = Readonly<Record<string, unknown>>;

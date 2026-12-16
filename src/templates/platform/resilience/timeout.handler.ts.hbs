@@ -1,0 +1,118 @@
+/**
+ * Timeout Handler Implementation
+ * Prevents hanging operations with configurable timeouts
+ */
+
+import { Logger } from '@nestjs/common';
+
+export interface TimeoutOptions {
+  timeout: number; // ms
+  onTimeout?: () => void;
+  message?: string;
+}
+
+export class TimeoutHandler {
+  private readonly logger = new Logger(TimeoutHandler.name);
+
+  async execute<T>(fn: () => Promise<T>, options: TimeoutOptions): Promise<T> {
+    const { timeout, onTimeout, message } = options;
+
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        onTimeout?.();
+        reject(new TimeoutError(message || `Operation timed out after ${timeout}ms`));
+      }, timeout);
+
+      fn()
+        .then(result => {
+          clearTimeout(timer);
+          resolve(result);
+        })
+        .catch(error => {
+          clearTimeout(timer);
+          reject(error);
+        });
+    });
+  }
+}
+
+export class TimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TimeoutError';
+  }
+}
+
+/**
+ * Execute with timeout
+ */
+export function withTimeout<T>(
+  fn: () => Promise<T>,
+  timeout: number,
+  message?: string,
+): Promise<T> {
+  return new TimeoutHandler().execute(fn, { timeout, message });
+}
+
+/**
+ * Timeout decorator factory
+ */
+export function Timeout(ms: number, message?: string): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    const originalMethod = descriptor.value;
+    const handler = new TimeoutHandler();
+
+    descriptor.value = async function (...args: any[]) {
+      return handler.execute(
+        () => originalMethod.apply(this, args),
+        { timeout: ms, message: message || `${String(propertyKey)} timed out after ${ms}ms` },
+      );
+    };
+
+    return descriptor;
+  };
+}
+
+/**
+ * Race multiple promises with timeout
+ */
+export async function raceWithTimeout<T>(
+  promises: Promise<T>[],
+  timeout: number,
+): Promise<T> {
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new TimeoutError(`Race timed out after ${timeout}ms`)), timeout);
+  });
+
+  return Promise.race([...promises, timeoutPromise]);
+}
+
+/**
+ * Deadline-based timeout
+ */
+export class Deadline {
+  private readonly deadline: number;
+
+  constructor(timeout: number) {
+    this.deadline = Date.now() + timeout;
+  }
+
+  get remaining(): number {
+    return Math.max(0, this.deadline - Date.now());
+  }
+
+  get exceeded(): boolean {
+    return Date.now() > this.deadline;
+  }
+
+  async execute<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.exceeded) {
+      throw new TimeoutError('Deadline already exceeded');
+    }
+    return withTimeout(fn, this.remaining);
+  }
+}

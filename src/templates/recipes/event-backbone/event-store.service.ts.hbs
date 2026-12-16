@@ -1,0 +1,141 @@
+import { randomUUID } from "crypto";
+import { Injectable } from "@nestjs/common";
+import { DataSource, EntityManager, MoreThan } from "typeorm";
+import {
+  AppendDomainEventsInput,
+  StoredDomainEvent,
+} from "./event-backbone.types";
+import { EventStreamConcurrencyError } from "./event-backbone.errors";
+import { EventStoreOrmEntity } from "./entities/event-store.orm-entity";
+import { ProjectionCheckpointOrmEntity } from "./entities/projection-checkpoint.orm-entity";
+
+@Injectable()
+export class EventStoreService {
+  constructor(private readonly dataSource: DataSource) {}
+
+  async append(
+    input: AppendDomainEventsInput,
+    manager: EntityManager,
+  ): Promise<StoredDomainEvent[]> {
+    this.assertActiveTransaction(manager);
+
+    const currentVersion = await this.currentVersion(input.streamId, manager);
+    if (
+      typeof input.expectedVersion === "number" &&
+      input.expectedVersion !== currentVersion
+    ) {
+      throw new EventStreamConcurrencyError(
+        input.streamId,
+        input.expectedVersion,
+        currentVersion,
+      );
+    }
+
+    const repository = manager.getRepository(EventStoreOrmEntity);
+    const entities = input.events.map((event, index) =>
+      repository.create({
+        eventId: randomUUID(),
+        reference: event.reference ?? null,
+        streamId: input.streamId,
+        version: currentVersion + index + 1,
+        type: event.type,
+        aggregateType: event.aggregateType,
+        aggregateId: event.aggregateId,
+        payload: event.payload,
+        metadata: event.metadata ?? {},
+        occurredAt: event.occurredAt ?? new Date(),
+      }),
+    );
+
+    try {
+      const saved = await repository.save(entities);
+      return saved.map((entity) => this.toStoredEvent(entity));
+    } catch (error) {
+      if (!this.isUniqueViolation(error)) {
+        throw error;
+      }
+
+      throw new EventStreamConcurrencyError(
+        input.streamId,
+        input.expectedVersion,
+        currentVersion,
+      );
+    }
+  }
+
+  async currentVersion(streamId: string, manager?: EntityManager): Promise<number> {
+    const repository = (manager ?? this.dataSource.manager).getRepository(EventStoreOrmEntity);
+    const latest = await repository.findOne({
+      where: { streamId },
+      order: { version: "DESC" },
+    });
+
+    return latest?.version ?? 0;
+  }
+
+  async readStream(streamId: string): Promise<StoredDomainEvent[]> {
+    const events = await this.dataSource.getRepository(EventStoreOrmEntity).find({
+      where: { streamId },
+      order: { version: "ASC" },
+    });
+
+    return events.map((event) => this.toStoredEvent(event));
+  }
+
+  async readAfter(globalSeq: string, limit = 100): Promise<StoredDomainEvent[]> {
+    const events = await this.dataSource.getRepository(EventStoreOrmEntity).find({
+      where: { globalSeq: MoreThan(globalSeq) },
+      order: { globalSeq: "ASC" },
+      take: limit,
+    });
+
+    return events.map((event) => this.toStoredEvent(event));
+  }
+
+  async checkpoint(projection: string, lastSeq: string): Promise<void> {
+    await this.dataSource.getRepository(ProjectionCheckpointOrmEntity).upsert(
+      { projection, lastSeq },
+      ["projection"],
+    );
+  }
+
+  async checkpointFor(projection: string): Promise<string> {
+    const checkpoint = await this.dataSource
+      .getRepository(ProjectionCheckpointOrmEntity)
+      .findOne({ where: { projection } });
+
+    return checkpoint?.lastSeq ?? "0";
+  }
+
+  private assertActiveTransaction(manager: EntityManager): void {
+    if (!manager.queryRunner?.isTransactionActive) {
+      throw new Error("Event store append must run inside an active transaction");
+    }
+  }
+
+  private isUniqueViolation(error: unknown): boolean {
+    return (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { code?: string }).code === "23505"
+    );
+  }
+
+  private toStoredEvent(entity: EventStoreOrmEntity): StoredDomainEvent {
+    return {
+      globalSeq: entity.globalSeq,
+      eventId: entity.eventId,
+      reference: entity.reference,
+      streamId: entity.streamId,
+      version: entity.version,
+      type: entity.type,
+      aggregateType: entity.aggregateType,
+      aggregateId: entity.aggregateId,
+      payload: entity.payload,
+      metadata: entity.metadata,
+      occurredAt: entity.occurredAt,
+      createdAt: entity.createdAt,
+    };
+  }
+}

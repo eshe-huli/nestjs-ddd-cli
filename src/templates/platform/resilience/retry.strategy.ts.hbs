@@ -1,0 +1,149 @@
+/**
+ * Retry Strategy Implementation
+ * Configurable retry logic with backoff strategies
+ */
+
+import { Logger } from '@nestjs/common';
+
+export interface RetryOptions {
+  maxAttempts: number;
+  delay: number; // base delay in ms
+  backoffMultiplier?: number;
+  maxDelay?: number;
+  retryOn?: (error: Error) => boolean;
+  onRetry?: (attempt: number, error: Error, delay: number) => void;
+  jitter?: boolean;
+}
+
+export type BackoffStrategy = 'fixed' | 'exponential' | 'linear' | 'fibonacci';
+
+const DEFAULT_OPTIONS: RetryOptions = {
+  maxAttempts: 3,
+  delay: 1000,
+  backoffMultiplier: 2,
+  maxDelay: 30000,
+  jitter: true,
+};
+
+export class RetryStrategy {
+  private readonly logger = new Logger(RetryStrategy.name);
+  private readonly options: RetryOptions;
+
+  constructor(options: Partial<RetryOptions> = {}) {
+    this.options = { ...DEFAULT_OPTIONS, ...options };
+  }
+
+  async execute<T>(fn: () => Promise<T>): Promise<T> {
+    let lastError: Error | null = null;
+
+    for (let attempt = 1; attempt <= this.options.maxAttempts; attempt++) {
+      try {
+        return await fn();
+      } catch (error) {
+        lastError = error as Error;
+
+        if (attempt === this.options.maxAttempts) {
+          break;
+        }
+
+        if (this.options.retryOn && !this.options.retryOn(lastError)) {
+          throw lastError;
+        }
+
+        const delay = this.calculateDelay(attempt);
+        this.logger.warn(
+          `Attempt ${attempt} failed. Retrying in ${delay}ms...`,
+        );
+
+        this.options.onRetry?.(attempt, lastError, delay);
+        await this.sleep(delay);
+      }
+    }
+
+    throw new RetryExhaustedError(
+      `All ${this.options.maxAttempts} retry attempts failed`,
+      lastError!,
+    );
+  }
+
+  private calculateDelay(attempt: number): number {
+    let delay = this.options.delay * Math.pow(this.options.backoffMultiplier || 2, attempt - 1);
+
+    if (this.options.maxDelay) {
+      delay = Math.min(delay, this.options.maxDelay);
+    }
+
+    if (this.options.jitter) {
+      delay = delay * (0.5 + Math.random());
+    }
+
+    return Math.floor(delay);
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+}
+
+export class RetryExhaustedError extends Error {
+  constructor(message: string, public readonly lastError: Error) {
+    super(message);
+    this.name = 'RetryExhaustedError';
+  }
+}
+
+/**
+ * Retry with exponential backoff
+ */
+export function retryWithBackoff<T>(
+  fn: () => Promise<T>,
+  options?: Partial<RetryOptions>,
+): Promise<T> {
+  return new RetryStrategy(options).execute(fn);
+}
+
+/**
+ * Retry decorator factory
+ */
+export function Retry(options?: Partial<RetryOptions>): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    const originalMethod = descriptor.value;
+    const strategy = new RetryStrategy(options);
+
+    descriptor.value = async function (...args: any[]) {
+      return strategy.execute(() => originalMethod.apply(this, args));
+    };
+
+    return descriptor;
+  };
+}
+
+/**
+ * Fibonacci backoff calculator
+ */
+export function fibonacciDelay(attempt: number, baseDelay: number): number {
+  const fib = [1, 1];
+  for (let i = 2; i <= attempt; i++) {
+    fib[i] = fib[i - 1] + fib[i - 2];
+  }
+  return fib[attempt] * baseDelay;
+}
+
+/**
+ * Check if error is retryable
+ */
+export function isRetryableError(error: Error): boolean {
+  const retryableCodes = ['ECONNRESET', 'ETIMEDOUT', 'ECONNREFUSED', 'EPIPE'];
+  const retryableMessages = ['timeout', 'network', 'connection', '503', '502', '429'];
+
+  if ((error as any).code && retryableCodes.includes((error as any).code)) {
+    return true;
+  }
+
+  const message = error.message.toLowerCase();
+  return retryableMessages.some(m => message.includes(m));
+}

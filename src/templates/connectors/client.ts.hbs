@@ -1,0 +1,70 @@
+import { Inject, Injectable } from "@nestjs/common";
+import type { ProcessingMode } from "@shared/domain/vocabularies/processing-mode.vocabulary";
+import { {{p.constant}}_CONFIG, type {{p.pascal}}Config } from "@connectors/{{p.kebab}}/{{p.kebab}}.config";
+import { {{p.pascal}}CredentialsResolver } from "@connectors/{{p.kebab}}/{{p.kebab}}-credentials.resolver";
+import {
+  {{p.pascal}}OutcomeUnknownError,
+  {{p.pascal}}RateLimitedError,
+  {{p.pascal}}RejectedError,
+} from "@connectors/{{p.kebab}}/{{p.kebab}}.errors";
+import { {{p.pascal}}RateLimitPolicy } from "@connectors/{{p.kebab}}/{{p.kebab}}-rate-limit.policy";
+import { parse{{p.pascal}}Payload } from "@connectors/{{p.kebab}}/{{p.kebab}}-payload.parser";
+import type { {{p.pascal}}Payload } from "@connectors/{{p.kebab}}/{{p.kebab}}.payloads";
+import { {{p.pascal}}RequestSigner } from "@connectors/{{p.kebab}}/{{p.kebab}}-request.signer";
+
+export interface {{p.pascal}}Request {
+  readonly accountId: string;
+  readonly mode: ProcessingMode;
+  readonly method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  readonly path: string;
+  readonly body?: Readonly<Record<string, unknown>>;
+  /** The operation key of the business operation, on every attempt (EFFECT). */
+  readonly operationKey: string | null;
+}
+
+/** HTTP to {{p.label}}: credentials per account and mode, signature, timeout (PORT, EDGE). */
+@Injectable()
+export class {{p.pascal}}Client {
+  constructor(
+    @Inject({{p.constant}}_CONFIG) private readonly config: {{p.pascal}}Config,
+    private readonly credentials: {{p.pascal}}CredentialsResolver,
+    private readonly signer: {{p.pascal}}RequestSigner,
+    private readonly rateLimit: {{p.pascal}}RateLimitPolicy,
+  ) {}
+
+  async send(request: {{p.pascal}}Request): Promise<{{p.pascal}}Payload> {
+    const credentials = await this.credentials.resolve(request.accountId, request.mode);
+    const body = request.body === undefined ? null : JSON.stringify(request.body);
+    const headers = {
+      "content-type": "application/json",
+      ...this.signer.headersFor(
+        { method: request.method, path: request.path, body, operationKey: request.operationKey },
+        credentials,
+      ),
+    };
+    await this.rateLimit.acquire(request.accountId);
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), this.config.timeoutMs);
+    let response: Response;
+    try {
+      response = await fetch(new URL(request.path, this.config.baseUrl[request.mode]), {
+        method: request.method,
+        headers,
+        body,
+        signal: abort.signal,
+      });
+    } catch {
+      throw new {{p.pascal}}OutcomeUnknownError();
+    } finally {
+      clearTimeout(timer);
+    }
+    const text = await response.text();
+    if (response.status === 429) {
+      throw new {{p.pascal}}RateLimitedError();
+    }
+    if (!response.ok) {
+      throw new {{p.pascal}}RejectedError(response.status);
+    }
+    return parse{{p.pascal}}Payload(text);
+  }
+}

@@ -1,0 +1,25 @@
+import { Inject, Injectable } from "@nestjs/common";
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import { OPERATION_KEY_FACTORY, type OperationKeyFactoryPort } from "@shared/application/ports/operation-key-factory.port";
+import { UNIT_OF_WORK, type UnitOfWorkPort } from "@shared/application/ports/unit-of-work.port";
+import { {{a.state.className}} } from "{{a.state.importPath}}";
+
+/**
+ * {{label}} across steps that fail independently (EFFECT): every attempt of
+ * a step runs under the same operation key, the run's state commits with
+ * the step's outcome, and an unknown outcome is reconciled, never retried blind.
+ */
+@Injectable()
+export class {{a.orchestrator.className}} {
+  constructor(
+    @Inject(OPERATION_KEY_FACTORY) private readonly operationKeys: OperationKeyFactoryPort,
+    @Inject(UNIT_OF_WORK) private readonly unitOfWork: UnitOfWorkPort,
+  ) {}
+
+  async start(businessKey: readonly string[], context: ExecutionContext): Promise<{{a.state.className}}> {
+    const operationKey = this.operationKeys.keyFor("{{operation}}", context.mode, businessKey);
+    return this.unitOfWork.run(async () => {
+      throw new Error(`{{a.orchestrator.className}} is not implemented yet (operation ${operationKey.value})`);
+    });
+  }
+}

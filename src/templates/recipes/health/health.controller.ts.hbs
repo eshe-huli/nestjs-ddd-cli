@@ -1,0 +1,72 @@
+import { Controller, Get } from "@nestjs/common";
+import {
+  HealthCheck,
+  HealthCheckService,
+  HttpHealthIndicator,
+  TypeOrmHealthIndicator,
+  MemoryHealthIndicator,
+  DiskHealthIndicator,
+} from "@nestjs/terminus";
+import { ApiTags, ApiOperation } from "@nestjs/swagger";
+import { SkipThrottle } from "@nestjs/throttler";
+import { Public } from "../auth/decorators/public.decorator";
+
+@ApiTags("Health")
+@Controller("health")
+@SkipThrottle()
+export class HealthController {
+  constructor(
+    private health: HealthCheckService,
+    private http: HttpHealthIndicator,
+    private db: TypeOrmHealthIndicator,
+    private memory: MemoryHealthIndicator,
+    private disk: DiskHealthIndicator
+  ) {}
+
+  @Get()
+  @Public()
+  @HealthCheck()
+  @ApiOperation({ summary: "Basic health check" })
+  check() {
+    return this.health.check([
+      () => this.db.pingCheck("database"),
+    ]);
+  }
+
+  @Get("ready")
+  @Public()
+  @HealthCheck()
+  @ApiOperation({ summary: "Readiness check - is the service ready to receive traffic?" })
+  readiness() {
+    return this.health.check([
+      () => this.db.pingCheck("database"),
+      () => this.memory.checkHeap("memory_heap", 300 * 1024 * 1024), // 300MB
+    ]);
+  }
+
+  @Get("live")
+  @Public()
+  @HealthCheck()
+  @ApiOperation({ summary: "Liveness check - is the service alive?" })
+  liveness() {
+    return this.health.check([
+      () => this.memory.checkRSS("memory_rss", 500 * 1024 * 1024), // 500MB
+    ]);
+  }
+
+  @Get("detailed")
+  @HealthCheck()
+  @ApiOperation({ summary: "Detailed health check with all indicators" })
+  detailed() {
+    return this.health.check([
+      () => this.db.pingCheck("database"),
+      () => this.memory.checkHeap("memory_heap", 300 * 1024 * 1024),
+      () => this.memory.checkRSS("memory_rss", 500 * 1024 * 1024),
+      () =>
+        this.disk.checkStorage("disk", {
+          path: "/",
+          thresholdPercent: 0.9, // 90% threshold
+        }),
+    ]);
+  }
+}

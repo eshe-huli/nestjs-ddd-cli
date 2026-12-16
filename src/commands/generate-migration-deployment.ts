@@ -4,6 +4,7 @@ import chalk from 'chalk';
 import { ensureDir, fileExists, writeGeneratedFile } from '../utils/file.utils';
 import { resolveMigrationOutputPath } from './migration';
 import { loadConfig } from '../utils/config.utils';
+import { renderTemplateSync } from '../generation/render';
 
 export interface MigrationDeploymentOptions {
   path?: string;
@@ -222,89 +223,11 @@ async function assertSafeOutput(filePath: string, dryRun: boolean): Promise<void
 function renderMigrationRunner(migrationRuntimeDirectory: string): string {
   const serializedRuntimeDirectory = JSON.stringify(migrationRuntimeDirectory);
 
-  return `import 'reflect-metadata';
-import * as path from 'node:path';
-import { DataSource, DataSourceOptions } from 'typeorm';
-
-export type MigrationEnvironment = Readonly<Record<string, string | undefined>>;
-
-export function createMigrationDataSourceOptions(
-  environment: MigrationEnvironment = process.env,
-): DataSourceOptions {
-  const databaseUrl = environment.DATABASE_URL?.trim();
-  if (!databaseUrl) {
-    throw new Error('DATABASE_URL is required to run migrations');
-  }
-
-  const sslEnabled = parseBoolean(environment.DATABASE_SSL ?? 'false', 'DATABASE_SSL');
-  const insecureSkipVerify = parseBoolean(
-    environment.DATABASE_SSL_INSECURE_SKIP_VERIFY ?? 'false',
-    'DATABASE_SSL_INSECURE_SKIP_VERIFY',
-  );
-  const certificateAuthority = environment.DATABASE_SSL_CA?.trim();
-
-  if (!sslEnabled && (insecureSkipVerify || certificateAuthority)) {
-    throw new Error(
-      'DATABASE_SSL must be true when DATABASE_SSL_INSECURE_SKIP_VERIFY or DATABASE_SSL_CA is set',
-    );
-  }
-  if (insecureSkipVerify && certificateAuthority) {
-    throw new Error(
-      'DATABASE_SSL_CA cannot be combined with DATABASE_SSL_INSECURE_SKIP_VERIFY=true',
-    );
-  }
-
-  const ssl = sslEnabled
-    ? {
-        rejectUnauthorized: !insecureSkipVerify,
-        ...(certificateAuthority ? { ca: certificateAuthority } : {}),
-      }
-    : false;
-
-  return {
-    type: 'postgres',
-    url: databaseUrl,
-    ssl,
-    synchronize: false,
-    migrationsRun: false,
-    migrationsTableName: 'migrations',
-    migrations: [path.resolve(__dirname, ${serializedRuntimeDirectory}, '*.js')],
-  };
-}
-
-export async function runMigrations(dataSource: DataSource): Promise<void> {
-  await dataSource.initialize();
-  try {
-    await dataSource.runMigrations({ transaction: 'all' });
-  } finally {
-    if (dataSource.isInitialized) {
-      await dataSource.destroy();
-    }
-  }
-}
-
-function parseBoolean(value: string, name: string): boolean {
-  const normalized = value.trim().toLowerCase();
-  if (normalized === 'true') return true;
-  if (normalized === 'false') return false;
-  throw new Error(\`${'${name}'} must be true or false\`);
-}
-
-async function main(): Promise<void> {
-  const dataSource = new DataSource(createMigrationDataSourceOptions());
-  try {
-    await runMigrations(dataSource);
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Unknown migration failure';
-    console.error(\`Migration failed: ${'${message}'}\`);
-    process.exitCode = 1;
-  }
-}
-
-if (require.main === module) {
-  void main(); // NOSONAR -- CommonJS executable entrypoints cannot use top-level await.
-}
-`;
+  return renderTemplateSync('deployment/migrations/migration-runner.hbs', {
+    serializedRuntimeDirectory,
+    value: '${name}',
+    value2: '${message}',
+  });
 }
 
 function renderMigrationJob(options: ResolvedMigrationDeploymentOptions): string {
@@ -318,63 +241,14 @@ function renderMigrationJob(options: ResolvedMigrationDeploymentOptions): string
     ? `            - name: DATABASE_SSL_CA\n              valueFrom:\n                secretKeyRef:\n                  name: ${options.databaseSslCaSecret}\n                  key: ${options.databaseSslCaKey}\n`
     : '';
 
-  return `apiVersion: batch/v1
-kind: Job
-metadata:
-  name: ${options.appName}-migrate
-  labels:
-    app: ${options.appName}
-    app.kubernetes.io/component: database-migration
-  annotations:
-    argocd.argoproj.io/hook: PreSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
-spec:
-  backoffLimit: 2
-  activeDeadlineSeconds: 600
-  ttlSecondsAfterFinished: 3600
-  template:
-    metadata:
-      labels:
-        app: ${options.appName}
-        app.kubernetes.io/component: database-migration
-    spec:
-      automountServiceAccountToken: false
-      restartPolicy: Never
-${pullSecret}      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1001
-        runAsGroup: 1001
-        seccompProfile:
-          type: RuntimeDefault
-      containers:
-        - name: migrate
-          image: ${options.image}
-          imagePullPolicy: IfNotPresent
-          command:
-            - node
-            - dist/migration-runner.js
-          env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: ${options.databaseSecret}
-                  key: ${options.databaseUrlKey}
-${sslSource}            - name: DATABASE_SSL_INSECURE_SKIP_VERIFY
-              value: '${options.databaseSslInsecureSkipVerify ? 'true' : 'false'}'
-${caSource}          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop:
-                - ALL
-          resources:
-            requests:
-              cpu: 10m
-              memory: 64Mi
-              ephemeral-storage: 16Mi
-            limits:
-              cpu: 250m
-              memory: 256Mi
-              ephemeral-storage: 128Mi
-`;
+  return renderTemplateSync('deployment/migrations/migration-job.hbs', {
+    appName: options.appName,
+    pullSecret,
+    image: options.image,
+    databaseSecret: options.databaseSecret,
+    databaseUrlKey: options.databaseUrlKey,
+    sslSource,
+    databaseSslInsecureSkipVerifyText: options.databaseSslInsecureSkipVerify ? 'true' : 'false',
+    caSource,
+  });
 }

@@ -1,0 +1,34 @@
+# BankLink Connector Contract
+
+BankLink is the NestJS control plane. It owns consents, linked accounts, user
+policy, business policy, audit, and service-facing APIs.
+
+Bank connector sidecars own bank-specific transport pain: VPN, mTLS, IP
+allowlisting, SOAP/SFTP/HTTP quirks, and provider health probing.
+
+## Runtime Decision
+
+- Use NestJS for the BankLink core service and any connector whose complexity is
+  mostly business/domain logic.
+- Use Go sidecars for VPN-bound or high-throughput bank adapters where a small
+  static binary, low memory, simple containerization, and explicit network
+  behavior are valuable.
+
+## Required Sidecar Surface
+
+Every sidecar must expose:
+
+- `GET /health/live`
+- `GET /health/ready`
+- `GET /capabilities`
+- `POST /commands/:commandName`
+
+Commands must require an idempotency key and return a normalized
+`BankConnectorResult`. BankLink persists the business request and audit before
+calling the sidecar.
+
+## Ownership Rule
+
+Never put business approval, consent decisions, fee decisions, account ownership,
+or tenant access rules in a sidecar. The sidecar only talks to the bank and
+normalizes the response.

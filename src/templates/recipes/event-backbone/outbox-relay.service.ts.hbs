@@ -1,0 +1,221 @@
+import { Inject, Injectable, Logger } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { Interval } from "@nestjs/schedule";
+import { DataSource } from "typeorm";
+import {
+  EVENT_BACKBONE_ENV,
+  EVENT_BACKBONE_PUBLISHER,
+  EVENT_BACKBONE_TRANSPORT,
+} from "./event-backbone.constants";
+import type {
+  EventBackboneEnvelope,
+  EventBackbonePublisher,
+} from "./event-backbone.types";
+import { OutboxEventStatus } from "./event-backbone.types";
+import { OutboxEventOrmEntity } from "./entities/outbox-event.orm-entity";
+
+interface ClaimedOutboxRow {
+  id: string;
+  reference: string | null;
+  event_type: string;
+  source: string;
+  aggregate_type: string;
+  aggregate_id: string;
+  stream_id: string;
+  version: number;
+  subject: string | null;
+  payload: Record<string, unknown>;
+  metadata: Record<string, unknown>;
+  attempts: number;
+  occurred_at: Date | string;
+  receiver: string | null;
+  receipt_within_seconds: number | null;
+}
+
+interface UnconfirmedOutboxRow {
+  id: string;
+  event_type: string;
+  receiver: string | null;
+  attempts: number;
+}
+
+@Injectable()
+export class OutboxRelayService {
+  private readonly logger = new Logger(OutboxRelayService.name);
+  private running = false;
+
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly configService: ConfigService,
+    @Inject(EVENT_BACKBONE_PUBLISHER)
+    private readonly publisher: EventBackbonePublisher,
+  ) {}
+
+  @Interval(1000)
+  async flush(): Promise<void> {
+    if (this.running || !this.enabled()) {
+      return;
+    }
+
+    this.running = true;
+    try {
+      await this.markUnconfirmedHandoffs();
+      const rows = await this.claimBatch();
+      for (const row of rows) {
+        await this.publishRow(row);
+      }
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private enabled(): boolean {
+    if (!this.booleanEnv(EVENT_BACKBONE_ENV.relayEnabled, true)) {
+      return false;
+    }
+
+    const transport =
+      this.configService.get<string>(EVENT_BACKBONE_ENV.transport) ??
+      EVENT_BACKBONE_TRANSPORT.none;
+
+    return transport !== EVENT_BACKBONE_TRANSPORT.none;
+  }
+
+  private async claimBatch(): Promise<ClaimedOutboxRow[]> {
+    const batchSize = this.integerEnv(EVENT_BACKBONE_ENV.relayBatchSize, 50);
+    const maxAttempts = this.integerEnv(EVENT_BACKBONE_ENV.relayMaxAttempts, 10);
+
+    return this.dataSource.transaction(async (manager) => {
+      const result = await manager.query(
+        "UPDATE outbox_events " +
+          "SET status = $1, attempts = attempts + 1, updated_at = now() " +
+          "WHERE id IN (" +
+          "SELECT id FROM outbox_events " +
+          "WHERE ((status IN ($2, $3, $7) AND available_at <= now()) " +
+          "OR (status = $4 AND updated_at < now() - interval '5 minutes')) " +
+          "AND attempts < $5 " +
+          "ORDER BY available_at ASC " +
+          "LIMIT $6 " +
+          "FOR UPDATE SKIP LOCKED" +
+          ") RETURNING *",
+        [
+          OutboxEventStatus.Publishing,
+          OutboxEventStatus.Pending,
+          OutboxEventStatus.Failed,
+          OutboxEventStatus.Publishing,
+          maxAttempts,
+          batchSize,
+          OutboxEventStatus.AwaitingReceipt,
+        ],
+      );
+
+      const rows = Array.isArray(result[0]) ? result[0] : result;
+      return rows as ClaimedOutboxRow[];
+    });
+  }
+
+  /**
+   * A handoff whose receipt never came after every send needs reconciliation:
+   * it is unknown, not failed (EFFECT).
+   */
+  private async markUnconfirmedHandoffs(): Promise<void> {
+    const maxAttempts = this.integerEnv(EVENT_BACKBONE_ENV.relayMaxAttempts, 10);
+    const result = await this.dataSource.query(
+      "UPDATE outbox_events SET status = $1, updated_at = now() " +
+        "WHERE status = $2 AND available_at <= now() AND attempts >= $3 " +
+        "RETURNING id, event_type, receiver, attempts",
+      [OutboxEventStatus.Unconfirmed, OutboxEventStatus.AwaitingReceipt, maxAttempts],
+    );
+    const rows = (Array.isArray(result[0]) ? result[0] : result) as UnconfirmedOutboxRow[];
+
+    for (const row of rows) {
+      this.logger.error(
+        "No receipt from " +
+          String(row.receiver) +
+          " for " +
+          row.event_type +
+          " " +
+          row.id +
+          " after " +
+          String(row.attempts) +
+          " sends; reconcile it",
+      );
+    }
+  }
+
+  private async publishRow(row: ClaimedOutboxRow): Promise<void> {
+    const repository = this.dataSource.getRepository(OutboxEventOrmEntity);
+    const stillClaimed = { id: row.id, status: OutboxEventStatus.Publishing };
+
+    try {
+      await this.publisher.publish(this.envelopeFromRow(row));
+      // A receipt recorded while this send was in flight wins: these updates
+      // only touch a row that is still claimed.
+      if (row.receiver && row.receipt_within_seconds) {
+        await repository.update(stillClaimed, {
+          status: OutboxEventStatus.AwaitingReceipt,
+          publishedAt: () => "COALESCE(published_at, now())",
+          availableAt: new Date(Date.now() + row.receipt_within_seconds * 1000),
+          lastError: null,
+        });
+        return;
+      }
+
+      await repository.update(stillClaimed, {
+        status: OutboxEventStatus.Published,
+        publishedAt: new Date(),
+        lastError: null,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const maxAttempts = this.integerEnv(EVENT_BACKBONE_ENV.relayMaxAttempts, 10);
+      const nextStatus =
+        row.attempts >= maxAttempts ? OutboxEventStatus.Failed : OutboxEventStatus.Pending;
+      const delayMs = this.integerEnv(EVENT_BACKBONE_ENV.relayRetryBaseMs, 30000) * row.attempts;
+
+      await repository.update(stillClaimed, {
+        status: nextStatus,
+        availableAt: new Date(Date.now() + delayMs),
+        lastError: message,
+      });
+
+      this.logger.warn("Failed to publish outbox event " + row.id + ": " + message);
+    }
+  }
+
+  private envelopeFromRow(row: ClaimedOutboxRow): EventBackboneEnvelope {
+    const occurredAt =
+      row.occurred_at instanceof Date ? row.occurred_at.toISOString() : row.occurred_at;
+    const metadata = row.metadata ?? {};
+    const schemaVersion =
+      typeof metadata.schemaVersion === "number" && Number.isFinite(metadata.schemaVersion)
+        ? Math.floor(metadata.schemaVersion)
+        : 1;
+
+    return {
+      id: row.id,
+      schemaVersion,
+      reference: row.reference ?? undefined,
+      type: row.event_type,
+      source: row.source,
+      aggregateType: row.aggregate_type,
+      aggregateId: row.aggregate_id,
+      streamId: row.stream_id,
+      version: row.version,
+      subject: row.subject ?? undefined,
+      payload: row.payload,
+      metadata,
+      occurredAt,
+    };
+  }
+
+  private integerEnv(key: string, fallback: number): number {
+    const value = Number(this.configService.get<string>(key));
+    return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+  }
+
+  private booleanEnv(key: string, fallback: boolean): boolean {
+    const value = this.configService.get<boolean | string>(key, fallback);
+    return value === true || value === "true";
+  }
+}

@@ -1,9 +1,10 @@
 import * as path from 'node:path';
 import * as fs from 'fs-extra';
 import { readTemplate, writeFile } from '../../utils/file.utils';
+import { layoutPath } from '../../layout/layout';
 
 const files = [
-  ['kafka-consumer.ts.hbs', 'src/shared/kafka-consumer/kafka-consumer.ts'],
+  ['kafka-consumer.ts.hbs', 'src/platform/kafka-consumer/kafka-consumer.ts'],
   ['migration.ts.hbs', 'src/migrations/1788600000000-KafkaConsumerReceipts.ts'],
   ['README.md.hbs', 'docs/platform/kafka-consumer.md'],
 ] as const;
@@ -12,7 +13,7 @@ export async function applyKafkaConsumerRecipe(basePath: string, dryRun = false)
   const root = path.join(__dirname, '../../templates/recipes/kafka-consumer');
   const planned = await Promise.all(
     files.map(async ([source, target]) => ({
-      target: path.join(basePath, target),
+      target: layoutPath(basePath, target),
       content: await readTemplate(path.join(root, source)),
     })),
   );

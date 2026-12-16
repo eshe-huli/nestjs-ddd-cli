@@ -1,0 +1,9 @@
+export interface OidcDashboardPrincipal {
+  subject: string;
+  email?: string;
+  emailVerified?: boolean;
+  name?: string;
+  roles: string[];
+  groups: string[];
+  claims: Record<string, unknown>;
+}

@@ -1,0 +1,181 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+{{choiceText}}
+{{choiceText2}}
+
+interface SeedConfig {
+  name: string;
+  priority: number;
+  environments: string[];
+  dependencies?: string[];
+}
+
+interface SeederClass {
+  config: SeedConfig;
+  run(context: SeedContext): Promise<void>;
+  shouldRun?(context: SeedContext): Promise<boolean>;
+  rollback?(context: SeedContext): Promise<void>;
+}
+
+export interface SeedContext {
+  environment: string;
+  {{choiceText3}}
+  {{choiceText4}}
+  logger: Logger;
+  data: Map<string, any>;
+}
+
+/**
+ * Database seeding runner with dependency resolution and environment support
+ */
+@Injectable()
+export class SeedRunner implements OnModuleInit {
+  private readonly logger = new Logger(SeedRunner.name);
+  private readonly seeders: SeederClass[] = [];
+  private readonly executedSeeders: Set<string> = new Set();
+
+  constructor(
+    {{choiceText5}}
+    {{choiceText6}}
+  ) {}
+
+  async onModuleInit(): Promise<void> {
+    const shouldSeed = process.env.RUN_SEEDS === 'true';
+    if (shouldSeed) {
+      await this.runAll();
+    }
+  }
+
+  /**
+   * Register a seeder
+   */
+  register(seeder: SeederClass): void {
+    this.seeders.push(seeder);
+    this.sortSeeders();
+  }
+
+  /**
+   * Sort seeders by priority and dependencies
+   */
+  private sortSeeders(): void {
+    this.seeders.sort((a, b) => {
+      // Check dependencies first
+      if (a.config.dependencies?.includes(b.config.name)) {
+        return 1;
+      }
+      if (b.config.dependencies?.includes(a.config.name)) {
+        return -1;
+      }
+      // Then sort by priority
+      return a.config.priority - b.config.priority;
+    });
+  }
+
+  /**
+   * Run all registered seeders
+   */
+  async runAll(environment?: string): Promise<void> {
+    const env = environment || process.env.NODE_ENV || 'development';
+    this.logger.log(`Running seeders for environment: ${env}`);
+
+    const context = await this.createContext(env);
+
+    for (const seeder of this.seeders) {
+      await this.runSeeder(seeder, context);
+    }
+
+    this.logger.log('All seeders completed');
+  }
+
+  /**
+   * Run a specific seeder
+   */
+  async runSeeder(seeder: SeederClass, context: SeedContext): Promise<void> {
+    const { config } = seeder;
+
+    // Check if already executed
+    if (this.executedSeeders.has(config.name)) {
+      return;
+    }
+
+    // Check environment
+    if (!config.environments.includes(context.environment) && !config.environments.includes('*')) {
+      this.logger.debug(`Skipping ${config.name} - not for ${context.environment}`);
+      return;
+    }
+
+    // Run dependencies first
+    if (config.dependencies) {
+      for (const depName of config.dependencies) {
+        const depSeeder = this.seeders.find((s) => s.config.name === depName);
+        if (depSeeder && !this.executedSeeders.has(depName)) {
+          await this.runSeeder(depSeeder, context);
+        }
+      }
+    }
+
+    // Check if should run
+    if (seeder.shouldRun) {
+      const should = await seeder.shouldRun(context);
+      if (!should) {
+        this.logger.debug(`Skipping ${config.name} - shouldRun returned false`);
+        return;
+      }
+    }
+
+    // Run the seeder
+    try {
+      this.logger.log(`Running seeder: ${config.name}`);
+      await seeder.run(context);
+      this.executedSeeders.add(config.name);
+      this.logger.log(`Completed seeder: ${config.name}`);
+    } catch (error) {
+      this.logger.error(`Seeder ${config.name} failed: ${error}`);
+      throw error;
+    }
+  }
+
+  /**
+   * Rollback all seeders
+   */
+  async rollbackAll(environment?: string): Promise<void> {
+    const env = environment || process.env.NODE_ENV || 'development';
+    this.logger.log(`Rolling back seeders for environment: ${env}`);
+
+    const context = await this.createContext(env);
+
+    // Rollback in reverse order
+    const reversedSeeders = [...this.seeders].reverse();
+
+    for (const seeder of reversedSeeders) {
+      if (seeder.rollback && this.executedSeeders.has(seeder.config.name)) {
+        try {
+          this.logger.log(`Rolling back seeder: ${seeder.config.name}`);
+          await seeder.rollback(context);
+          this.executedSeeders.delete(seeder.config.name);
+        } catch (error) {
+          this.logger.error(`Rollback failed for ${seeder.config.name}: ${error}`);
+        }
+      }
+    }
+  }
+
+  /**
+   * Create seed context
+   */
+  private async createContext(environment: string): Promise<SeedContext> {
+    return {
+      environment,
+      {{choiceText7}}
+      {{choiceText8}}
+      logger: this.logger,
+      data: new Map(),
+    };
+  }
+
+  /**
+   * Reset execution state
+   */
+  reset(): void {
+    this.executedSeeders.clear();
+  }
+}

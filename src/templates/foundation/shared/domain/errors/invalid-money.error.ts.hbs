@@ -1,0 +1,9 @@
+import { RuleViolationError } from "@shared/domain/errors/domain.error";
+
+export class InvalidMoneyError extends RuleViolationError {
+  override readonly code = "money.invalid";
+
+  constructor(reason: string) {
+    super(reason);
+  }
+}

@@ -1,0 +1,26 @@
+import { ValueObject } from "@shared/domain/value-objects/value-object.base";
+{{> fieldImports}}
+
+export interface {{a.valueObject.className}}Props {
+{{#each fields}}
+  readonly {{this.name}}: {{this.domainType}};
+{{/each}}
+}
+
+/** {{label}} (TYPE): immutable, compared by value, valid from the moment it exists. */
+export class {{a.valueObject.className}} extends ValueObject<{{a.valueObject.className}}Props> {
+  private constructor(props: {{a.valueObject.className}}Props) {
+    super(props);
+  }
+
+  /** Checks the rules; throws a named DomainError when one fails. */
+  static of(props: {{a.valueObject.className}}Props): {{a.valueObject.className}} {
+    return new {{a.valueObject.className}}(props);
+  }
+{{#each fields}}
+
+  get {{this.name}}(): {{this.domainType}} {
+    return this.props.{{this.name}};
+  }
+{{/each}}
+}

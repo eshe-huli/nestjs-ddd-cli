@@ -1,0 +1,100 @@
+import { Body, Controller, {{#if deleteEnabled}}Delete, {{/if}}Get, {{#if mutates}}HttpCode, HttpStatus, {{/if}}Param, ParseUUIDPipe, {{#if updateEnabled}}Patch, {{/if}}Post, Query } from "@nestjs/common";
+import { CommandBus, QueryBus } from "@nestjs/cqrs";
+import { ApiCreatedResponse, {{#if mutates}}ApiNoContentResponse, {{/if}}ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import { CurrentExecution } from "@platform/auth/current-execution.decorator";
+import { RequirePermission } from "@platform/auth/require-permission.decorator";
+import { CreatedResponseDto } from "@platform/http/dto/created.response.dto";
+import { {{a.createCommand.className}} } from "{{a.createCommand.importPath}}";
+{{#if updateEnabled}}
+import { {{a.updateCommand.className}} } from "{{a.updateCommand.importPath}}";
+{{/if}}
+{{#if deleteEnabled}}
+import { {{a.deleteCommand.className}} } from "{{a.deleteCommand.importPath}}";
+{{/if}}
+import { {{a.getQuery.className}} } from "{{a.getQuery.importPath}}";
+import { {{a.listQuery.className}} } from "{{a.listQuery.importPath}}";
+import { {{a.createRequest.className}} } from "{{a.createRequest.importPath}}";
+import { {{a.listFilter.className}} } from "{{a.listFilter.importPath}}";
+{{#if updateEnabled}}
+import { {{a.updateRequest.className}} } from "{{a.updateRequest.importPath}}";
+{{/if}}
+import { {{e.pascal}}PageResponseDto, {{a.response.className}} } from "{{a.response.importPath}}";
+import { {{a.requestMapper.className}} } from "{{a.requestMapper.importPath}}";
+import { {{a.responseMapper.className}} } from "{{a.responseMapper.importPath}}";
+
+/** Validates, authorizes and dispatches; no business rule lives here (INTENT). */
+@ApiTags("{{e.route}}")
+@Controller("{{e.route}}")
+export class {{a.controller.className}} {
+  constructor(
+    private readonly commandBus: CommandBus,
+    private readonly queryBus: QueryBus,
+  ) {}
+
+  @Post()
+  @RequirePermission("{{perms.create}}")
+  @ApiCreatedResponse({ type: CreatedResponseDto })
+  async create(
+    @Body() request: {{a.createRequest.className}},
+    @CurrentExecution() context: ExecutionContext,
+  ): Promise<CreatedResponseDto> {
+    const id = await this.commandBus.execute(
+      new {{a.createCommand.className}}({{a.requestMapper.className}}.toCreateFields(request), context),
+    );
+    return { id };
+  }
+
+  @Get()
+  @RequirePermission("{{perms.view}}")
+  @ApiOkResponse({ type: {{e.pascal}}PageResponseDto })
+  async list(
+    @Query() filter: {{a.listFilter.className}},
+    @CurrentExecution() context: ExecutionContext,
+  ): Promise<{{e.pascal}}PageResponseDto> {
+    const page = await this.queryBus.execute(
+      new {{a.listQuery.className}}(
+        { page: filter.page, pageSize: filter.pageSize, sortBy: filter.sortBy, sortDirection: filter.sortDirection },
+        context,
+      ),
+    );
+    return {{a.responseMapper.className}}.toPageResponse(page);
+  }
+
+  @Get(":id")
+  @RequirePermission("{{perms.view}}")
+  @ApiOkResponse({ type: {{a.response.className}} })
+  async get(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @CurrentExecution() context: ExecutionContext,
+  ): Promise<{{a.response.className}}> {
+    return {{a.responseMapper.className}}.toResponse(await this.queryBus.execute(new {{a.getQuery.className}}(id, context)));
+  }
+{{#if updateEnabled}}
+
+  @Patch(":id")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermission("{{perms.update}}")
+  @ApiNoContentResponse()
+  async update(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() request: {{a.updateRequest.className}},
+    @CurrentExecution() context: ExecutionContext,
+  ): Promise<void> {
+    await this.commandBus.execute(new {{a.updateCommand.className}}(id, {{a.requestMapper.className}}.toChanges(request), context));
+  }
+{{/if}}
+{{#if deleteEnabled}}
+
+  @Delete(":id")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequirePermission("{{perms.delete}}")
+  @ApiNoContentResponse()
+  async delete(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @CurrentExecution() context: ExecutionContext,
+  ): Promise<void> {
+    await this.commandBus.execute(new {{a.deleteCommand.className}}(id, context));
+  }
+{{/if}}
+}

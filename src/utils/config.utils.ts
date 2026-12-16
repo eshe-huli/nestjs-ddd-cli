@@ -1,8 +1,10 @@
 import * as fs from 'fs-extra';
 import * as path from 'path';
-import { cosmiconfig } from 'cosmiconfig';
+import { cosmiconfig, cosmiconfigSync } from 'cosmiconfig';
 
 export interface DddConfig {
+  /** Folder layout the project generates into; 4 is the ring layout of 4.0. */
+  layout?: number;
   orm: 'typeorm' | 'prisma' | 'mikro-orm';
   database: 'postgres' | 'mysql' | 'mongodb' | 'sqlite';
   naming: {
@@ -24,6 +26,8 @@ export interface DddConfig {
     modules: string;
     migrations: string;
     shared: string;
+    platform: string;
+    connectors: string;
   };
   templates: {
     custom?: string;
@@ -52,6 +56,8 @@ const DEFAULT_CONFIG: DddConfig = {
     modules: 'src/modules',
     migrations: 'src/migrations',
     shared: 'src/shared',
+    platform: 'src/platform',
+    connectors: 'src/connectors',
   },
   templates: {},
 };
@@ -84,6 +90,24 @@ export async function loadConfig(basePath?: string): Promise<DddConfig> {
   return cachedConfig;
 }
 
+/** The same configuration as loadConfig, for commands that write synchronously. */
+export function loadConfigSync(basePath?: string): DddConfig {
+  if (cachedConfig) {
+    return cachedConfig;
+  }
+  try {
+    const result = cosmiconfigSync('ddd').search(basePath || process.cwd());
+    if (result && result.config) {
+      cachedConfig = mergeConfig(DEFAULT_CONFIG, result.config);
+      return cachedConfig;
+    }
+  } catch {
+    // Ignore errors, use defaults
+  }
+  cachedConfig = DEFAULT_CONFIG;
+  return cachedConfig;
+}
+
 /**
  * Reset cached config (useful for testing)
  */
@@ -96,6 +120,7 @@ export function resetConfigCache(): void {
  */
 function mergeConfig(defaults: DddConfig, overrides: Partial<DddConfig>): DddConfig {
   return {
+    layout: overrides.layout ?? defaults.layout,
     orm: overrides.orm || defaults.orm,
     database: overrides.database || defaults.database,
     naming: {
@@ -137,6 +162,7 @@ export async function createDefaultConfig(basePath: string): Promise<void> {
   const configContent = {
     $schema: 'https://unpkg.com/nestjs-ddd-cli/ddd.schema.json',
     ...DEFAULT_CONFIG,
+    layout: 4,
   };
 
   await fs.writeJson(configPath, configContent, { spaces: 2 });
@@ -151,11 +177,18 @@ export function getConfigSchema(): object {
     title: 'NestJS DDD CLI Configuration',
     type: 'object',
     properties: {
+      layout: {
+        type: 'integer',
+        enum: [4],
+        description:
+          'Folder layout: 4 is the ring layout (contracts, domain, application, infrastructure, transport)',
+      },
       orm: {
         type: 'string',
         enum: ['typeorm', 'prisma', 'mikro-orm'],
         default: 'typeorm',
-        description: 'ORM to use for database operations',
+        description:
+          'ORM for persistence. Version 4 generates TypeORM only; prisma and mikro-orm projects stay on nestjs-ddd-cli 3.',
       },
       database: {
         type: 'string',
@@ -198,7 +231,7 @@ export function getConfigSchema(): object {
             type: 'boolean',
             default: false,
             description:
-              'Generate an explicit hardDelete compatibility helper when softDelete is enabled',
+              'Version 3 only: an explicit hardDelete compatibility helper beside soft delete. Version 4 removes rows only when softDelete is false.',
           },
           timestamps: { type: 'boolean', default: true },
           tests: { type: 'boolean', default: false },
@@ -211,6 +244,8 @@ export function getConfigSchema(): object {
           modules: { type: 'string', default: 'src/modules' },
           migrations: { type: 'string', default: 'src/migrations' },
           shared: { type: 'string', default: 'src/shared' },
+          platform: { type: 'string', default: 'src/platform' },
+          connectors: { type: 'string', default: 'src/connectors' },
         },
       },
       templates: {

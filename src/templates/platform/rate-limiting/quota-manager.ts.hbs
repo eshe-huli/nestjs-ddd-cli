@@ -1,0 +1,185 @@
+import { Injectable, Logger } from '@nestjs/common';
+
+export interface QuotaConfig {
+  name: string;
+  limit: number;
+  period: 'hourly' | 'daily' | 'monthly';
+  hardLimit?: boolean;
+}
+
+export interface QuotaUsage {
+  name: string;
+  used: number;
+  limit: number;
+  remaining: number;
+  resetAt: Date;
+  percentage: number;
+}
+
+@Injectable()
+export class QuotaManager {
+  private readonly logger = new Logger(QuotaManager.name);
+  private readonly quotas = new Map<string, QuotaEntry>();
+
+  /**
+   * Register a quota
+   */
+  register(userId: string, config: QuotaConfig): void {
+    const key = this.getKey(userId, config.name);
+    const resetAt = this.calculateResetTime(config.period);
+
+    this.quotas.set(key, {
+      config,
+      used: 0,
+      resetAt,
+    });
+  }
+
+  /**
+   * Check and consume quota
+   */
+  async consume(
+    userId: string,
+    quotaName: string,
+    amount: number = 1,
+  ): Promise<{ allowed: boolean; usage: QuotaUsage }> {
+    const key = this.getKey(userId, quotaName);
+    let entry = this.quotas.get(key);
+
+    if (!entry) {
+      throw new Error(`Quota '${quotaName}' not registered for user ${userId}`);
+    }
+
+    // Reset if period has passed
+    if (new Date() > entry.resetAt) {
+      entry.used = 0;
+      entry.resetAt = this.calculateResetTime(entry.config.period);
+    }
+
+    const wouldExceed = entry.used + amount > entry.config.limit;
+
+    if (wouldExceed && entry.config.hardLimit) {
+      return {
+        allowed: false,
+        usage: this.getUsage(entry),
+      };
+    }
+
+    entry.used += amount;
+
+    return {
+      allowed: !wouldExceed,
+      usage: this.getUsage(entry),
+    };
+  }
+
+  /**
+   * Get quota usage
+   */
+  getUsage(entry: QuotaEntry): QuotaUsage;
+  getUsage(userId: string, quotaName: string): QuotaUsage | null;
+  getUsage(userIdOrEntry: string | QuotaEntry, quotaName?: string): QuotaUsage | null {
+    if (typeof userIdOrEntry === 'object') {
+      const entry = userIdOrEntry;
+      return {
+        name: entry.config.name,
+        used: entry.used,
+        limit: entry.config.limit,
+        remaining: Math.max(0, entry.config.limit - entry.used),
+        resetAt: entry.resetAt,
+        percentage: (entry.used / entry.config.limit) * 100,
+      };
+    }
+
+    const key = this.getKey(userIdOrEntry, quotaName!);
+    const entry = this.quotas.get(key);
+    return entry ? this.getUsage(entry) : null;
+  }
+
+  /**
+   * Get all quotas for a user
+   */
+  getAllQuotas(userId: string): QuotaUsage[] {
+    const usages: QuotaUsage[] = [];
+
+    for (const [key, entry] of this.quotas.entries()) {
+      if (key.startsWith(`${userId}:`)) {
+        usages.push(this.getUsage(entry));
+      }
+    }
+
+    return usages;
+  }
+
+  /**
+   * Reset quota
+   */
+  reset(userId: string, quotaName: string): void {
+    const key = this.getKey(userId, quotaName);
+    const entry = this.quotas.get(key);
+
+    if (entry) {
+      entry.used = 0;
+      entry.resetAt = this.calculateResetTime(entry.config.period);
+    }
+  }
+
+  private getKey(userId: string, quotaName: string): string {
+    return `${userId}:${quotaName}`;
+  }
+
+  private calculateResetTime(period: 'hourly' | 'daily' | 'monthly'): Date {
+    const now = new Date();
+
+    switch (period) {
+      case 'hourly':
+        return new Date(now.getTime() + 3600000);
+      case 'daily':
+        const tomorrow = new Date(now);
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        tomorrow.setHours(0, 0, 0, 0);
+        return tomorrow;
+      case 'monthly':
+        const nextMonth = new Date(now);
+        nextMonth.setMonth(nextMonth.getMonth() + 1);
+        nextMonth.setDate(1);
+        nextMonth.setHours(0, 0, 0, 0);
+        return nextMonth;
+    }
+  }
+}
+
+interface QuotaEntry {
+  config: QuotaConfig;
+  used: number;
+  resetAt: Date;
+}
+
+/**
+ * Quota decorator
+ */
+export function Quota(quotaName: string, amount: number = 1): MethodDecorator {
+  return function (
+    target: any,
+    propertyKey: string | symbol,
+    descriptor: PropertyDescriptor,
+  ) {
+    const original = descriptor.value;
+
+    descriptor.value = async function (...args: any[]) {
+      const quotaManager: QuotaManager = (this as any).quotaManager;
+      const userId = args[0]?.user?.id; // Adjust based on your request structure
+
+      if (quotaManager && userId) {
+        const result = await quotaManager.consume(userId, quotaName, amount);
+        if (!result.allowed) {
+          throw new Error(`Quota exceeded for ${quotaName}`);
+        }
+      }
+
+      return original.apply(this, args);
+    };
+
+    return descriptor;
+  };
+}

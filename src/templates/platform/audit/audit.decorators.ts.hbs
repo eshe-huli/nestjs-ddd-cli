@@ -1,0 +1,76 @@
+import { SetMetadata, applyDecorators } from '@nestjs/common';
+import { AuditAction, AuditCategory } from './audit-log.entity';
+
+/**
+ * Skip auditing for a handler
+ */
+export function SkipAudit() {
+  return SetMetadata('skipAudit', true);
+}
+
+/**
+ * Custom audit metadata
+ */
+export function Audit(options: {
+  action?: AuditAction;
+  category?: AuditCategory;
+  resourceType?: string;
+  description?: string;
+}) {
+  return SetMetadata('audit', options);
+}
+
+/**
+ * Audit as data access
+ */
+export function AuditDataAccess(resourceType: string) {
+  return Audit({
+    action: AuditAction.READ,
+    category: AuditCategory.DATA_ACCESS,
+    resourceType,
+  });
+}
+
+/**
+ * Audit as data change
+ */
+export function AuditDataChange(resourceType: string, action: AuditAction) {
+  return Audit({
+    action,
+    category: AuditCategory.DATA_CHANGE,
+    resourceType,
+  });
+}
+
+/**
+ * Audit as security event
+ */
+export function AuditSecurity(description: string) {
+  return Audit({
+    category: AuditCategory.SECURITY,
+    description,
+  });
+}
+
+/**
+ * Audit as compliance event
+ */
+export function AuditCompliance(description: string) {
+  return Audit({
+    category: AuditCategory.COMPLIANCE,
+    description,
+  });
+}
+
+/**
+ * Sensitive operation (logs with extra detail)
+ */
+export function SensitiveOperation(description: string) {
+  return applyDecorators(
+    Audit({
+      category: AuditCategory.SECURITY,
+      description,
+    }),
+    SetMetadata('sensitiveOperation', true),
+  );
+}

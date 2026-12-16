@@ -1,0 +1,10 @@
+import { Global, Module } from "@nestjs/common";
+import { EVENT_BUS } from "@shared/application/ports/event-bus.port";
+import { InProcessEventBusAdapter } from "@platform/event-backbone/in-process-event-bus.adapter";
+
+@Global()
+@Module({
+  providers: [{ provide: EVENT_BUS, useClass: InProcessEventBusAdapter }],
+  exports: [EVENT_BUS],
+})
+export class EventBackboneModule {}
