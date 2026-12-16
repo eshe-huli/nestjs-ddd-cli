@@ -1,3 +1,16 @@
+## [4.1.0](https://github.com/eshe-huli/nestjs-ddd-cli/compare/v4.0.0...v4.1.0) (2026-12-16)
+
+### Features
+
+* operation receipts for every write use case ([7df062f](https://github.com/eshe-huli/nestjs-ddd-cli/commit/7df062f8dc9d63309dd51634f3230da144a1e538))
+* rebuild recipes on the 4.0 platform, add openapi and migration commands ([65a15d5](https://github.com/eshe-huli/nestjs-ddd-cli/commit/65a15d57ec5fcbcd16dfb3f636a9a53863e0f913))
+* self-contained init, health probes, accurate access log and working deploy files ([be31147](https://github.com/eshe-huli/nestjs-ddd-cli/commit/be31147c4de2f90898261afef38be00a9fc9a24d))
+* upgrade the platform in place and place observability as the structure page does ([fc7e16b](https://github.com/eshe-huli/nestjs-ddd-cli/commit/fc7e16bc69167c1d2925e02b1214ff318fd68343))
+
+### Bug Fixes
+
+* say once why a dropped platform file stays, not on every generator run ([7061615](https://github.com/eshe-huli/nestjs-ddd-cli/commit/70616159280b1d95b53a35b74097d04a0bb0e948))
+
 ## [4.0.0](https://github.com/eshe-huli/nestjs-ddd-cli/compare/v3.4.0...v4.0.0) (2026-12-16)
 
 ### ⚠ BREAKING CHANGES
