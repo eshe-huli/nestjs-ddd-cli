@@ -184,9 +184,12 @@ export async function generateFoundation(
       continue; // still part of the platform, gone, or changed here and so the project's own
     }
     if (await isImported(project, target)) {
-      console.log(
-        chalk.yellow(`  kept      ${shown(target)}: unused by the platform, imported here`),
-      );
+      // Removed on a later run, once the merged file that imports it no longer does.
+      if (!options.quiet) {
+        console.log(
+          chalk.yellow(`  kept      ${shown(target)}: unused by the platform, imported here`),
+        );
+      }
     } else {
       if (!project.dryRun) {
         const root = key.startsWith('shared/') ? project.roots.shared : project.roots.platform;
