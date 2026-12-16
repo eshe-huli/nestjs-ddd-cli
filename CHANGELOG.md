@@ -1,3 +1,32 @@
+## [4.0.0](https://github.com/eshe-huli/nestjs-ddd-cli/compare/v3.4.0...v4.0.0) (2026-12-16)
+
+### ⚠ BREAKING CHANGES
+
+* **release:** rule could apply, so a feat! commit would have shipped as a
+minor release.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+* version 4 generates a new folder layout and refuses to
+generate into a project with the 3.x module folders; keep those projects
+on nestjs-ddd-cli@3. Persistence is TypeORM only; Prisma projects stay on
+version 3. The pagination, soft-delete and joi-env recipes are now part of
+the kernel and platform.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Features
+
+* generate the 4.0 layout: rings, platform and connectors ([998dbb7](https://github.com/eshe-huli/nestjs-ddd-cli/commit/998dbb79eab718fb175d3244df94e7164a0b821b))
+
+### Bug Fixes
+
+* exact money, platform randomness and safe errors in generated code ([b5be8d9](https://github.com/eshe-huli/nestjs-ddd-cli/commit/b5be8d9204f10512556b2ffd4dcb4bbdd19b3308))
+* **release:** a breaking change releases a major version ([0619f12](https://github.com/eshe-huli/nestjs-ddd-cli/commit/0619f12a26ebf753acc866c84e3e40096a82ac05))
+
+### Documentation
+
+* four rings and one door; money as exact decimal text ([0d2d22d](https://github.com/eshe-huli/nestjs-ddd-cli/commit/0d2d22dda20e992261141e4c394e3e855d24978c))
+
 ## [3.4.0](https://github.com/eshe-huli/nestjs-ddd-cli/compare/v3.3.1...v3.4.0) (2026-11-12)
 
 ### Features
