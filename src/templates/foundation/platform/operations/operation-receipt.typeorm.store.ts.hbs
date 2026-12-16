@@ -1,0 +1,62 @@
+import { Inject, Injectable } from "@nestjs/common";
+import type { EntityManager } from "typeorm";
+import { CLOCK, type ClockPort } from "@shared/application/ports/clock.port";
+import type {
+  OperationClaim,
+  OperationReceipt,
+  OperationReceiptStorePort,
+  OperationResult,
+} from "@shared/application/ports/operation-receipt-store.port";
+import { OperationKeyValueObject } from "@shared/domain/value-objects/operation-key.value-object";
+import { TypeOrmTransactionContext } from "@platform/database/typeorm-transaction.context";
+import { OperationReceiptOrmEntity } from "@platform/operations/operation-receipt.orm-entity";
+
+/**
+ * Receipts in Postgres (EFFECT). The claim inserts the key in the caller's
+ * transaction: a concurrent attempt blocks on the same key until it commits,
+ * then reads the result instead of running the work twice.
+ */
+@Injectable()
+export class OperationReceiptTypeOrmStore implements OperationReceiptStorePort {
+  constructor(
+    private readonly transaction: TypeOrmTransactionContext,
+    @Inject(CLOCK) private readonly clock: ClockPort,
+  ) {}
+
+  async claim(claim: OperationClaim): Promise<OperationReceipt | null> {
+    const manager = this.manager();
+    const inserted: unknown[] = await manager.query(
+      `INSERT INTO "operation_receipts" ("operation_key", "operation", "fingerprint", "recorded_at")
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT ("operation_key") DO NOTHING
+       RETURNING "operation_key"`,
+      [claim.key.value, claim.operation, claim.fingerprint, this.clock.now()],
+    );
+    if (inserted.length > 0) {
+      return null;
+    }
+    const row = await manager.findOneByOrFail(OperationReceiptOrmEntity, { operationKey: claim.key.value });
+    return {
+      operationKey: row.operationKey,
+      operation: row.operation,
+      fingerprint: row.fingerprint,
+      result: (row.result?.value ?? null) as OperationResult,
+      recordedAt: row.recordedAt,
+    };
+  }
+
+  async complete(key: OperationKeyValueObject, result: OperationResult): Promise<void> {
+    await this.manager().query(`UPDATE "operation_receipts" SET "result" = $2 WHERE "operation_key" = $1`, [
+      key.value,
+      JSON.stringify({ value: result ?? null }),
+    ]);
+  }
+
+  /** Receipts commit with the state they describe, so they are only written inside a unit of work. */
+  private manager(): EntityManager {
+    if (!this.transaction.isActive()) {
+      throw new Error("Operation receipts are claimed inside a unit of work");
+    }
+    return this.transaction.manager();
+  }
+}

@@ -36,11 +36,14 @@ declare module "typeorm" {
   }
   export interface EntityManager {
     getRepository<T>(target: new () => T): Repository<T>;
+    query<T = any>(sql: string, parameters?: unknown[]): Promise<T>;
+    findOneByOrFail<T>(target: new () => T, where: Partial<T>): Promise<T>;
   }
   export class DataSource {
     constructor(options: { type: "postgres"; url: string; entities: string[]; migrations: string[] });
     readonly manager: EntityManager;
     transaction<T>(run: (manager: EntityManager) => Promise<T>): Promise<T>;
+    query<T = any>(sql: string, parameters?: unknown[]): Promise<T>;
   }
   export interface QueryRunner {
     query(sql: string, parameters?: unknown[]): Promise<unknown>;
@@ -82,13 +85,15 @@ declare module "class-transformer" {
 declare module "@nestjs/swagger" {
   type Doc = (options?: Record<string, unknown>) => MethodDecorator & ClassDecorator & PropertyDecorator;
   export const ApiProperty: Doc, ApiPropertyOptional: Doc, ApiOkResponse: Doc,
-    ApiCreatedResponse: Doc, ApiNoContentResponse: Doc;
+    ApiCreatedResponse: Doc, ApiNoContentResponse: Doc, ApiHeader: Doc, ApiUnprocessableEntityResponse: Doc;
   export function ApiTags(...tags: string[]): ClassDecorator & MethodDecorator;
 }
 declare module "express" {
   export interface Request {
     readonly method: string;
     readonly path: string;
+    readonly originalUrl: string;
+    readonly body: unknown;
     readonly headers: Record<string, string | string[] | undefined>;
     header(name: string): string | undefined;
   }

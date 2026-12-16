@@ -422,6 +422,22 @@ denies every request until a permission checker is bound (for example
 | PATCH | `/entities/:id` | Update entity (204) |
 | DELETE | `/entities/:id` | Delete entity (204; soft by default, omitted with `--no-delete`) |
 
+### Operation receipts
+
+Every write route accepts an `Idempotency-Key` header (1 to 255 visible ASCII
+characters; a UUID is a good choice). The first attempt records its answer in
+`operation_receipts` in the same transaction as the change:
+
+- a retry with the same key and request gets the first answer and changes nothing;
+- the same key with a different request gets 422 `operations.key_reused`;
+- a concurrent retry waits for the first attempt, then gets its answer;
+- a failed attempt leaves no receipt, so its retry runs again.
+
+Keys are scoped to the caller's tenant, principal and mode. Which fields make
+an operation's key is decided in `application/operations/<command>.operation-key.ts`:
+use business fields there when the operation has a natural key. Receipts are
+deleted after `OPERATION_RECEIPT_RETENTION_DAYS` (default 30).
+
 ### Pagination
 
 ```

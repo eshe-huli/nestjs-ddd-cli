@@ -6,6 +6,7 @@ import { CryptoModule } from "@platform/crypto/crypto.module";
 import { DatabaseModule } from "@platform/database/database.module";
 import { EventBackboneModule } from "@platform/event-backbone/event-backbone.module";
 import { HttpPlatformModule } from "@platform/http/http.module";
+import { OperationsModule } from "@platform/operations/operations.module";
 import { SystemModule } from "@platform/system/system.module";
 
 /** The service's plumbing, imported once by AppModule. */
@@ -19,6 +20,7 @@ import { SystemModule } from "@platform/system/system.module";
     HttpPlatformModule,
     AuthModule,
     EventBackboneModule,
+    OperationsModule,
   ],
 })
 export class PlatformModule {}

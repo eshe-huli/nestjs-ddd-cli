@@ -1,0 +1,18 @@
+import type { ExecutionContext } from "@shared/application/context/execution.context";
+import { callerOperationClaim } from "@shared/application/operations/caller-operation-claim";
+import type { OperationKeyFactoryPort } from "@shared/application/ports/operation-key-factory.port";
+import type { OperationClaim } from "@shared/application/ports/operation-receipt-store.port";
+
+/**
+ * What makes one {{action}} (EFFECT): the caller's Idempotency-Key within its
+ * tenant and principal, so a retry with that key applies it once and gets
+ * the first answer. When the operation has a natural business key, derive
+ * the claim from those fields here instead.
+ */
+export class {{k.className}} {
+  static readonly operation = "{{operation}}";
+
+  static claim(context: ExecutionContext, keys: OperationKeyFactoryPort): OperationClaim | null {
+    return callerOperationClaim({{k.className}}.operation, context, keys);
+  }
+}

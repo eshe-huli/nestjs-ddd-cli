@@ -70,6 +70,15 @@ Opaque identifiers shown outside (`publicId`, correlation IDs) are UUIDv4.
 Operation keys are UUIDv5 of the business operation under the service's
 namespace. Secrets are 32 random bytes and are stored hashed.
 
+## Operation receipts
+
+Every write route accepts an `Idempotency-Key` header. The use case claims
+the operation key from its `application/operations/<command>.operation-key.ts`
+and runs inside `runOnce`, so the receipt (`operation_receipts`) commits with
+the change. A retry with the same key and request gets the first answer, the
+same key with another request gets 422, and a concurrent retry waits for the
+first attempt. Receipts are kept `OPERATION_RECEIPT_RETENTION_DAYS` (30).
+
 ## Errors and validation
 
 - Request DTOs validate shape at the edge; the aggregate enforces its own

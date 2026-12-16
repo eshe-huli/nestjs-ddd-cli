@@ -81,6 +81,9 @@ export function buildEntityModel(layout: ModuleLayout, entityName: string, optio
     createUseCase: layout.artifact('useCase', `create-${kebab}`),
     updateUseCase: layout.artifact('useCase', `update-${kebab}`),
     deleteUseCase: layout.artifact('useCase', `delete-${kebab}`),
+    createOperationKey: layout.artifact('operationKey', `create-${kebab}`),
+    updateOperationKey: layout.artifact('operationKey', `update-${kebab}`),
+    deleteOperationKey: layout.artifact('operationKey', `delete-${kebab}`),
     getQuery: layout.artifact('query', `get-${kebab}-by-id`),
     getHandler: layout.artifact('queryHandler', `get-${kebab}-by-id`),
     listQuery: layout.artifact('query', `list-${plural}`),
@@ -227,6 +230,11 @@ export function buildEntityModel(layout: ModuleLayout, entityName: string, optio
     otherServerOwned,
     otherServerOwnedKeys: otherServerOwned.map((field) => `"${field.name}"`).join(' | '),
     otherServerOwnedNames: otherServerOwned.map((field) => field.name).join(', '),
+    operations: {
+      create: `${layout.name}.create-${kebab}`,
+      update: `${layout.name}.update-${kebab}`,
+      delete: `${layout.name}.delete-${kebab}`,
+    },
     perms: {
       create: `${layout.name}.create`,
       view: `${layout.name}.view`,

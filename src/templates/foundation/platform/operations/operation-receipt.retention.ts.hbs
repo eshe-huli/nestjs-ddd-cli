@@ -1,0 +1,59 @@
+import { Inject, Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from "@nestjs/common";
+import { DataSource } from "typeorm";
+import { CLOCK, type ClockPort } from "@shared/application/ports/clock.port";
+import { APP_CONFIG, type AppConfig } from "@platform/config/app.config";
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const BATCH = 1000;
+
+/**
+ * Deletes receipts older than OPERATION_RECEIPT_RETENTION_DAYS, every hour,
+ * a thousand rows at a time. A retry that arrives later runs as a new
+ * attempt, so keep the window longer than any caller retries.
+ */
+@Injectable()
+export class OperationReceiptRetention implements OnApplicationBootstrap, OnApplicationShutdown {
+  private readonly logger = new Logger(OperationReceiptRetention.name);
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(
+    private readonly dataSource: DataSource,
+    @Inject(CLOCK) private readonly clock: ClockPort,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    this.timer = setInterval(() => void this.purge(), HOUR);
+    this.timer.unref();
+  }
+
+  onApplicationShutdown(): void {
+    if (this.timer !== null) {
+      clearInterval(this.timer);
+    }
+  }
+
+  /** Answers how many receipts it deleted. */
+  async purge(): Promise<number> {
+    const cutoff = new Date(this.clock.now().getTime() - this.config.operations.receiptRetentionDays * DAY);
+    let deleted = 0;
+    try {
+      for (;;) {
+        const [, count]: [unknown, number] = await this.dataSource.query(
+          `DELETE FROM "operation_receipts" WHERE "operation_key" IN (
+             SELECT "operation_key" FROM "operation_receipts" WHERE "recorded_at" < $1 LIMIT ${BATCH}
+           )`,
+          [cutoff],
+        );
+        deleted += count;
+        if (count < BATCH) {
+          return deleted;
+        }
+      }
+    } catch (error) {
+      this.logger.error("Purging expired operation receipts failed", error instanceof Error ? error.stack : String(error));
+      return deleted;
+    }
+  }
+}

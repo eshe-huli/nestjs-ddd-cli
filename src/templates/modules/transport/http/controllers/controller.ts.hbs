@@ -4,6 +4,7 @@ import { ApiCreatedResponse, {{#if mutates}}ApiNoContentResponse, {{/if}}ApiOkRe
 import type { ExecutionContext } from "@shared/application/context/execution.context";
 import { CurrentExecution } from "@platform/auth/current-execution.decorator";
 import { RequirePermission } from "@platform/auth/require-permission.decorator";
+import { AcceptsIdempotencyKey } from "@platform/http/decorators/accepts-idempotency-key.decorator";
 import { CreatedResponseDto } from "@platform/http/dto/created.response.dto";
 import { {{a.createCommand.className}} } from "{{a.createCommand.importPath}}";
 {{#if updateEnabled}}
@@ -34,6 +35,7 @@ export class {{a.controller.className}} {
 
   @Post()
   @RequirePermission("{{perms.create}}")
+  @AcceptsIdempotencyKey()
   @ApiCreatedResponse({ type: CreatedResponseDto })
   async create(
     @Body() request: {{a.createRequest.className}},
@@ -75,6 +77,7 @@ export class {{a.controller.className}} {
   @Patch(":id")
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermission("{{perms.update}}")
+  @AcceptsIdempotencyKey()
   @ApiNoContentResponse()
   async update(
     @Param("id", new ParseUUIDPipe()) id: string,
@@ -89,6 +92,7 @@ export class {{a.controller.className}} {
   @Delete(":id")
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermission("{{perms.delete}}")
+  @AcceptsIdempotencyKey()
   @ApiNoContentResponse()
   async delete(
     @Param("id", new ParseUUIDPipe()) id: string,

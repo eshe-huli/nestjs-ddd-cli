@@ -1,0 +1,18 @@
+import { applyDecorators } from "@nestjs/common";
+import { ApiHeader, ApiUnprocessableEntityResponse } from "@nestjs/swagger";
+
+/**
+ * Documents the Idempotency-Key header on a write route (EFFECT). A retry
+ * with the same key and request gets the first answer without applying the
+ * change again; the same key with another request is answered 422.
+ */
+export function AcceptsIdempotencyKey(): MethodDecorator {
+  return applyDecorators(
+    ApiHeader({
+      name: "Idempotency-Key",
+      required: false,
+      description: "A unique key per operation attempt, such as a UUID; reuse it only to retry the same request.",
+    }),
+    ApiUnprocessableEntityResponse({ description: "A business rule refused the request, or the Idempotency-Key was used for another request" }),
+  );
+}

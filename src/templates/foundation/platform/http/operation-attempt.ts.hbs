@@ -1,0 +1,44 @@
+import { BadRequestException } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import type { Request } from "express";
+import type { OperationAttempt } from "@shared/application/context/execution.context";
+
+export const IDEMPOTENCY_KEY_HEADER = "idempotency-key";
+
+/** Visible ASCII, at most 255 characters: room for a UUID or any client scheme. */
+const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,255}$/;
+
+/**
+ * The caller's attempt at an operation (EFFECT): its Idempotency-Key header
+ * and a fingerprint of the method, path and body it sent. Null when the
+ * header is absent; a malformed key is refused with 400.
+ */
+export function operationAttemptOf(request: Request): OperationAttempt | null {
+  const reference = request.header(IDEMPOTENCY_KEY_HEADER);
+  if (reference === undefined) {
+    return null;
+  }
+  if (!IDEMPOTENCY_KEY.test(reference)) {
+    throw new BadRequestException("Idempotency-Key must be 1 to 255 visible ASCII characters");
+  }
+  const fingerprint = createHash("sha256")
+    .update(`${request.method} ${request.originalUrl}\n`)
+    .update(canonicalJson(request.body))
+    .digest("hex");
+  return { reference, fingerprint };
+}
+
+/** JSON with object keys sorted, so the same request always gives the same fingerprint. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(",")}]`;
+  }
+  if (value !== null && typeof value === "object") {
+    const fields = Object.entries(value as Record<string, unknown>)
+      .filter(([, field]) => field !== undefined)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([name, field]) => `${JSON.stringify(name)}:${canonicalJson(field)}`);
+    return `{${fields.join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}

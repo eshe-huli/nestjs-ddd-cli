@@ -56,15 +56,58 @@ export async function generateFoundation(project: Project): Promise<void> {
       await emit(project, target, template, {});
     }
   }
+  await emitFoundationMigration(project, 'create-operation-receipts');
   await importIntoAppModule(project, 'PlatformModule', '@platform/platform.module');
 }
 
-/** Writes the foundation when a generator needs it and it is not there yet. */
+/** Writes a platform table's migration once; a project that has it under any timestamp keeps it. */
+async function emitFoundationMigration(project: Project, name: string): Promise<void> {
+  const suffix = `-${name}.ts`;
+  if (await fs.pathExists(project.roots.migrations)) {
+    const existing = (await fs.readdir(project.roots.migrations)).find((file) =>
+      file.endsWith(suffix),
+    );
+    if (existing !== undefined) {
+      console.log(
+        chalk.gray(
+          `  kept      ${path.relative(project.roots.base, path.join(project.roots.migrations, existing))}`,
+        ),
+      );
+      return;
+    }
+  }
+  const timestamp = Date.now();
+  await emitOnce(
+    project,
+    path.join(project.roots.migrations, `${timestamp}${suffix}`),
+    `foundation/migrations/${name}.ts.hbs`,
+    { timestamp },
+  );
+}
+
+/**
+ * Writes the foundation when a generator needs it and it is not complete:
+ * a new project gets all of it, and a project from an earlier 4.x release
+ * gets the files added since, without touching the ones it has.
+ */
 export async function ensureFoundation(project: Project): Promise<void> {
-  const marker = path.join(project.roots.platform, 'platform.module.ts');
-  if (await fs.pathExists(marker)) {
+  const markers = ['platform.module.ts', 'operations/operations.module.ts'];
+  const present = await Promise.all(
+    markers.map((marker) => fs.pathExists(path.join(project.roots.platform, marker))),
+  );
+  if (present.every(Boolean)) {
     return;
   }
-  console.log(chalk.blue('Writing the shared kernel and platform this code builds on...'));
+  if (present[0]) {
+    console.log(
+      chalk.yellow(
+        'This project predates operation receipts: writing the new kernel and platform files.\n' +
+          '  Then add OperationsModule to src/platform/platform.module.ts and the `operation`\n' +
+          '  field to ExecutionContext, or run `ddd shared --force` if you never changed them.',
+      ),
+    );
+  } else {
+    console.log(chalk.blue('Writing the shared kernel and platform this code builds on...'));
+  }
   await generateFoundation({ ...project, force: false });
 }
