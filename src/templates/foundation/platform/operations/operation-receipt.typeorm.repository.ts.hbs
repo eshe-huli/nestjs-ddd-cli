@@ -17,7 +17,7 @@ import { OperationReceiptOrmEntity } from "@platform/operations/operation-receip
  * then reads the result instead of running the work twice.
  */
 @Injectable()
-export class OperationReceiptTypeOrmStore implements OperationReceiptStorePort {
+export class OperationReceiptTypeOrmRepository implements OperationReceiptStorePort {
   constructor(
     private readonly transaction: TypeOrmTransactionContext,
     @Inject(CLOCK) private readonly clock: ClockPort,

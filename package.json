@@ -7,6 +7,7 @@
     "ddd": "dist/index.js"
   },
   "scripts": {
+    "prebuild": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "tsc -p tsconfig.build.json && cp -r src/templates dist/ && chmod +x dist/index.js",
     "build:watch": "tsc --watch",
     "dev": "ts-node src/index.ts",

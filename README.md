@@ -105,7 +105,7 @@ The recipe never installs dependencies or rewrites application configuration.
 | `ddd generate <type> <name> -m <module>` | One item in its place: `module`, `entity`, `controller`, `usecase`, `command`, `query`, `event`, `service`, `dto`, `value-object`, `port`, `all` |
 | `ddd provider <name> -m <module> --port <port>` | Connect a module to an outside system: the connector in `src/connectors/<name>` once, the adapter and mapper in the module |
 | `ddd recipe [name]` | Apply a platform pattern (sign-in, outbox, caching and more) |
-| `ddd shared` | Write the kernel (`src/shared`) and platform (`src/platform`); every generator does this when they are missing |
+| `ddd shared` | Write the kernel (`src/shared`) and platform (`src/platform`), or bring them to this release; every generator does this first. Files you never changed are upgraded; a file you changed is kept, and its new version goes to `.ddd/upgrade/` to merge |
 
 ```bash
 ddd generate dto CreateProduct -m inventory --kind request

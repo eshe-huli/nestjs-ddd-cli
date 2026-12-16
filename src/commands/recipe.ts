@@ -251,7 +251,7 @@ const AVAILABLE_RECIPES = {
 
 /** Shared with `ddd health-probes`, which this replaces. */
 export const HEALTH_IS_PLATFORM =
-  'Health is part of the platform: GET /health (liveness) and GET /health/ready (readiness, checks the database) in src/platform/health, open to probes. `ddd deploy --kubernetes` wires both. The access log and correlation IDs live in src/platform/http.';
+  'Health is part of the platform: GET /health (liveness) and GET /health/ready (readiness, checks the database) in src/platform/observability/health, open to probes. `ddd deploy --kubernetes` wires both. The access log and correlation IDs live in src/platform/http.';
 
 const SIGN_IN_IS_THE_IDENTITY_PROVIDERS =
   'Sign-in belongs to the identity provider. APIs verify its tokens with `ddd recipe oidc-resource-server`, which sets the principal before the permission guard runs; browser apps use `ddd recipe oidc-bff-session`.';
@@ -448,7 +448,7 @@ async function applyNotificationsRecipe(basePath: string) {
 
 async function applyWebhooksRecipe(basePath: string) {
   const project = await loadProject({ path: basePath });
-  const target = path.join(project.roots.platform, 'webhooks');
+  const target = path.join(project.roots.platform, 'webhook-delivery');
   for (const file of [
     'webhook-endpoint.orm-entity',
     'webhook-delivery.orm-entity',
@@ -460,7 +460,7 @@ async function applyWebhooksRecipe(basePath: string) {
     'webhook.dispatcher',
     'webhook-delivery.worker',
     'webhook.service',
-    'webhooks.module',
+    'webhook-delivery.module',
     'index',
   ]) {
     await emitOnce(project, path.join(target, `${file}.ts`), `recipes/webhooks/${file}.ts.hbs`, {});
@@ -472,7 +472,7 @@ async function applyWebhooksRecipe(basePath: string) {
   );
   console.log(
     chalk.gray(
-      '  Import WebhooksModule and set WEBHOOK_SECRETS_KEY (openssl rand -base64 32). Enqueue with\n' +
+      '  Import WebhookDeliveryModule and set WEBHOOK_SECRETS_KEY (openssl rand -base64 32). Enqueue with\n' +
         '  webhooks.enqueue(type, data, operationKey) inside the use case, so the event leaves only if it commits.\n' +
         '  Receivers verify with verifyWebhook() or any Standard Webhooks library.',
     ),

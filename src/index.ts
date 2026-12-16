@@ -341,11 +341,13 @@ program
 // Generate shared module
 program
   .command('shared')
-  .description('Write the shared kernel (src/shared) and the platform (src/platform)')
+  .description(
+    'Write the shared kernel (src/shared) and the platform (src/platform), or bring them to this release',
+  )
   .option('-p, --path <path>', 'Path to the project', process.cwd())
   .option(
     '--force',
-    'Overwrite files that already exist (the operation-key namespace is never rewritten)',
+    'Take every file as released, over changes made in the project (the operation-key namespace is never rewritten)',
     false,
   )
   .option('--dry-run', 'Preview files that would be generated without writing', false)

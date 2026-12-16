@@ -20,7 +20,11 @@ export async function setupObservability(
 ): Promise<void> {
   console.log(chalk.bold.blue('\n📊 Setting up Observability & Tracing\n'));
 
-  const sharedPath = platformDir(basePath, 'observability');
+  // 4.0 wrote tracing straight into src/platform/observability; a project that has it keeps it there.
+  const earlier = platformDir(basePath, 'observability');
+  const sharedPath = fs.existsSync(path.join(earlier, 'tracing.setup.ts'))
+    ? earlier
+    : platformDir(basePath, 'observability', 'tracing');
 
   if (!fs.existsSync(sharedPath)) {
     fs.mkdirSync(sharedPath, { recursive: true });

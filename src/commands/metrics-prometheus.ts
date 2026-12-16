@@ -22,7 +22,11 @@ export async function setupMetricsPrometheus(
   const kebabName = toKebabCase(moduleName);
   const includeDefaultMetrics = options.includeDefaultMetrics !== false;
 
-  const baseDir = platformDir(basePath, 'metrics');
+  // 4.0 wrote src/platform/metrics; a project that has it keeps it there.
+  const earlier = platformDir(basePath, 'metrics');
+  const baseDir = fs.existsSync(path.join(earlier, 'metrics.module.ts'))
+    ? earlier
+    : platformDir(basePath, 'observability', 'metrics');
   fs.mkdirSync(baseDir, { recursive: true });
 
   // Metrics registry
