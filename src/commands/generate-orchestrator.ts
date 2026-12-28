@@ -44,7 +44,7 @@ export async function generateOrchestrator(
       data,
     },
   ];
-  await preflightRegistries(layout, ['orchestrators']);
+  await preflightRegistries(project, layout, ['orchestrators']);
   await preflightTemplates(project, files);
   await ensureFoundation(project);
   await ensureModule(project, layout);

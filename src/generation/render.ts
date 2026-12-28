@@ -6,6 +6,7 @@ import ts from 'typescript';
 import { Project } from './project';
 import { projectImport } from './import-path';
 import { fileExists, writeGeneratedFile } from '../utils/file.utils';
+import { projectPackages } from '../utils/dependency.utils';
 import { loadConfigSync } from '../utils/config.utils';
 
 /** Templates shipped with the CLI, laid out like the generated service. */
@@ -88,9 +89,18 @@ export async function missingProjectImports(
   planned: ReadonlySet<string> = new Set(),
 ): Promise<string[]> {
   if (project.config.foundation !== 'project') return [];
-  const manifest = path.join(project.roots.base, 'package.json');
+  const { manifestRoot, directories } = await projectPackages(project.roots.base);
+  const manifest = path.join(manifestRoot, 'package.json');
   const pkg = (await fs.pathExists(manifest)) ? await fs.readJson(manifest) : {};
   const dependencies = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies };
+  async function installed(name: string): Promise<boolean> {
+    for (const directory of directories) {
+      if (await fs.pathExists(path.join(directory, 'node_modules', name, 'package.json'))) {
+        return true;
+      }
+    }
+    return false;
+  }
   const missing: string[] = [];
   for (const name of new Set(imports)) {
     const source = sourcePath(project, name);
@@ -103,10 +113,7 @@ export async function missingProjectImports(
       ) {
         missing.push(name);
       }
-    } else if (
-      !dependencies[name] &&
-      !(await fs.pathExists(path.join(project.roots.base, 'node_modules', name, 'package.json')))
-    ) {
+    } else if (!dependencies[name] && !(await installed(name))) {
       missing.push(name);
     }
   }

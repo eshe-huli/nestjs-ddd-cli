@@ -8,6 +8,23 @@ const execFileAsync = promisify(execFile);
 
 export type PackageManager = 'npm' | 'bun';
 
+/** A nested Nest app may share its enclosing package and hoisted dependencies. */
+export async function projectPackages(base: string) {
+  const directories: string[] = [];
+  let manifestRoot: string | undefined;
+  let current = path.resolve(base);
+  while (true) {
+    directories.push(current);
+    if (!manifestRoot && (await fs.pathExists(path.join(current, 'package.json')))) {
+      manifestRoot = current;
+    }
+    const parent = path.dirname(current);
+    if (parent === current || (await fs.pathExists(path.join(current, '.git')))) break;
+    current = parent;
+  }
+  return { manifestRoot: manifestRoot ?? path.resolve(base), directories };
+}
+
 /**
  * The project's package manager: its lockfile decides; before the first
  * install, a manifest that runs or types against Bun means Bun.

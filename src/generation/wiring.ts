@@ -23,14 +23,20 @@ export interface RegistryEntry {
 
 /** Check every participating registry before the generator emits any files. */
 export async function preflightRegistries(
+  project: Project,
   layout: ModuleLayout,
   keys: readonly RegistryKey[],
 ): Promise<void> {
+  const content = (await fs.pathExists(layout.moduleFile))
+    ? await fs.readFile(layout.moduleFile, 'utf-8')
+    : undefined;
   for (const key of new Set(keys)) {
     const { indexFile, spec } = layout.registry(key);
     if (await fs.pathExists(indexFile)) {
       registryArray(await fs.readFile(indexFile, 'utf-8'), spec.arrayName);
     }
+    // Resolve conflicting registrations before writing a handler or updating its barrel.
+    if (content !== undefined) wireRegistry(content, layout, key, project);
   }
 }
 
@@ -62,7 +68,7 @@ export async function ensureModuleRegistry(
   layout: ModuleLayout,
   key: RegistryKey,
 ): Promise<void> {
-  await preflightRegistries(layout, [key]);
+  await preflightRegistries(project, layout, [key]);
   const module = await moduleRegistryEdit(project, layout, key);
   if (module !== undefined) await writeGeneratedFile(layout.moduleFile, module, project.dryRun);
 }
@@ -72,7 +78,6 @@ async function moduleRegistryEdit(
   layout: ModuleLayout,
   key: RegistryKey,
 ): Promise<string | undefined> {
-  const spec = REGISTRIES[key];
   if (!(await fs.pathExists(layout.moduleFile))) {
     if (project.dryRun) {
       addDryRunFile(layout.moduleFile, 'update');
@@ -83,13 +88,24 @@ async function moduleRegistryEdit(
     );
   }
   const content = await fs.readFile(layout.moduleFile, 'utf-8');
+  const next = wireRegistry(content, layout, key, project);
+  return next === content ? undefined : next;
+}
+
+function wireRegistry(
+  content: string,
+  layout: ModuleLayout,
+  key: RegistryKey,
+  project: Project,
+): string {
+  const spec = REGISTRIES[key];
   const imports = [`import { ${spec.arrayName} } from "${layout.registryImport(key)}";`];
   if (spec.slot === 'orm-entities')
     imports.push('import { TypeOrmModule } from "@nestjs/typeorm";');
   const imported = addImports(content, imports, layout.importRoot, (specifier) =>
     projectImport(project, layout.moduleFile, specifier),
   );
-  const next = insertIntoArrayProperty(
+  return insertIntoArrayProperty(
     imported.content,
     spec.slot === 'orm-entities' ? 'imports' : spec.slot,
     spec.slot === 'orm-entities'
@@ -97,7 +113,6 @@ async function moduleRegistryEdit(
       : `...${spec.arrayName}`,
     imported.bindings,
   );
-  return next === content ? undefined : next;
 }
 
 /** Adds a value to the module's exports, such as a published port's token. */

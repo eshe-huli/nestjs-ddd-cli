@@ -2,6 +2,7 @@ import * as path from 'path';
 import * as fs from 'fs-extra';
 import chalk from 'chalk';
 import { loadConfig } from '../utils/config.utils';
+import { projectPackages } from '../utils/dependency.utils';
 import { fileExists } from '../utils/file.utils';
 
 export interface DoctorOptions {
@@ -24,7 +25,8 @@ export async function runDoctor(options: DoctorOptions) {
   const { paths } = await loadConfig(projectPath);
 
   // Check package.json
-  results.push(await checkFile(basePath, 'package.json', 'Package.json'));
+  const { manifestRoot } = await projectPackages(projectPath);
+  results.push(await checkFile(manifestRoot, 'package.json', 'Package.json'));
 
   // Check tsconfig
   results.push(await checkFile(projectPath, 'tsconfig.json', 'TypeScript config'));
@@ -46,7 +48,9 @@ export async function runDoctor(options: DoctorOptions) {
   results.push(await checkDirectory(projectPath, paths.migrations, 'Migrations directory', true));
 
   // Check dependencies
-  const dependencyRoots = projectPath === basePath ? [] : [basePath];
+  const dependencyRoots = [...new Set([manifestRoot, path.resolve(basePath)])].filter(
+    (root) => root !== path.resolve(projectPath),
+  );
   results.push(
     await checkDependency(projectPath, '@nestjs/core', 'NestJS Core', false, dependencyRoots),
   );
@@ -182,6 +186,7 @@ export async function checkDependency(
       const deps = {
         ...packageJson.dependencies,
         ...packageJson.devDependencies,
+        ...packageJson.peerDependencies,
       };
 
       if (deps[packageName]) {
