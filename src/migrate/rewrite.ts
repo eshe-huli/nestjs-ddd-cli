@@ -30,6 +30,40 @@ function capture(pattern: string, value: string): string | undefined {
   return undefined;
 }
 
+// Keep the resolver confined to its snapshot. An alias can have local fallbacks,
+// so only label it external when every declared substitution leaves the project.
+function outsideProject(base: string, from: string, spec: string, config: Config): boolean {
+  const outside = (target: string) => {
+    const name = path.relative(base, target);
+    return name === '..' || name.startsWith('../');
+  };
+  if (relative.test(spec)) return outside(path.resolve(path.dirname(from), spec));
+  const targets = config.aliases.flatMap(({ key, pattern }) => {
+    const part = capture(key, spec);
+    return part === undefined || key === '*'
+      ? []
+      : [path.normalize(pattern.replace('*', () => part))];
+  });
+  return targets.length > 0 && targets.every(outside);
+}
+
+// Replace only the leading parents inside this project. Never normalize or access
+// the remaining path, which may traverse links owned by another workspace package.
+function workspacePath(
+  base: string,
+  origin: string,
+  future: string,
+  literal: string,
+): string | undefined {
+  function parents(file: string) {
+    const dir = path.relative(base, path.dirname(file));
+    return dir ? '../'.repeat(dir.split('/').length) : '';
+  }
+  const from = parents(origin);
+  if (!literal.startsWith(from + '../')) return undefined;
+  return parents(future) + literal.slice(from.length);
+}
+
 /** No project code, plugins, or filesystem fallback. Both compiler hosts see only the supplied inputs. */
 function snapshot(root: string, texts: ReadonlyMap<string, string>, issues: MigrationIssue[]) {
   const dirs = new Set<string>();
@@ -336,7 +370,13 @@ export function rewriteImports(
   moves: readonly ModuleMove[],
 ): RewriteResult {
   const base = path.resolve('/', root.replace(/\\/g, '/'));
-  const result: RewriteResult = { updates: new Map(), issues: [], resolved: 0, rewritten: 0 };
+  const result: RewriteResult = {
+    updates: new Map(),
+    issues: [],
+    resolved: 0,
+    rewritten: 0,
+    rebased: 0,
+  };
   const destinations = new Map<string, string>();
   const taken = new Set<string>();
   for (const { from, to } of moves) {
@@ -422,6 +462,26 @@ export function rewriteImports(
               'The move would redirect a previously external or unresolved import to a local file.',
               'error',
             );
+          } else if (outsideProject(base, origin, spec, config)) {
+            if (relative.test(spec) && path.dirname(origin) !== path.dirname(future)) {
+              const value = workspacePath(base, origin, future, literal);
+              if (value === undefined || original.slice(start, end) !== literal) {
+                report(
+                  start,
+                  'Cannot safely preserve a relative path outside the project. Review this move.',
+                  'error',
+                );
+                return;
+              }
+              if (value !== literal) {
+                edits.push({ start, end, value });
+                result.rebased++;
+              }
+            }
+            report(
+              start,
+              'Reference points outside the project. Check its target in the owning workspace.',
+            );
           } else if (
             relative.test(spec) ||
             projectAlias.test(spec) ||
@@ -447,6 +507,7 @@ export function rewriteImports(
           return;
         }
         edits.push({ start, end, value: newPath + literal.slice(plain.length) });
+        result.rewritten++;
       },
       report,
     );
@@ -463,7 +524,6 @@ export function rewriteImports(
       cursor = edit.end;
     }
     result.updates.set(file, parts.join('') + original.slice(cursor));
-    result.rewritten += edits.length;
   }
   const seen = new Set<string>();
   result.issues = result.issues.filter((issue) => {
