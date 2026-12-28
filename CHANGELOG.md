@@ -1,3 +1,9 @@
+## [4.2.0](https://github.com/eshe-huli/nestjs-ddd-cli/compare/v4.1.0...v4.2.0) (2026-12-28)
+
+### Features
+
+* migrate existing NestJS modules and explain dependency impact ([dfd6862](https://github.com/eshe-huli/nestjs-ddd-cli/commit/dfd6862a2a4ad076ac2690a89b468ea6ba0bdd38))
+
 ## [4.1.0](https://github.com/eshe-huli/nestjs-ddd-cli/compare/v4.0.0...v4.1.0) (2026-12-16)
 
 ### Features
