@@ -24,6 +24,34 @@ function forward(expr: ts.Expression) {
   return expr;
 }
 
+/** A factory with one unconditional constructor result identifies its implementation.
+ * Never invoke project code or guess what a conditional or indirect factory returns.
+ */
+function factoryTarget(checker: ts.TypeChecker, object: ts.ObjectLiteralExpression) {
+  const factory = property(object, 'useFactory');
+  if (!factory || object.properties.some((item) => ts.isSpreadAssignment(item))) return;
+  const fn = valueOf(checker, factory);
+  if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return;
+  let body: ts.ConciseBody = fn.body;
+  if (ts.isBlock(body)) {
+    const [statement] = body.statements;
+    if (
+      body.statements.length !== 1 ||
+      !statement ||
+      !ts.isReturnStatement(statement) ||
+      !statement.expression
+    )
+      return;
+    body = statement.expression;
+  }
+  const result = unwrap(body);
+  if (!ts.isNewExpression(result)) return;
+  const target = unwrap(result.expression);
+  if (!ts.isIdentifier(target) && !ts.isPropertyAccessExpression(target)) return;
+  if (!symbolAt(checker, target)?.declarations?.some(ts.isClassLike)) return;
+  return target;
+}
+
 /** Bind a *use* of an injected port to matching concrete methods. Scope matters:
  * a token shared by save() and find() must not make every read reach save(). */
 export class Providers {
@@ -57,7 +85,8 @@ export class Providers {
   register(object: ts.ObjectLiteralExpression): void {
     const provide = property(object, 'provide');
     const existing = property(object, 'useExisting');
-    const target = existing ?? property(object, 'useClass');
+    const target =
+      existing ?? property(object, 'useClass') ?? factoryTarget(this.graph.checker, object);
     if (!provide || !(target || property(object, 'useFactory') || property(object, 'useValue')))
       return;
     const token = this.token(provide);

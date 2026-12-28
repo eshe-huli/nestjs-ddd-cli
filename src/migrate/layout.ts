@@ -561,12 +561,16 @@ export function planLayout(
       }
       continue;
     }
-    const to = path.join(
-      prefix,
-      relative.slice(0, slash),
-      placement.folder,
-      placement.stem + extension[0],
-    );
+    const folder = path.join(prefix, relative.slice(0, slash), placement.folder);
+    // A partially migrated project may have kept its implementation's original
+    // suffix. Keep a stranded spec beside its exact counterpart in the new role.
+    const companion =
+      extension[1] &&
+      !source &&
+      placement.stem !== stem &&
+      files.has(path.join(folder, stem + extension[2])) &&
+      !files.has(path.join(folder, placement.stem + extension[2]));
+    const to = path.join(folder, (companion ? stem : placement.stem) + extension[0]);
     if (placement.warning)
       issues.push({ severity: 'warning', file: from, reason: placement.warning });
     if (to !== from) moves.push({ from, to, role: placement.role });
