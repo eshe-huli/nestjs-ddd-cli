@@ -1,3 +1,9 @@
+## [4.2.1](https://github.com/eshe-huli/nestjs-ddd-cli/compare/v4.2.0...v4.2.1) (2026-12-28)
+
+### Bug Fixes
+
+* honor nested packages and dynamic registries during DDD migrations ([69c5496](https://github.com/eshe-huli/nestjs-ddd-cli/commit/69c5496788b6d2243b20ff4d86b3a4cf232b3c5a))
+
 ## [4.2.0](https://github.com/eshe-huli/nestjs-ddd-cli/compare/v4.1.0...v4.2.0) (2026-12-28)
 
 ### Features
