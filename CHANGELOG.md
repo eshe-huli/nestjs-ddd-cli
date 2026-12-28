@@ -1,3 +1,9 @@
+## [4.2.2](https://github.com/eshe-huli/nestjs-ddd-cli/compare/v4.2.1...v4.2.2) (2026-12-28)
+
+### Bug Fixes
+
+* resolve direct provider factories and pair displaced specs with existing sources ([182c3f2](https://github.com/eshe-huli/nestjs-ddd-cli/commit/182c3f25522e0a9ed6b7352ab6da4744a18a2b6a))
+
 ## [4.2.1](https://github.com/eshe-huli/nestjs-ddd-cli/compare/v4.2.0...v4.2.1) (2026-12-28)
 
 ### Bug Fixes
