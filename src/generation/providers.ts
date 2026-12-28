@@ -8,13 +8,15 @@ import { ensureFoundation } from './foundation';
 import { ensureModule } from './module-skeleton';
 import { loadProject, Project } from './project';
 import { namedVocabulary } from './fields';
-import { emit, emitOnce } from './render';
+import { emit, emitOnce, emitTemplates, preflightTemplates, TemplateFile } from './render';
+import { projectImport } from './import-path';
 import {
   addToRegistry,
   ensureImport,
   insertIntoArrayConstant,
   insertIntoArrayProperty,
   insertIntoObjectConstant,
+  preflightRegistries,
 } from './wiring';
 
 export interface PortOptions {
@@ -174,8 +176,6 @@ export async function generateProvider(
   }
   const project = await loadProject(options);
   const layout = project.module(requireModule(options.module));
-  await ensureFoundation(project);
-  await ensureModule(project, layout);
   const { port, gateway } = await findPort(layout, options.port);
 
   const kebab = toKebabCase(providerName);
@@ -201,53 +201,81 @@ export async function generateProvider(
     await refuseSecondOwnerAdapter(layout, port, adapter);
   }
 
-  await writeConnector(project, p);
   const parts = gatewayParts(layout, port);
   const data = { module: moduleData(layout), p, gateway, ...parts, a: { port, adapter, mapper } };
-  if (gateway) {
-    await addProviderToVocabulary(project, parts, p);
-  }
-  await emit(project, adapter.filePath, 'modules/infrastructure/providers/adapter.ts.hbs', data);
-  await emit(project, mapper.filePath, 'modules/infrastructure/providers/mapper.ts.hbs', data);
-
   const adapterImport = `${kebab}/${adapter.fileName.replace(/\.ts$/, '')}`;
-  if (gateway) {
-    await bindGatewayAdapter(project, layout, port, adapter, adapterImport, data);
-  } else {
-    await bindOwnerAdapter(project, layout, port, adapter, adapterImport);
-  }
-
-  await importConnector(project, layout, p.pascal, kebab);
-
   const fakeClass = `Fake${port.className.replace(/Port$/, '')}`;
-  await emitOnce(
-    project,
-    path.join(
-      project.roots.test,
-      'fakes',
-      layout.name,
-      `${port.fileName.replace(/\.port\.ts$/, '')}.fake.ts`,
-    ),
-    'test/fakes/port.fake.ts.hbs',
-    { ...data, fakeClass },
+  const files: TemplateFile[] = [
+    ...(await connectorFiles(project, p)),
+    {
+      filePath: adapter.filePath,
+      template: 'modules/infrastructure/providers/adapter.ts.hbs',
+      data,
+    },
+    { filePath: mapper.filePath, template: 'modules/infrastructure/providers/mapper.ts.hbs', data },
+    {
+      filePath: path.join(
+        project.roots.test,
+        'fakes',
+        layout.name,
+        `${port.fileName.replace(/\.port\.ts$/, '')}.fake.ts`,
+      ),
+      template: 'test/fakes/port.fake.ts.hbs',
+      data: { ...data, fakeClass },
+      once: true,
+    },
+  ];
+  const resolver = layout.artifact(
+    'providerResolver',
+    port.fileName.replace(/\.gateway\.port\.ts$/, ''),
   );
+  const resolverFile = {
+    filePath: resolver.filePath,
+    template: 'modules/infrastructure/providers/resolver.ts.hbs',
+    data: {
+      ...data,
+      a: { ...data.a, resolver },
+      label: port.fileName.replace(/\.gateway\.port\.ts$/, '').replace(/-/g, ' '),
+      resolverPort: port.className.replace(/Port$/, 'ResolverPort'),
+      adapterImport,
+    },
+    once: true,
+  };
+  const webhookController = layout.artifact('webhookController', kebab);
 
   if (options.webhooks) {
     const guard = layout.artifact('webhookGuard', `${kebab}-signature`);
-    const webhookController = layout.artifact('webhookController', kebab);
     const webhookData = { ...data, a: { ...data.a, guard, webhookController } };
-    await emit(
-      project,
-      guard.filePath,
-      'modules/transport/webhooks/guards/signature.guard.ts.hbs',
-      webhookData,
+    files.push(
+      {
+        filePath: guard.filePath,
+        template: 'modules/transport/webhooks/guards/signature.guard.ts.hbs',
+        data: webhookData,
+      },
+      {
+        filePath: webhookController.filePath,
+        template: 'modules/transport/webhooks/webhook.controller.ts.hbs',
+        data: webhookData,
+      },
     );
-    await emit(
-      project,
-      webhookController.filePath,
-      'modules/transport/webhooks/webhook.controller.ts.hbs',
-      webhookData,
-    );
+  }
+
+  await preflightRegistries(
+    layout,
+    options.webhooks ? ['providerAdapters', 'webhookControllers'] : ['providerAdapters'],
+  );
+  await preflightTemplates(project, gateway ? [...files, resolverFile] : files);
+  await ensureFoundation(project);
+  await ensureModule(project, layout);
+  if (gateway) await addProviderToVocabulary(project, parts, p);
+  await emitTemplates(project, files);
+  if (gateway) {
+    await bindGatewayAdapter(project, layout, port, adapter, adapterImport, resolver, resolverFile);
+  } else {
+    await bindOwnerAdapter(project, layout, port, adapter, adapterImport);
+  }
+  await importConnector(project, layout, p.pascal, kebab);
+  if (options.webhooks) {
     await addToRegistry(project, layout, 'webhookControllers', [
       {
         imports: [
@@ -296,7 +324,7 @@ async function addProviderToVocabulary(
   }
 }
 
-async function writeConnector(project: Project, p: { kebab: string }): Promise<void> {
+async function connectorFiles(project: Project, p: { kebab: string }): Promise<TemplateFile[]> {
   const folder = path.join(project.roots.connectors, p.kebab);
   if (await fs.pathExists(path.join(folder, 'index.ts'))) {
     console.log(
@@ -304,11 +332,14 @@ async function writeConnector(project: Project, p: { kebab: string }): Promise<v
         `  kept      connector ${path.relative(project.roots.base, folder)} (connectors are never rewritten)`,
       ),
     );
-    return;
+    return [];
   }
-  for (const [template, fileName] of CONNECTOR_FILES) {
-    await emitOnce(project, path.join(folder, fileName(p.kebab)), `connectors/${template}`, { p });
-  }
+  return CONNECTOR_FILES.map(([template, fileName]) => ({
+    filePath: path.join(folder, fileName(p.kebab)),
+    template: `connectors/${template}`,
+    data: { p },
+    once: true,
+  }));
 }
 
 async function bindGatewayAdapter(
@@ -317,21 +348,12 @@ async function bindGatewayAdapter(
   port: Artifact,
   adapter: Artifact,
   adapterImport: string,
-  data: object,
+  resolver: Artifact,
+  resolverFile: TemplateFile,
 ): Promise<void> {
-  const resolver = layout.artifact(
-    'providerResolver',
-    port.fileName.replace(/\.gateway\.port\.ts$/, ''),
-  );
   const resolverToken = `${port.token}_RESOLVER`;
   if (!(await fs.pathExists(resolver.filePath))) {
-    await emit(project, resolver.filePath, 'modules/infrastructure/providers/resolver.ts.hbs', {
-      ...data,
-      a: { ...(data as { a: object }).a, resolver },
-      label: port.fileName.replace(/\.gateway\.port\.ts$/, '').replace(/-/g, ' '),
-      resolverPort: port.className.replace(/Port$/, 'ResolverPort'),
-      adapterImport,
-    });
+    await emitTemplates(project, [resolverFile]);
     await addToRegistry(project, layout, 'providerAdapters', [
       {
         imports: [
@@ -344,7 +366,10 @@ async function bindGatewayAdapter(
   } else {
     const content = await fs.readFile(resolver.filePath, 'utf-8');
     const next = insertIntoArrayConstant(
-      ensureImport(content, `import { ${adapter.className} } from "./${adapterImport}";`),
+      ensureImport(
+        content,
+        `import { ${adapter.className} } from "${projectImport(project, resolver.filePath, './' + adapterImport)}";`,
+      ),
       'ADAPTERS',
       adapter.className,
     );
@@ -409,7 +434,10 @@ async function importConnector(
   }
   const content = await fs.readFile(layout.moduleFile, 'utf-8');
   const next = insertIntoArrayProperty(
-    ensureImport(content, `import { ${pascal}ConnectorModule } from "@connectors/${kebab}";`),
+    ensureImport(
+      content,
+      `import { ${pascal}ConnectorModule } from "${projectImport(project, layout.moduleFile, '@connectors/' + kebab)}";`,
+    ),
     'imports',
     `${pascal}ConnectorModule`,
   );

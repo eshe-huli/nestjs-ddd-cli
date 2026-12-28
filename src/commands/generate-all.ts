@@ -1,9 +1,7 @@
 import chalk from 'chalk';
 import { buildEntityModel } from '../generation/entity-model';
 import { generateAggregateSlice } from '../generation/aggregate-slice';
-import { ensureFoundation } from '../generation/foundation';
 import { foundationDependencies } from '../generation/stack';
-import { ensureModule } from '../generation/module-skeleton';
 import { loadProject } from '../generation/project';
 import { installDependencies } from '../utils/dependency.utils';
 import { getDryRunFiles, resetDryRunFiles } from '../utils/file.utils';
@@ -48,8 +46,6 @@ export async function generateAll(entityName: string, options: ScaffoldOptions):
     softDelete: project.config.features.softDelete,
   });
 
-  await ensureFoundation(project);
-  await ensureModule(project, layout);
   await generateAggregateSlice(project, layout, model, {
     domain: true,
     persistence: true,

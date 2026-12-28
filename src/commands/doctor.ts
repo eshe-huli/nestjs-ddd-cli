@@ -1,6 +1,7 @@
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import chalk from 'chalk';
+import { loadConfig } from '../utils/config.utils';
 import { fileExists } from '../utils/file.utils';
 
 export interface DoctorOptions {
@@ -20,6 +21,7 @@ export async function runDoctor(options: DoctorOptions) {
   const basePath = options.path || process.cwd();
   const projectPath = await resolveNestProjectPath(basePath, options.app);
   const results: CheckResult[] = [];
+  const { paths } = await loadConfig(projectPath);
 
   // Check package.json
   results.push(await checkFile(basePath, 'package.json', 'Package.json'));
@@ -28,17 +30,20 @@ export async function runDoctor(options: DoctorOptions) {
   results.push(await checkFile(projectPath, 'tsconfig.json', 'TypeScript config'));
 
   // Check DDD config
-  results.push(await checkFile(basePath, '.dddrc.json', 'DDD config', true));
+  const configRoot = (await fileExists(path.join(projectPath, '.dddrc.json')))
+    ? projectPath
+    : basePath;
+  results.push(await checkFile(configRoot, '.dddrc.json', 'DDD config', true));
 
   // Check NestJS structure
   results.push(await checkFile(projectPath, 'src/main.ts', 'NestJS entry point'));
   results.push(await checkFile(projectPath, 'src/app.module.ts', 'App module'));
 
   // Check DDD structure
-  results.push(await checkDirectory(projectPath, 'src/modules', 'Modules directory'));
-  results.push(await checkDirectory(projectPath, 'src/shared', 'Shared kernel', true));
-  results.push(await checkDirectory(projectPath, 'src/platform', 'Platform', true));
-  results.push(await checkDirectory(projectPath, 'src/migrations', 'Migrations directory', true));
+  results.push(await checkDirectory(projectPath, paths.modules, 'Modules directory'));
+  results.push(await checkDirectory(projectPath, paths.shared, 'Shared kernel', true));
+  results.push(await checkDirectory(projectPath, paths.platform, 'Platform', true));
+  results.push(await checkDirectory(projectPath, paths.migrations, 'Migrations directory', true));
 
   // Check dependencies
   const dependencyRoots = projectPath === basePath ? [] : [basePath];
@@ -156,7 +161,7 @@ async function checkDirectory(
   }
 
   if (optional) {
-    return { name, status: 'warn', message: `Not found - run 'ddd shared' to create` };
+    return { name, status: 'warn', message: `Not found (optional): ${dirPath}` };
   }
 
   return { name, status: 'fail', message: `Not found - run 'ddd init' or create manually` };

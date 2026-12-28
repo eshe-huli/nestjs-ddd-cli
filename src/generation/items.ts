@@ -6,8 +6,14 @@ import { buildEntityFields, classValidatorImports, FieldModel, Vocabulary } from
 import { ensureFoundation } from './foundation';
 import { ensureModule } from './module-skeleton';
 import { loadProject, Project } from './project';
-import { emit } from './render';
-import { addToRegistry } from './wiring';
+import {
+  emitTemplates,
+  missingProjectImports,
+  preflightTemplates,
+  projectTemplate,
+  TemplateFile,
+} from './render';
+import { addToRegistry, preflightRegistries } from './wiring';
 
 export interface ItemOptions {
   module?: string;
@@ -19,6 +25,8 @@ export interface ItemOptions {
   kind?: string;
   /** Value objects: put it in the shared kernel instead of a module. */
   shared?: boolean;
+  /** An explicit command must have a registered CQRS handler. */
+  command?: boolean;
 }
 
 interface ItemContext {
@@ -26,6 +34,7 @@ interface ItemContext {
   layout: ModuleLayout;
   kebab: string;
   pascal: string;
+  files: TemplateFile[];
 }
 
 async function open(name: string, options: ItemOptions, what: string): Promise<ItemContext> {
@@ -36,10 +45,20 @@ async function open(name: string, options: ItemOptions, what: string): Promise<I
   }
   const project = await loadProject(options);
   const layout = project.module(options.module);
-  await ensureFoundation(project);
-  await ensureModule(project, layout);
   const kebab = toKebabCase(name);
-  return { project, layout, kebab, pascal: toPascalCase(kebab) };
+  return { project, layout, kebab, pascal: toPascalCase(kebab), files: [] };
+}
+
+function plan(context: ItemContext, filePath: string, template: string, data: object): void {
+  context.files.push({ filePath, template, data });
+}
+
+async function writeItems(context: ItemContext, shared = false): Promise<void> {
+  const { project, layout, files } = context;
+  await preflightTemplates(project, files);
+  await ensureFoundation(project);
+  if (!shared) await ensureModule(project, layout);
+  await emitTemplates(project, files);
 }
 
 interface FieldData {
@@ -50,21 +69,21 @@ interface FieldData {
   hasMoney: boolean;
 }
 
-/** Parses --fields for one item and writes the vocabularies its enum fields need. */
-async function fieldData(
+/** Plan enum vocabularies together with the item that imports them. */
+function fieldData(
   context: ItemContext,
   spec: string | undefined,
   money: 'domain' | 'primitive' | 'transport',
   vocabularyFolder: (vocabulary: Vocabulary) => { filePath: string; importPath: string },
-): Promise<FieldData> {
+): FieldData {
   const parsed = buildEntityFields(context.kebab, spec);
   const vocabularies = parsed.vocabularies.map((vocabulary) => ({
     ...vocabulary,
     importPath: vocabularyFolder(vocabulary).importPath,
   }));
   for (const vocabulary of parsed.vocabularies) {
-    await emit(
-      context.project,
+    plan(
+      context,
       vocabularyFolder(vocabulary).filePath,
       'modules/domain/vocabularies/vocabulary.ts.hbs',
       {
@@ -102,13 +121,35 @@ function sentence(kebab: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+const QUERY_FOUNDATION = [
+  '@shared/application/context/execution.context',
+  '@platform/platform.module',
+];
+const COMMAND_FOUNDATION = [
+  ...QUERY_FOUNDATION,
+  '@shared/application/operations/caller-operation-claim',
+  '@shared/application/operations/run-once',
+  '@shared/application/ports/operation-key-factory.port',
+  '@shared/application/ports/operation-receipt-store.port',
+  '@shared/application/ports/unit-of-work.port',
+  '@platform/crypto/crypto.module',
+  '@platform/database/database.module',
+  '@platform/operations/operations.module',
+];
+
+function requireCqrs(role: 'command' | 'query'): never {
+  throw new Error(
+    `A registered ${role} requires @nestjs/cqrs. Add it to this project or generate a standalone use case with "ddd generate usecase".`,
+  );
+}
+
 /**
  * One intent: <name>.command.ts, <name>.handler.ts and <name>.use-case.ts,
  * the handler and use case registered in the module (INTENT).
  */
 export async function generateUseCaseItem(name: string, options: ItemOptions): Promise<void> {
   const context = await open(name, options, 'use case');
-  const { layout } = context;
+  const { project, layout } = context;
   const kebab = withoutRole(context.kebab, 'use-case', 'usecase', 'command', 'handler');
   const pascal = toPascalCase(kebab);
   const a = {
@@ -117,8 +158,16 @@ export async function generateUseCaseItem(name: string, options: ItemOptions): P
     useCase: layout.artifact('useCase', kebab),
     operationKey: layout.artifact('operationKey', kebab),
   };
+  const missing = await missingProjectImports(project, ['@nestjs/cqrs', ...COMMAND_FOUNDATION]);
+  const standalone = missing.includes('@nestjs/cqrs');
+  if (standalone && options.command) requireCqrs('command');
+  const portable = missing.length > 0;
+  const template = (folder: string, file: string) => {
+    const original = `modules/application/${folder}/${file}.ts.hbs`;
+    return portable ? projectTemplate(project, original, `project/items/${file}.ts.hbs`) : original;
+  };
   const data = {
-    ...(await fieldData(context, options.fields, 'domain', moduleVocabularies(layout))),
+    ...fieldData(context, options.fields, 'domain', moduleVocabularies(layout)),
     a,
     k: a.operationKey,
     operation: `${layout.name}.${kebab}`,
@@ -127,43 +176,40 @@ export async function generateUseCaseItem(name: string, options: ItemOptions): P
     sentence: sentence(kebab),
     methodName: toCamelCase(kebab.split('-')[0] ?? kebab),
   };
-  await emit(
-    context.project,
-    a.operationKey.filePath,
-    'modules/application/operations/operation-key.ts.hbs',
-    data,
-  );
-  await emit(
-    context.project,
-    a.command.filePath,
-    'modules/application/commands/command.ts.hbs',
-    data,
-  );
-  await emit(
-    context.project,
-    a.handler.filePath,
-    'modules/application/commands/handler.ts.hbs',
-    data,
-  );
-  await emit(
-    context.project,
-    a.useCase.filePath,
-    'modules/application/use-cases/use-case.ts.hbs',
-    data,
-  );
-  await addToRegistry(context.project, layout, 'commandHandlers', [
-    {
-      imports: [`import { ${a.handler.className} } from "${stem(a.handler)}";`],
-      item: a.handler.className,
-    },
-  ]);
+  if (!portable) {
+    plan(
+      context,
+      a.operationKey.filePath,
+      'modules/application/operations/operation-key.ts.hbs',
+      data,
+    );
+  }
+  if (!standalone) {
+    plan(context, a.command.filePath, await template('commands', 'command'), data);
+    plan(context, a.handler.filePath, await template('commands', 'handler'), data);
+  }
+  plan(context, a.useCase.filePath, await template('use-cases', 'use-case'), data);
+  await preflightRegistries(layout, standalone ? ['useCases'] : ['commandHandlers', 'useCases']);
+  await writeItems(context);
+  if (!standalone) {
+    await addToRegistry(context.project, layout, 'commandHandlers', [
+      {
+        imports: [`import { ${a.handler.className} } from "${stem(a.handler)}";`],
+        item: a.handler.className,
+      },
+    ]);
+  }
   await addToRegistry(context.project, layout, 'useCases', [
     {
       imports: [`import { ${a.useCase.className} } from "${stem(a.useCase)}";`],
       item: a.useCase.className,
     },
   ]);
-  done(`${a.command.className} -> ${a.handler.className} -> ${a.useCase.className}`);
+  done(
+    standalone
+      ? `${a.useCase.className} (use case only, @nestjs/cqrs is absent)`
+      : `${a.command.className} -> ${a.handler.className} -> ${a.useCase.className}`,
+  );
 }
 
 /** One read: <name>.query.ts, <name>.handler.ts and its read model (INTENT, DATA). */
@@ -176,24 +222,46 @@ export async function generateQueryItem(name: string, options: ItemOptions): Pro
     handler: layout.artifact('queryHandler', kebab),
     readModel: layout.artifact('readModel', kebab.replace(/^(get|list|find|search)-/, '')),
   };
+  const missing = await missingProjectImports(context.project, [
+    '@nestjs/cqrs',
+    ...QUERY_FOUNDATION,
+  ]);
+  if (missing.includes('@nestjs/cqrs')) requireCqrs('query');
+  const queryTemplate = 'modules/application/queries/query.ts.hbs';
+  const handlerTemplate = 'modules/application/queries/query-handler.ts.hbs';
   const data = {
-    ...(await fieldData(context, options.fields, 'primitive', moduleVocabularies(layout))),
+    ...fieldData(context, options.fields, 'primitive', moduleVocabularies(layout)),
     a,
     sentence: sentence(kebab),
   };
-  await emit(context.project, a.query.filePath, 'modules/application/queries/query.ts.hbs', data);
-  await emit(
-    context.project,
-    a.handler.filePath,
-    'modules/application/queries/query-handler.ts.hbs',
+  plan(
+    context,
+    a.query.filePath,
+    missing.length
+      ? await projectTemplate(context.project, queryTemplate, 'project/items/query.ts.hbs')
+      : queryTemplate,
     data,
   );
-  await emit(
-    context.project,
+  plan(
+    context,
+    a.handler.filePath,
+    missing.length
+      ? await projectTemplate(
+          context.project,
+          handlerTemplate,
+          'project/items/query-handler.ts.hbs',
+        )
+      : handlerTemplate,
+    data,
+  );
+  plan(
+    context,
     a.readModel.filePath,
     'modules/application/read-models/named.read-model.ts.hbs',
     data,
   );
+  await preflightRegistries(layout, ['queryHandlers']);
+  await writeItems(context);
   await addToRegistry(context.project, layout, 'queryHandlers', [
     {
       imports: [`import { ${a.handler.className} } from "${stem(a.handler)}";`],
@@ -211,13 +279,14 @@ export async function generateEventItem(name: string, options: ItemOptions): Pro
   const pascal = toPascalCase(kebab);
   const a = { event: layout.artifact('domainEvent', kebab) };
   const data = {
-    ...(await fieldData(context, options.fields, 'primitive', moduleVocabularies(layout))),
+    ...fieldData(context, options.fields, 'primitive', moduleVocabularies(layout)),
     a,
     payloadType: `${pascal}Payload`,
     eventName: `${layout.name}.${kebab}`,
     sentence: sentence(kebab),
   };
-  await emit(context.project, a.event.filePath, 'modules/domain/events/event.ts.hbs', data);
+  plan(context, a.event.filePath, 'modules/domain/events/event.ts.hbs', data);
+  await writeItems(context);
   done(a.event.className);
 }
 
@@ -231,9 +300,11 @@ export async function generateDomainServiceItem(name: string, options: ItemOptio
       withoutRole(context.kebab, 'domain-service', 'service'),
     ),
   };
-  await emit(context.project, a.service.filePath, 'modules/domain/services/domain-service.ts.hbs', {
+  plan(context, a.service.filePath, 'modules/domain/services/domain-service.ts.hbs', {
     a,
   });
+  await preflightRegistries(layout, ['domainServices']);
+  await writeItems(context);
   await addToRegistry(context.project, layout, 'domainServices', [
     {
       imports: [`import { ${a.service.className} } from "${stem(a.service)}";`],
@@ -249,8 +320,8 @@ export async function generateControllerItem(name: string, options: ItemOptions)
   const { layout } = context;
   const kebab = withoutRole(context.kebab, 'controller');
   const a = { controller: layout.artifact('controller', kebab) };
-  await emit(
-    context.project,
+  plan(
+    context,
     a.controller.filePath,
     'modules/transport/http/controllers/empty.controller.ts.hbs',
     {
@@ -258,6 +329,8 @@ export async function generateControllerItem(name: string, options: ItemOptions)
       route: toKebabCase(toPlural(kebab)),
     },
   );
+  await preflightRegistries(layout, ['controllers']);
+  await writeItems(context);
   await addToRegistry(context.project, layout, 'controllers', [
     {
       imports: [`import { ${a.controller.className} } from "${stem(a.controller)}";`],
@@ -281,15 +354,10 @@ export async function generateDtoItem(name: string, options: ItemOptions): Promi
   }[kind];
   const base = withoutRole(withoutRole(kebab, 'dto'), ...roles);
   const a = { dto: layout.artifact(artifactKind, base) };
-  const fieldInfo = await fieldData(
-    context,
-    options.fields,
-    'primitive',
-    moduleVocabularies(layout),
-  );
+  const fieldInfo = fieldData(context, options.fields, 'primitive', moduleVocabularies(layout));
   if (kind === 'response') {
-    await emit(
-      context.project,
+    plan(
+      context,
       a.dto.filePath,
       'modules/transport/http/dto/responses/plain.response.dto.ts.hbs',
       {
@@ -299,26 +367,22 @@ export async function generateDtoItem(name: string, options: ItemOptions): Promi
     );
   } else {
     const fields = fieldInfo.fields;
-    await emit(
-      context.project,
-      a.dto.filePath,
-      'modules/transport/http/dto/requests/request.dto.ts.hbs',
-      {
-        ...fieldInfo,
-        a,
-        apiImports:
-          [
-            ...new Set(
-              fields.map((field) => (field.isOptional ? 'ApiPropertyOptional' : 'ApiProperty')),
-            ),
-          ]
-            .sort()
-            .join(', ') || 'ApiProperty',
-        needsType: fields.some((field) => field.isMoney),
-        validators: classValidatorImports(fields),
-      },
-    );
+    plan(context, a.dto.filePath, 'modules/transport/http/dto/requests/request.dto.ts.hbs', {
+      ...fieldInfo,
+      a,
+      apiImports:
+        [
+          ...new Set(
+            fields.map((field) => (field.isOptional ? 'ApiPropertyOptional' : 'ApiProperty')),
+          ),
+        ]
+          .sort()
+          .join(', ') || 'ApiProperty',
+      needsType: fields.some((field) => field.isMoney),
+      validators: classValidatorImports(fields),
+    });
   }
+  await writeItems(context);
   done(a.dto.className);
 }
 
@@ -332,7 +396,6 @@ export async function generateValueObjectItem(name: string, options: ItemOptions
   const kebab = toKebabCase(name).replace(/-value-object$/, '');
   if (options.shared) {
     const project = await loadProject(options);
-    await ensureFoundation(project);
     const className = `${toPascalCase(kebab)}ValueObject`;
     const filePath = path.join(
       project.roots.shared,
@@ -349,34 +412,32 @@ export async function generateValueObjectItem(name: string, options: ItemOptions
       ),
       importPath: `@shared/domain/vocabularies/${vocabulary.fileBase}.vocabulary`,
     });
-    const context = {
+    const context: ItemContext = {
       project,
       layout: project.module('shared'),
       kebab,
       pascal: toPascalCase(kebab),
+      files: [],
     };
     const data = {
-      ...(await fieldData(context, fields, 'domain', vocabularyFolder)),
+      ...fieldData(context, fields, 'domain', vocabularyFolder),
       a: { valueObject: { className } },
       label: sentence(kebab),
     };
-    await emit(project, filePath, 'modules/domain/value-objects/value-object.ts.hbs', data);
+    plan(context, filePath, 'modules/domain/value-objects/value-object.ts.hbs', data);
+    await writeItems(context, true);
     done(className);
     return;
   }
   const context = await open(kebab, options, 'value object (or pass --shared for the kernel)');
   const a = { valueObject: context.layout.artifact('valueObject', kebab) };
   const data = {
-    ...(await fieldData(context, fields, 'domain', moduleVocabularies(context.layout))),
+    ...fieldData(context, fields, 'domain', moduleVocabularies(context.layout)),
     a,
     label: sentence(kebab),
   };
-  await emit(
-    context.project,
-    a.valueObject.filePath,
-    'modules/domain/value-objects/value-object.ts.hbs',
-    data,
-  );
+  plan(context, a.valueObject.filePath, 'modules/domain/value-objects/value-object.ts.hbs', data);
+  await writeItems(context);
   done(a.valueObject.className);
 }
 

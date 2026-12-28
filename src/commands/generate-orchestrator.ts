@@ -2,8 +2,8 @@ import chalk from 'chalk';
 import { ensureFoundation } from '../generation/foundation';
 import { ensureModule } from '../generation/module-skeleton';
 import { loadProject } from '../generation/project';
-import { emit } from '../generation/render';
-import { addToRegistry } from '../generation/wiring';
+import { emitTemplates, preflightTemplates } from '../generation/render';
+import { addToRegistry, preflightRegistries } from '../generation/wiring';
 import { toKebabCase } from '../utils/naming.utils';
 
 export interface OrchestratorOptions {
@@ -26,21 +26,29 @@ export async function generateOrchestrator(
   }
   const project = await loadProject(options);
   const layout = project.module(options.module);
-  await ensureFoundation(project);
-  await ensureModule(project, layout);
   const kebab = toKebabCase(name).replace(/-orchestrator$/, '');
   const a = {
     orchestrator: layout.artifact('orchestrator', kebab),
     state: layout.artifact('orchestratorState', kebab),
   };
   const data = { a, label: kebab.replace(/-/g, ' '), operation: `${layout.name}.${kebab}` };
-  await emit(project, a.state.filePath, 'modules/application/orchestrators/state.ts.hbs', data);
-  await emit(
-    project,
-    a.orchestrator.filePath,
-    'modules/application/orchestrators/orchestrator.ts.hbs',
-    data,
-  );
+  const files = [
+    {
+      filePath: a.state.filePath,
+      template: 'modules/application/orchestrators/state.ts.hbs',
+      data,
+    },
+    {
+      filePath: a.orchestrator.filePath,
+      template: 'modules/application/orchestrators/orchestrator.ts.hbs',
+      data,
+    },
+  ];
+  await preflightRegistries(layout, ['orchestrators']);
+  await preflightTemplates(project, files);
+  await ensureFoundation(project);
+  await ensureModule(project, layout);
+  await emitTemplates(project, files);
   await addToRegistry(project, layout, 'orchestrators', [
     {
       imports: [

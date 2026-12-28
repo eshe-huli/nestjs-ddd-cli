@@ -13,6 +13,7 @@ import {
 } from './naming.utils';
 import { FieldDefinition, parseFields, generateFieldsTemplateData } from './field.utils';
 import { loadConfig } from './config.utils';
+import { editBarrel } from '../generation/edit';
 
 // Register Handlebars helpers
 Handlebars.registerHelper('withArticle', function (str) {
@@ -376,6 +377,8 @@ export async function writeGeneratedFile(
 }
 
 export interface BarrelFileUpdate {
+  importRoot?: string;
+  resolveImport?: (specifier: string) => string;
   exports?: string[];
   imports?: string[];
   arrayName?: string;
@@ -391,114 +394,10 @@ export async function updateBarrelFile(filePath: string, update: BarrelFileUpdat
     content = await fs.readFile(filePath, 'utf-8');
   }
 
-  const originalContent = content;
-
-  content = appendUniqueLines(content, update.exports || [], update.arrayName);
-  content = appendUniqueLines(content, update.imports || [], update.arrayName);
-
-  if (update.arrayName && update.arrayItems?.length) {
-    content = mergeExportedArray(content, update.arrayName, update.arrayItems);
+  const next = editBarrel(content, update);
+  if (next !== content) {
+    await writeGeneratedFile(filePath, next, !!update.dryRun);
   }
-
-  content = normalizeFileContent(content);
-
-  if (content !== normalizeFileContent(originalContent)) {
-    await writeGeneratedFile(filePath, content, !!update.dryRun);
-  }
-}
-
-function appendUniqueLines(content: string, lines: string[], beforeArrayName?: string): string {
-  const existingLines = new Set(
-    content
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean),
-  );
-  const missingLines = lines
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !existingLines.has(line));
-
-  if (!missingLines.length) {
-    return content;
-  }
-
-  const insertion = `${missingLines.join('\n')}\n`;
-
-  if (beforeArrayName) {
-    const arrayPattern = new RegExp(
-      `export const ${escapeRegExp(beforeArrayName)}(:[^=]+)?\\s*=\\s*\\[`,
-    );
-    const arrayMatch = arrayPattern.exec(content);
-
-    if (arrayMatch?.index !== undefined) {
-      const beforeArray = content.slice(0, arrayMatch.index).trimEnd();
-      const afterArray = content.slice(arrayMatch.index);
-      const prefix = beforeArray.length > 0 ? `${beforeArray}\n` : '';
-      return `${prefix}${insertion}${afterArray}`;
-    }
-  }
-
-  const trimmedContent = content.trimEnd();
-  const prefix = trimmedContent.length > 0 ? `${trimmedContent}\n` : '';
-  return `${prefix}${insertion}`;
-}
-
-function mergeExportedArray(content: string, arrayName: string, arrayItems: string[]): string {
-  const uniqueItems = [...new Set(arrayItems.map((item) => item.trim()).filter(Boolean))];
-  const escapedArrayName = escapeRegExp(arrayName);
-  const arrayPattern = new RegExp(
-    `export const ${escapedArrayName}(:[^=]+)?\\s*=\\s*\\[([\\s\\S]*?)\\];`,
-  );
-  const match = arrayPattern.exec(content);
-
-  if (!match) {
-    const arrayContent = uniqueItems.map((item) => `  ${item},`).join('\n');
-    return appendUniqueLines(content, [`export const ${arrayName} = [\n${arrayContent}\n];`]);
-  }
-
-  const typeAnnotation = match[1] || '';
-  const body = match[2] || '';
-  const missingItems = uniqueItems.filter((item) => !hasArrayItem(body, item));
-
-  if (!missingItems.length) {
-    return content;
-  }
-
-  const nextBody = appendArrayItems(body, missingItems);
-  const nextArray = `export const ${arrayName}${typeAnnotation} = [${nextBody}];`;
-
-  return content.replace(match[0], nextArray);
-}
-
-function hasArrayItem(body: string, item: string): boolean {
-  return new RegExp(`(^|[^A-Za-z0-9_$])${escapeRegExp(item)}([^A-Za-z0-9_$]|$)`).test(body);
-}
-
-function appendArrayItems(body: string, missingItems: string[]): string {
-  const linesToAdd = missingItems.map((item) => `  ${item},`).join('\n');
-  const trimmedBody = body.trim();
-
-  if (!trimmedBody) {
-    return `\n${linesToAdd}\n`;
-  }
-
-  if (!body.includes('\n')) {
-    return `\n  ${trimmedBody.replace(/,\s*$/, '')},\n${linesToAdd}\n`;
-  }
-
-  const bodyWithTrailingComma = /,\s*$/.test(body.trimEnd())
-    ? body.trimEnd()
-    : `${body.trimEnd()},`;
-
-  return `${bodyWithTrailingComma}\n${linesToAdd}\n`;
-}
-
-function normalizeFileContent(content: string): string {
-  return content.trimEnd() ? `${content.trimEnd()}\n` : '';
-}
-
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 export function getModulePath(basePath: string, moduleName: string): string {

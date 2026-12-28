@@ -1,8 +1,6 @@
 import chalk from 'chalk';
 import { buildEntityModel } from '../generation/entity-model';
 import { generateAggregateSlice } from '../generation/aggregate-slice';
-import { ensureFoundation } from '../generation/foundation';
-import { ensureModule } from '../generation/module-skeleton';
 import { loadProject } from '../generation/project';
 import { refuseUnsupported, ScaffoldOptions } from './generate-all';
 
@@ -31,8 +29,6 @@ export async function generateEntity(entityName: string, options: ScaffoldOption
     softDelete: project.config.features.softDelete,
   });
   console.log(chalk.blue(`\nGenerating aggregate ${model.e.pascal}`));
-  await ensureFoundation(project);
-  await ensureModule(project, layout);
   await generateAggregateSlice(project, layout, model, {
     domain: true,
     persistence: true,

@@ -1,0 +1,13 @@
+import { Command } from "@nestjs/cqrs";
+{{#if fields.length}}
+import type { {{fieldsType}} } from "{{a.useCase.importPath}}";
+{{/if}}
+
+/** {{sentence}}. */
+export class {{a.command.className}} extends Command<void> {
+{{#if fields.length}}
+  constructor(readonly fields: {{fieldsType}}) {
+    super();
+  }
+{{/if}}
+}

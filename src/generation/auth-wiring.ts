@@ -1,7 +1,8 @@
 import * as fs from 'fs-extra';
 import { platformDir } from '../layout/layout';
 import { writeFile } from '../utils/file.utils';
-import { ensureImport, insertIntoArrayProperty } from './wiring';
+import ts from 'typescript';
+import { addImports, importedNames, insertIntoArrayProperty, memberName, moduleSlot } from './edit';
 
 export interface AuthModuleBinding {
   /** The import statement of the module that provides the binding. */
@@ -25,32 +26,88 @@ export async function bindIntoAuthModule(
   if (!(await fs.pathExists(file))) {
     throw new Error('src/platform/auth/auth.module.ts is missing: run "ddd shared" first.');
   }
-  let content = await fs.readFile(file, 'utf-8');
-  content = ensureImport(content, binding.importStatement);
-  if (!/\bimports\s*:\s*\[/.test(content)) {
-    content = content.replace(/@Module\(\{\n/, '@Module({\n  imports: [],\n');
-  }
-  content = insertIntoArrayProperty(content, 'imports', binding.moduleName);
+  const original = await fs.readFile(file, 'utf-8');
+  const imported = addImports(original, [binding.importStatement]);
+  let content = insertIntoArrayProperty(
+    imported.content,
+    'imports',
+    binding.moduleName,
+    imported.bindings,
+  );
   if (binding.permissionChecker) {
-    const bindingPattern =
-      /\{\s*provide:\s*PERMISSION_CHECKER,\s*use(?:Class|Existing):\s*\w+\s*\}/;
-    if (!bindingPattern.test(content)) {
-      throw new Error(
-        `AuthModule does not bind PERMISSION_CHECKER the generated way; bind it to ${binding.permissionChecker} by hand.`,
-      );
-    }
-    content = content.replace(
-      bindingPattern,
-      `{ provide: PERMISSION_CHECKER, useExisting: ${binding.permissionChecker} }`,
-    );
-    const withoutDenyAll = content.replace(
-      /^import \{ DenyAllPermissionCheckerAdapter \} from [^\n]+\n/m,
-      '',
-    );
-    if (!withoutDenyAll.includes('DenyAllPermissionCheckerAdapter')) {
-      content = withoutDenyAll;
-    }
+    const checker = imported.bindings.get(binding.permissionChecker) ?? binding.permissionChecker;
+    content = bindPermissionChecker(content, checker);
   }
-  await writeFile(file, content);
+  if (content !== original) await writeFile(file, content);
   return file;
+}
+
+/** Change only the generated provider, never a lookalike in a comment or another object. */
+function bindPermissionChecker(content: string, checker: string): string {
+  const { metadata, array } = moduleSlot(content, 'providers');
+  const imports = importedNames(metadata.getSourceFile()).filter((entry) => !entry.typeOnly);
+  const token =
+    imports.find(
+      (entry) =>
+        entry.exported === 'PERMISSION_CHECKER' &&
+        entry.path === '@shared/application/ports/permission-checker.port',
+    )?.local ?? 'PERMISSION_CHECKER';
+  const providers =
+    array?.elements
+      .filter(ts.isObjectLiteralExpression)
+      .filter((object) =>
+        object.properties.some(
+          (member) =>
+            ts.isPropertyAssignment(member) &&
+            memberName(member) === 'provide' &&
+            ts.isIdentifier(member.initializer) &&
+            member.initializer.text === token,
+        ),
+      ) ?? [];
+  const provider = providers[0];
+  const binding = provider?.properties.find(
+    (member) => memberName(member) === 'useClass' || memberName(member) === 'useExisting',
+  );
+  if (
+    providers.length !== 1 ||
+    provider?.properties.length !== 2 ||
+    !binding ||
+    !ts.isPropertyAssignment(binding) ||
+    !ts.isIdentifier(binding.initializer)
+  ) {
+    throw new Error(
+      `AuthModule does not bind PERMISSION_CHECKER the generated way; bind it to ${checker} by hand.`,
+    );
+  }
+  if (memberName(binding) === 'useExisting' && binding.initializer.text === checker) return content;
+  const next =
+    content.slice(0, binding.name.getStart()) +
+    'useExisting' +
+    content.slice(binding.name.end, binding.initializer.getStart()) +
+    checker +
+    content.slice(binding.initializer.end);
+
+  // Drop the generated fallback import only when nothing else needs its local name.
+  const fallback = imports.find(
+    (entry) =>
+      entry.exported === 'DenyAllPermissionCheckerAdapter' &&
+      entry.path === '@platform/auth/deny-all-permission-checker.adapter',
+  );
+  const statement = fallback?.statement;
+  const names = statement?.importClause?.namedBindings;
+  if (
+    !fallback ||
+    !statement ||
+    statement.end > binding.getStart() ||
+    statement.importClause?.name ||
+    !names ||
+    !ts.isNamedImports(names) ||
+    names.elements.length !== 1 ||
+    /\/\/|\/\*/.test(statement.getText())
+  ) {
+    return next;
+  }
+  const withoutFallback =
+    next.slice(0, statement.getStart()) + next.slice(statement.end).replace(/^\r?\n/, '');
+  return withoutFallback.includes(fallback.local) ? next : withoutFallback;
 }
