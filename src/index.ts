@@ -102,17 +102,119 @@ function retire(name: string, message: string): void {
 
 // Every command renders templates from the project at --path, overrides first.
 program.hook('preAction', (_program, action) => {
+  if (['migrate', 'impact'].includes(action.name())) return;
   const { path: basePath } = action.opts<{ path?: string }>();
   useProjectTemplates(basePath ?? process.cwd());
 });
 
 program
   .name('ddd')
-  .description('CLI for generating NestJS DDD boilerplate code')
+  .description('Generate, migrate and explore NestJS DDD projects')
   .version(getCurrentPackageVersion());
 
 // Tell the user about a newer release found by an earlier check; never waits on the network.
-notifyOfUpdate(getCurrentPackageVersion());
+if (!['migrate', 'impact'].includes(process.argv[2] ?? ''))
+  notifyOfUpdate(getCurrentPackageVersion());
+
+program
+  .command('impact [query...]')
+  .description('Explore callers, dependencies and side effects without running the application')
+  .option('-p, --path <directory>', 'Project root', process.cwd())
+  .option('--service <name>', 'Service name for this source scan')
+  .option('--input <graph>', 'Load an exported JSON graph instead of reading source')
+  .addOption(
+    new Option('-f, --format <type>', 'Output format').choices([
+      'text',
+      'json',
+      'mermaid',
+      'dot',
+      'plantuml',
+      'svg',
+      'html',
+    ]),
+  )
+  .addOption(
+    new Option('--level <level>', 'Presentation detail').choices([
+      'function',
+      'class',
+      'module',
+      'service',
+    ]),
+  )
+  .option('--depth <hops>', 'Maximum number of links from the starting node')
+  .option('--json', 'Print machine-readable output')
+  .option('--full', 'Expand the default display limits')
+  .option('-o, --output <file>', 'Write a new file, inferring its format from the extension')
+  .option('--before <graph>', 'Compare against an exported graph with diff')
+  .option('--since <revision>', 'Compare a Git revision to this checkout for diff or tests')
+  .option('--observed <file>', 'Use local calls or OTLP JSON for trace or sequence')
+  .option('--strict', 'Return a failure for definite contract or trace violations')
+  .addHelpText(
+    'after',
+    `
+Queries:
+  ddd impact                               Project summary
+  ddd impact find Orders                   Find full IDs for ambiguous names
+  ddd impact OrdersService.submit          Incoming and outgoing calls
+  ddd impact used-by table:orders          Follow callers upstream
+  ddd impact needs 'POST /orders'          Follow dependencies downstream
+  ddd impact path 'POST /orders' table:orders
+  ddd impact sequence 'POST /orders' -o calls.mmd
+  ddd impact graph --json -o orders.json
+  ddd impact merge orders.json billing.json -o services.json
+  ddd impact open --input services.json    Write an offline HTML explorer
+  ddd impact init -o src/impact.contracts.ts
+  ddd impact check [subject]               Check explicit declarations and module limits
+  ddd impact trace calls.json              Compare recorded calls with source
+  ddd impact diff --since HEAD             Compare source dependencies
+  ddd impact tests --since HEAD            Suggest tests for changed files
+  ddd impact unused                        Find possible missing callers
+
+Use module:name or a full node ID for an exact scope. Static paths are possibilities.
+The existing deps command remains available for the module import graph.`,
+  )
+  .action(
+    run(async (query: string[], options) => {
+      const { impact } = await import('./commands/impact');
+      impact(query, options);
+    }),
+  );
+
+program
+  .command('migrate')
+  .description(
+    'Preview or apply a source layout migration to DDD 4. Does not run database migrations.',
+  )
+  .option('-p, --path <directory>', 'Project root', process.cwd())
+  .option('--modules <directory>', 'Project-relative modules directory')
+  .option(
+    '--adopt <directory=name>',
+    'Bring an existing feature into modules (repeatable)',
+    (value: string, previous: string[]) => [...previous, value],
+    [] as string[],
+  )
+  .option(
+    '--map <file>',
+    'JSON object mapping ambiguous module files to project-relative destinations',
+  )
+  .addOption(
+    new Option('--foundation <policy>', 'Who maintains infrastructure after migration').choices([
+      'project',
+      'managed',
+    ]),
+  )
+  .option('--dry-run', 'Preview without writing (default)')
+  .option('--apply', 'Apply the complete plan or restore the original files on error')
+  .option('--expect <id>', 'Apply only the reviewed source and plan')
+  .option('--full', 'Show all moves and warnings')
+  .option('--json', 'Print the complete plan as JSON')
+  .addOption(new Option('--format <format>').choices(['text', 'json']))
+  .action(
+    run(async (options) => {
+      const { migrate } = await import('./commands/migrate');
+      migrate(options);
+    }),
+  );
 
 program
   .command('generate <type> <name>')
@@ -162,7 +264,7 @@ program
         case 'usecase':
         case 'use-case':
         case 'command':
-          await generateUseCase(name, options);
+          await generateUseCase(name, { ...options, command: type.toLowerCase() === 'command' });
           break;
         case 'value-object':
         case 'vo':

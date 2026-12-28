@@ -2,7 +2,9 @@ import * as fs from 'fs-extra';
 import * as path from 'path';
 import Handlebars from 'handlebars';
 import chalk from 'chalk';
+import ts from 'typescript';
 import { Project } from './project';
+import { projectImport } from './import-path';
 import { fileExists, writeGeneratedFile } from '../utils/file.utils';
 import { loadConfigSync } from '../utils/config.utils';
 
@@ -13,13 +15,21 @@ const DEFAULT_OVERRIDE_FOLDER = '.ddd/templates';
 
 const compiled = new Map<string, Handlebars.TemplateDelegate>();
 const PARTIALS_FOLDER = 'modules/partials';
-let partialsRegistered = false;
+type Partials = Record<string, Handlebars.TemplateDelegate>;
+const projectPartials = new WeakMap<Project, Partials>();
 
-/** Registers modules/partials/<name>.hbs as {{> camelCaseName}}, overrides first. */
-async function registerPartials(project: Project): Promise<void> {
-  if (partialsRegistered) {
-    return;
-  }
+function overrides(project: Project): string {
+  return path.resolve(
+    project.roots.base,
+    project.config.templates.custom ?? DEFAULT_OVERRIDE_FOLDER,
+  );
+}
+
+/** Keep partial overrides local to their project, even for concurrent generation. */
+async function partialsFor(project: Project): Promise<Partials> {
+  const existing = projectPartials.get(project);
+  if (existing) return existing;
+  const partials: Partials = {};
   const folder = path.join(BUILT_IN_TEMPLATES, PARTIALS_FOLDER);
   for (const file of await fs.readdir(folder)) {
     if (!file.endsWith('.hbs')) {
@@ -32,9 +42,10 @@ async function registerPartials(project: Project): Promise<void> {
     const name = file
       .replace(/\.hbs$/, '')
       .replace(/-([a-z])/g, (_match, letter: string) => letter.toUpperCase());
-    Handlebars.registerPartial(name, source);
+    partials[name] = Handlebars.compile(source, { noEscape: true, strict: false });
   }
-  partialsRegistered = true;
+  projectPartials.set(project, partials);
+  return partials;
 }
 
 /**
@@ -43,11 +54,7 @@ async function registerPartials(project: Project): Promise<void> {
  * .ddd/templates) laid out the same way.
  */
 export async function resolveTemplate(project: Project, relativePath: string): Promise<string> {
-  const overrideRoot = path.resolve(
-    project.roots.base,
-    project.config.templates.custom ?? DEFAULT_OVERRIDE_FOLDER,
-  );
-  const override = path.join(overrideRoot, relativePath);
+  const override = path.join(overrides(project), relativePath);
   if (await fs.pathExists(override)) {
     return override;
   }
@@ -58,12 +65,120 @@ export async function resolveTemplate(project: Project, relativePath: string): P
   return builtIn;
 }
 
+/** A project-owned template at the original path wins over a portable alternative. */
+export async function projectTemplate(
+  project: Project,
+  original: string,
+  alternative: string,
+): Promise<string> {
+  return (await fs.pathExists(path.join(overrides(project), original))) ? original : alternative;
+}
+
+function sourcePath(project: Project, specifier: string): string | undefined {
+  const [alias, ...parts] = specifier.split('/');
+  if (alias !== '@shared' && alias !== '@platform') return;
+  const root = alias === '@shared' ? project.roots.shared : project.roots.platform;
+  return path.join(root, ...parts);
+}
+
+/** Check declarations as well as installed packages so a clean checkout can generate offline. */
+export async function missingProjectImports(
+  project: Project,
+  imports: readonly string[],
+  planned: ReadonlySet<string> = new Set(),
+): Promise<string[]> {
+  if (project.config.foundation !== 'project') return [];
+  const manifest = path.join(project.roots.base, 'package.json');
+  const pkg = (await fs.pathExists(manifest)) ? await fs.readJson(manifest) : {};
+  const dependencies = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies };
+  const missing: string[] = [];
+  for (const name of new Set(imports)) {
+    const source = sourcePath(project, name);
+    if (source) {
+      const file = `${source}.ts`;
+      if (
+        !planned.has(file) &&
+        !(await fs.pathExists(file)) &&
+        !(await fs.pathExists(path.join(source, 'index.ts')))
+      ) {
+        missing.push(name);
+      }
+    } else if (
+      !dependencies[name] &&
+      !(await fs.pathExists(path.join(project.roots.base, 'node_modules', name, 'package.json')))
+    ) {
+      missing.push(name);
+    }
+  }
+  return missing.sort();
+}
+
+export async function assertProjectImports(
+  project: Project,
+  imports: readonly string[],
+  planned?: ReadonlySet<string>,
+): Promise<void> {
+  const missing = await missingProjectImports(project, imports, planned);
+  if (missing.length) {
+    throw new Error(
+      `Missing project imports: ${missing.join(', ')}. Supply them or override the affected templates. Project-owned foundations are not installed automatically.`,
+    );
+  }
+}
+
+export interface TemplateFile {
+  filePath: string;
+  template: string;
+  data: object;
+  once?: boolean;
+}
+
+/** Check the selected templates together, before creating even the first module or vocabulary. */
+export async function preflightTemplates(
+  project: Project,
+  files: readonly (Omit<TemplateFile, 'filePath'> & { filePath?: string })[],
+  required: readonly string[] = [],
+): Promise<void> {
+  if (project.config.foundation !== 'project') return;
+  const imports = [...required];
+  const planned = new Set<string>();
+  for (const { template, data, filePath, once } of files) {
+    if (filePath) {
+      planned.add(filePath);
+      if ((once || !project.force) && (await fileExists(filePath))) continue;
+    }
+    const output = await renderTemplate(project, template, data);
+    if ((await resolveTemplate(project, template)) !== path.join(BUILT_IN_TEMPLATES, template))
+      continue;
+    for (const { fileName } of ts.preProcessFile(output).importedFiles) {
+      if (fileName === 'express') imports.push('@types/express');
+      if (
+        /^@(shared|platform|nestjs)\/|^(?:class-transformer|class-validator|typeorm|uuid)$/.test(
+          fileName,
+        )
+      ) {
+        imports.push(fileName);
+      }
+    }
+  }
+  await assertProjectImports(project, imports, planned);
+}
+
+export async function emitTemplates(
+  project: Project,
+  files: readonly TemplateFile[],
+): Promise<void> {
+  for (const { filePath, template, data, once } of files) {
+    await (once ? emitOnce : emit)(project, filePath, template, data);
+  }
+}
+
 export async function renderTemplate(
   project: Project,
   relativePath: string,
   data: object,
 ): Promise<string> {
-  await registerPartials(project);
+  const partials = await partialsFor(project);
   const templatePath = await resolveTemplate(project, relativePath);
   let template = compiled.get(templatePath);
   if (!template) {
@@ -71,7 +186,7 @@ export async function renderTemplate(
     template = Handlebars.compile(source, { noEscape: true, strict: false });
     compiled.set(templatePath, template);
   }
-  return tidy(template(data));
+  return tidy(template(data, { partials }));
 }
 
 let projectOverrideRoot: string | null = null;
@@ -143,7 +258,19 @@ export async function emit(
     console.log(chalk.gray(`  kept      ${path.relative(project.roots.base, filePath)}`));
     return 'kept';
   }
-  const content = await renderTemplate(project, template, data);
+  let content = await renderTemplate(project, template, data);
+  if (
+    project.config.foundation === 'project' &&
+    filePath.endsWith('.ts') &&
+    (await resolveTemplate(project, template)) === path.join(BUILT_IN_TEMPLATES, template)
+  ) {
+    for (const ref of ts.preProcessFile(content).importedFiles.reverse()) {
+      const specifier = projectImport(project, filePath, ref.fileName);
+      if (specifier !== ref.fileName) {
+        content = content.slice(0, ref.pos + 1) + specifier + content.slice(ref.end + 1);
+      }
+    }
+  }
   await writeGeneratedFile(filePath, content, project.dryRun);
   console.log(
     chalk.green(

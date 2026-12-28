@@ -1,0 +1,13 @@
+/** Static contracts read by ddd impact. No reflection, network calls or runtime CLI dependency. */
+type Contract = ClassDecorator & MethodDecorator;
+
+export const Needs = (..._ports: readonly unknown[]): Contract => () => {};
+export const Reaches = (..._effects: readonly string[]): Contract => () => {};
+export const table = (name: string): string => 'table:' + name;
+export const topic = (name: string): string => 'topic:' + name;
+export const event = (name: string): string => 'event:' + name;
+export const env = (name: string): string => 'env:' + name;
+export const http = (methodOrTarget: string, target?: string): string =>
+  'http:' + (target ? methodOrTarget + ' ' + target : methodOrTarget);
+export const clock = (): string => 'clock';
+export const random = (): string => 'random';

@@ -1,0 +1,13 @@
+import { Inject } from "@nestjs/common";
+import { CommandHandler, type ICommandHandler } from "@nestjs/cqrs";
+import { {{a.command.className}} } from "{{a.command.importPath}}";
+import { {{a.useCase.className}} } from "{{a.useCase.importPath}}";
+
+@CommandHandler({{a.command.className}})
+export class {{a.handler.className}} implements ICommandHandler<{{a.command.className}}, void> {
+  constructor(@Inject({{a.useCase.className}}) private readonly useCase: {{a.useCase.className}}) {}
+
+  execute({{#unless fields.length}}_{{/unless}}command: {{a.command.className}}): Promise<void> {
+    return this.useCase.execute({{#if fields.length}}command.fields{{/if}});
+  }
+}

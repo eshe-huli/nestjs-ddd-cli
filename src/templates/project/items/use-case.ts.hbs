@@ -1,0 +1,18 @@
+import { Injectable } from "@nestjs/common";
+{{> fieldImports}}
+
+{{#if fields.length}}
+export interface {{fieldsType}} {
+{{#each fields}}
+  readonly {{this.name}}: {{this.domainType}};
+{{/each}}
+}
+
+{{/if}}
+/** {{sentence}}. Wire the project's authorization and transaction boundaries before use. */
+@Injectable()
+export class {{a.useCase.className}} {
+  async execute({{#if fields.length}}_fields: {{fieldsType}}{{/if}}): Promise<void> {
+    throw new Error("{{a.useCase.className}} is not implemented yet");
+  }
+}

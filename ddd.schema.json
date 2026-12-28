@@ -9,7 +9,7 @@
       "enum": [
         4
       ],
-      "description": "Folder layout: 4 is the ring layout (contracts, domain, application, infrastructure, transport). Projects in the 3.x layout stay on nestjs-ddd-cli 3."
+      "description": "Version 4 uses the ring layout. Preview a conversion with ddd migrate."
     },
     "orm": {
       "type": "string",
@@ -125,6 +125,35 @@
         "custom": {
           "type": "string",
           "description": "Folder of template overrides, laid out like src/templates of the CLI (default .ddd/templates)"
+        }
+      }
+    },
+    "foundation": {
+      "type": "string",
+      "enum": [
+        "managed",
+        "project"
+      ],
+      "default": "managed",
+      "description": "Use project to preserve existing shared code, platform wiring and database migrations during generation."
+    },
+    "impact": {
+      "type": "object",
+      "properties": {
+        "service": {
+          "type": "string",
+          "minLength": 1
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true
+          }
         }
       }
     }

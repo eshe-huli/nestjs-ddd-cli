@@ -516,6 +516,7 @@ export class LegacyLayoutError extends Error {
       [
         `This project uses the 3.x folder layout (${modules.join(', ')}).`,
         'nestjs-ddd-cli 4 generates the ring layout and does not mix the two in one project.',
+        'Preview the source changes with ddd migrate, then use ddd migrate --apply.',
         'Keep generating with version 3: npx nestjs-ddd-cli@3 <command>',
         `or move the modules to the ring layout and set "layout": ${LAYOUT_VERSION} in .dddrc.json.`,
       ].join('\n'),

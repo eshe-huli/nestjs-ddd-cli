@@ -5,6 +5,9 @@ import { cosmiconfig, cosmiconfigSync } from 'cosmiconfig';
 export interface DddConfig {
   /** Folder layout the project generates into; 4 is the ring layout of 4.0. */
   layout?: number;
+  /** Existing applications own their infrastructure unless they explicitly run ddd shared. */
+  foundation?: 'managed' | 'project';
+  impact?: { service?: string; limits?: Record<string, string[]> };
   orm: 'typeorm' | 'prisma' | 'mikro-orm';
   database: 'postgres' | 'mysql' | 'mongodb' | 'sqlite';
   naming: {
@@ -52,57 +55,35 @@ const DEFAULT_CONFIG: DddConfig = {
   templates: {},
 };
 
-let cachedConfig: DddConfig | null = null;
+// Never reuse one app's foundation policy for another app in a workspace.
+const configs = new Map<string, DddConfig>();
 
-/**
- * Load configuration from .dddrc.json or ddd.config.js
- */
-export async function loadConfig(basePath?: string): Promise<DddConfig> {
-  if (cachedConfig) {
-    return cachedConfig;
-  }
-
-  const searchPath = basePath || process.cwd();
-
-  try {
-    const explorer = cosmiconfig('ddd');
-    const result = await explorer.search(searchPath);
-
-    if (result && result.config) {
-      cachedConfig = mergeConfig(DEFAULT_CONFIG, result.config);
-      return cachedConfig;
-    }
-  } catch (error) {
-    // Ignore errors, use defaults
-  }
-
-  cachedConfig = DEFAULT_CONFIG;
-  return cachedConfig;
+export async function loadConfig(basePath = process.cwd()): Promise<DddConfig> {
+  const key = path.resolve(basePath);
+  const cached = configs.get(key);
+  if (cached) return cached;
+  const result = await cosmiconfig('ddd').search(key);
+  return remember(key, result?.config);
 }
 
-/** The same configuration as loadConfig, for commands that write synchronously. */
-export function loadConfigSync(basePath?: string): DddConfig {
-  if (cachedConfig) {
-    return cachedConfig;
-  }
-  try {
-    const result = cosmiconfigSync('ddd').search(basePath || process.cwd());
-    if (result && result.config) {
-      cachedConfig = mergeConfig(DEFAULT_CONFIG, result.config);
-      return cachedConfig;
-    }
-  } catch {
-    // Ignore errors, use defaults
-  }
-  cachedConfig = DEFAULT_CONFIG;
-  return cachedConfig;
+export function loadConfigSync(basePath = process.cwd()): DddConfig {
+  const key = path.resolve(basePath);
+  const cached = configs.get(key);
+  if (cached) return cached;
+  return remember(key, cosmiconfigSync('ddd').search(key)?.config);
 }
 
-/**
- * Reset cached config (useful for testing)
- */
+function remember(key: string, value?: Partial<DddConfig>): DddConfig {
+  if (value?.foundation !== undefined && !['project', 'managed'].includes(value.foundation)) {
+    throw new Error('The foundation setting must be "project" or "managed".');
+  }
+  const config = mergeConfig(DEFAULT_CONFIG, value ?? {});
+  configs.set(key, config);
+  return config;
+}
+
 export function resetConfigCache(): void {
-  cachedConfig = null;
+  configs.clear();
 }
 
 /**
@@ -111,6 +92,8 @@ export function resetConfigCache(): void {
 function mergeConfig(defaults: DddConfig, overrides: Partial<DddConfig>): DddConfig {
   return {
     layout: overrides.layout ?? defaults.layout,
+    ...(overrides.foundation && { foundation: overrides.foundation }),
+    ...(overrides.impact && { impact: overrides.impact }),
     orm: overrides.orm || defaults.orm,
     database: overrides.database || defaults.database,
     naming: {
@@ -172,6 +155,27 @@ export function getConfigSchema(): object {
         enum: [4],
         description:
           'Folder layout: 4 is the ring layout (contracts, domain, application, infrastructure, transport)',
+      },
+      foundation: {
+        type: 'string',
+        enum: ['managed', 'project'],
+        default: 'managed',
+        description:
+          'Use project to preserve existing shared code, platform wiring and database migrations during generation.',
+      },
+      impact: {
+        type: 'object',
+        properties: {
+          service: { type: 'string', minLength: 1 },
+          limits: {
+            type: 'object',
+            additionalProperties: {
+              type: 'array',
+              items: { type: 'string', minLength: 1 },
+              uniqueItems: true,
+            },
+          },
+        },
       },
       orm: {
         type: 'string',

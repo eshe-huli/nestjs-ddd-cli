@@ -254,6 +254,7 @@ export async function emitMigrationOnce(
  * code on them: a new project gets all of it, an earlier one the changes.
  */
 export async function ensureFoundation(project: Project): Promise<void> {
+  if (project.config.foundation === 'project') return;
   if (!(await fs.pathExists(path.join(project.roots.platform, 'platform.module.ts')))) {
     console.log(chalk.blue('Writing the shared kernel and platform this code builds on...'));
   }

@@ -23,10 +23,9 @@ Generate production-ready, security-hardened NestJS code following proven DDD/CQ
   public IDs and correlation IDs, UUIDv5 for operation keys.
 - **Every template can be overridden** from `.ddd/templates`, laid out like the
   generated service.
-- **Upgrading.** Version 4 refuses to generate into a project with the 3.x
-  module folders (`application/domain`, `application/controllers`). Keep those
-  projects on `npx nestjs-ddd-cli@3`. Version 4 generates TypeORM persistence
-  only; Prisma projects stay on version 3.
+- **Upgrading.** Run `ddd migrate` to preview a 3.x layout conversion.
+  TypeORM is the supported persistence generator in version 4. Keep Prisma
+  and MikroORM projects on version 3.
 
 ## Installation
 
@@ -51,6 +50,121 @@ ddd provider acme-pay -m billing --port PaymentGateway
 # Verify access tokens from your OIDC issuer
 ddd recipe oidc-resource-server
 ```
+
+## Migrate an existing service
+
+Run from the Nest application root or pass `--path apps/api`. The first command
+previews source changes in memory. No database connection, installation or
+project scripts are needed.
+
+```bash
+ddd migrate
+ddd migrate --full
+ddd migrate --apply
+ddd migrate                 # a completed conversion has zero edits
+```
+
+For a reviewed change, carry the plan ID from `ddd migrate --json` into
+`ddd migrate --apply --expect <planId>` with the same options. A source or plan
+change invalidates that ID. The CLI moves recognized roles, follows callers and
+imports through TypeScript resolution, updates exact build references and
+extracts registrations where it can preserve their order. It keeps customized
+providers and reports ambiguous wiring, scripts, assets and globs for review.
+A conflict prevents the whole write. Use a clean branch and review the diff.
+
+- Choose a nonstandard root with `--modules src/features`.
+- Bring an existing feature in from outside that root with
+  `--adopt src/orders=orders`. Repeat for additional features.
+- If a filename has two possible roles, pass `--map moves.json`. Map paths
+  from the project root within the same module. Use the same map on preview
+  and apply.
+
+```json
+{
+  "src/modules/orders/application/domain/window.ts": "src/modules/orders/domain/policies/window.policy.ts"
+}
+```
+
+A conversion defaults to `"foundation": "project"` in `.dddrc.json`. Subsequent
+generators preserve the application's kernel, database, authentication and
+platform wiring. Projects without the stock kernel get typed, unimplemented
+item skeletons. Commands and queries require CQRS. Existing managed projects
+keep their default. Choose `--foundation managed` to opt into automatic
+foundation generation. The explicit `ddd shared` command still writes the
+managed foundation. Use `ddd migration` for database migrations.
+
+## Explore the impact of a change
+
+Start with the name you know. A symbol shows its callers, entry points, direct
+dependencies and reachable effects. Use `find` to disambiguate an identifier.
+Quote routes containing spaces.
+
+```bash
+ddd impact find submit
+ddd impact OrdersService.submit
+ddd impact used-by table:orders
+ddd impact needs 'POST /orders' --depth 3
+ddd impact path 'POST /orders' table:orders
+ddd impact sequence 'POST /orders' --output submit.mmd
+ddd impact open OrdersService.submit --output orders.html
+ddd impact diff --since HEAD
+ddd impact tests --since main
+```
+
+The HTML explorer runs offline. Export a complete graph with
+`ddd impact graph --service orders --json -o orders.json`. Graphs include
+source paths, route names and implementation details. Treat them as source
+code. Combine service snapshots and query the result locally.
+
+```bash
+ddd impact merge orders.json stock.json -o services.json
+ddd impact used-by topic:stock.reserved --input services.json
+ddd impact graph --input services.json --level service -o services.svg
+ddd impact diff --before orders.json --service orders
+```
+
+Use `--level function|class|module|service` for presentation and `--format`
+for text, JSON, Mermaid, DOT, PlantUML, SVG or HTML. Graph JSON preserves the
+original functions and edges. A file export refuses to overwrite existing work.
+
+**Interpretation.** A static path describes a possible execution. Follow the
+evidence on each link. Direct calls and resolved injection bindings carry
+different evidence from inferred effects, ambiguous providers and service
+matches. Dynamic SQL, runtime tokens and framework behavior may be unresolved.
+Imports contribute to test discovery without counting as calls. Use
+`ddd impact tests` and `ddd impact unused` as suggestions only.
+
+**Optional contracts.** Run `ddd impact init -o src/impact.contracts.ts` to
+generate local decorators with no runtime CLI dependency. Annotate a method
+or class. `@Needs` describes direct ports. `@Reaches` bounds external effects
+including those reached through adapters.
+
+```ts
+@Needs(ORDER_STORE, CLOCK)
+@Reaches(table('orders'), topic('orders.submitted'), clock())
+async submit(order: Order) {
+  await this.store.save(order, this.clock.now());
+}
+```
+
+Run `ddd impact check` to review findings. An empty declaration allows
+nothing in that category. Missing declarations count as uncovered. For an
+explicit module boundary, add `"impact": {"limits": {"orders": ["table:orders",
+"topic:orders.submitted", "clock"]}}` to `.dddrc.json`. Only
+`ddd impact check --strict` returns failure for definite violations.
+
+**Observed calls.** Use `ddd impact trace calls.json` to compare local OTLP
+JSON or an ordered list of calls against the graph. Give separate executions
+distinct trace IDs. Use exact node IDs or unique names.
+
+```json
+[{"from":"OrdersController.submit","to":"OrdersService.submit","trace":"example"}]
+```
+
+`ddd impact sequence --observed calls.json` renders the recorded sequence.
+Unknown labels remain separate from unexpected and out-of-order calls.
+Parallel, conditional and asynchronous branches can admit multiple orders.
+The comparison covers the supplied spans only.
 
 ## OAuth2 token introspection
 
@@ -134,6 +248,8 @@ both write `GetPaymentQuery` and `GetPaymentHandler`.
 |---------|-------------|
 | `ddd deploy` | Dockerfile (Node or Bun), docker-compose with PostgreSQL and a migration step, GitHub or GitLab CI, Kubernetes manifests (`--kubernetes`) |
 | `ddd deploy-migrations` | A migration runner and an Argo PreSync Job pinned to an image digest |
+| `ddd migrate` | Preview a source layout conversion and apply it with `--apply` |
+| `ddd impact [subject]` | Find callers, dependencies, effects and affected tests |
 | `ddd doctor` | Check the project's health and DDD structure |
 | `ddd update` | Update CLI to latest version |
 | `ddd update-deps` | Update project dependencies |

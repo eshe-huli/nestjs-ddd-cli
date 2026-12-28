@@ -1,9 +1,12 @@
 import * as path from 'path';
-import { ModuleLayout } from '../layout/layout';
+import { readdir } from 'node:fs/promises';
+import { ModuleLayout, RegistryKey } from '../layout/layout';
 import { EntityModel } from './entity-model';
-import { emit } from './render';
+import { emitTemplates, preflightTemplates, TemplateFile } from './render';
+import { ensureFoundation } from './foundation';
+import { ensureModule } from './module-skeleton';
 import { Project } from './project';
-import { addToRegistry } from './wiring';
+import { addToRegistry, preflightRegistries, RegistryEntry } from './wiring';
 import { withArticle } from '../utils/naming.utils';
 
 export interface SliceParts {
@@ -29,14 +32,16 @@ export async function generateAggregateSlice(
   parts: SliceParts,
 ): Promise<void> {
   const { a } = model;
-  const write = (artifact: { filePath: string }, template: string, data: object = model) =>
-    emit(project, artifact.filePath, `${T}/${template}`, data);
+  const files: TemplateFile[] = [];
+  const registries = new Map<RegistryKey, RegistryEntry[]>();
+  const plan = (artifact: { filePath: string }, template: string, data: object = model) =>
+    files.push({ filePath: artifact.filePath, template: `${T}/${template}`, data });
 
   if (parts.domain) {
-    await write(a.aggregate, 'domain/aggregates/aggregate.ts.hbs');
-    await write(a.idVo, 'domain/value-objects/entity-id.value-object.ts.hbs');
+    plan(a.aggregate, 'domain/aggregates/aggregate.ts.hbs');
+    plan(a.idVo, 'domain/value-objects/entity-id.value-object.ts.hbs');
     for (const vocabulary of model.vocabularies) {
-      await write(
+      plan(
         layout.artifact('vocabulary', vocabulary.fileBase),
         'domain/vocabularies/vocabulary.ts.hbs',
         {
@@ -45,43 +50,51 @@ export async function generateAggregateSlice(
         },
       );
     }
-    await write(a.notFoundError, 'domain/errors/not-found.error.ts.hbs');
+    plan(a.notFoundError, 'domain/errors/not-found.error.ts.hbs');
     for (const unique of model.uniqueFields) {
-      await write(unique.errorArtifact, 'domain/errors/taken.error.ts.hbs', {
+      plan(unique.errorArtifact, 'domain/errors/taken.error.ts.hbs', {
         ...model,
         u: unique,
       });
     }
-    await write(a.createdEvent, 'domain/events/created.event.ts.hbs');
+    plan(a.createdEvent, 'domain/events/created.event.ts.hbs');
     if (model.updateEnabled) {
-      await write(a.updatedEvent, 'domain/events/updated.event.ts.hbs');
+      plan(a.updatedEvent, 'domain/events/updated.event.ts.hbs');
     }
     if (model.deleteEnabled) {
-      await write(a.deletedEvent, 'domain/events/deleted.event.ts.hbs');
+      plan(a.deletedEvent, 'domain/events/deleted.event.ts.hbs');
     }
-    await write(a.repositoryPort, 'domain/ports/repository.port.ts.hbs');
+    plan(a.repositoryPort, 'domain/ports/repository.port.ts.hbs');
   }
 
   if (parts.persistence) {
-    await write(a.ormEntity, 'infrastructure/persistence/orm-entities/orm-entity.ts.hbs');
-    await write(
-      a.persistenceMapper,
-      'infrastructure/persistence/mappers/persistence-mapper.ts.hbs',
-    );
-    await write(a.repository, 'infrastructure/persistence/repositories/typeorm.repository.ts.hbs');
-    await emit(
-      project,
-      path.join(project.roots.migrations, model.migration.fileName),
-      'migrations/create-table.ts.hbs',
-      model,
-    );
-    await addToRegistry(project, layout, 'ormEntities', [
+    plan(a.ormEntity, 'infrastructure/persistence/orm-entities/orm-entity.ts.hbs');
+    plan(a.persistenceMapper, 'infrastructure/persistence/mappers/persistence-mapper.ts.hbs');
+    plan(a.repository, 'infrastructure/persistence/repositories/typeorm.repository.ts.hbs');
+    // Migration timestamps are identities. A later generator run must not create
+    // a second CREATE TABLE or rewrite an already released migration.
+    const suffix = model.migration.fileName.replace(/^\d+/, '');
+    const existing = await readdir(project.roots.migrations).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') return [];
+      throw err;
+    });
+    const kept = existing.find((name) => /^\d+-/.test(name) && name.replace(/^\d+/, '') === suffix);
+    if (kept) {
+      model.migration.fileName = kept;
+    } else {
+      files.push({
+        filePath: path.join(project.roots.migrations, model.migration.fileName),
+        template: 'migrations/create-table.ts.hbs',
+        data: model,
+      });
+    }
+    registries.set('ormEntities', [
       {
         imports: [`import { ${a.ormEntity.className} } from "./${stem(a.ormEntity.fileName)}";`],
         item: a.ormEntity.className,
       },
     ]);
-    await addToRegistry(project, layout, 'repositories', [
+    registries.set('repositories', [
       {
         imports: [
           `import { ${a.repositoryPort.token} } from "${a.repositoryPort.importPath}";`,
@@ -93,12 +106,12 @@ export async function generateAggregateSlice(
   }
 
   if (parts.readSide) {
-    await write(a.readModel, 'application/read-models/read-model.ts.hbs');
-    await write(a.readerPort, 'application/ports/reader.port.ts.hbs');
-    await write(a.reader, 'infrastructure/persistence/readers/typeorm.reader.ts.hbs');
-    await write(a.response, 'transport/http/dto/responses/response.dto.ts.hbs');
-    await write(a.responseMapper, 'transport/http/mappers/response-mapper.ts.hbs');
-    await addToRegistry(project, layout, 'readers', [
+    plan(a.readModel, 'application/read-models/read-model.ts.hbs');
+    plan(a.readerPort, 'application/ports/reader.port.ts.hbs');
+    plan(a.reader, 'infrastructure/persistence/readers/typeorm.reader.ts.hbs');
+    plan(a.response, 'transport/http/dto/responses/response.dto.ts.hbs');
+    plan(a.responseMapper, 'transport/http/mappers/response-mapper.ts.hbs');
+    registries.set('readers', [
       {
         imports: [
           `import { ${a.readerPort.token} } from "${a.readerPort.importPath}";`,
@@ -111,81 +124,81 @@ export async function generateAggregateSlice(
 
   if (parts.application) {
     const operationKey = (key: typeof a.createOperationKey, operation: string, action: string) =>
-      write(key, 'application/operations/operation-key.ts.hbs', {
+      plan(key, 'application/operations/operation-key.ts.hbs', {
         ...model,
         k: key,
         operation,
         action,
       });
-    await operationKey(
+    operationKey(
       a.createOperationKey,
       model.operations.create,
       `creation of ${withArticle(model.e.label)}`,
     );
-    await write(a.createCommand, 'application/commands/create.command.ts.hbs');
-    await write(a.createHandler, 'application/commands/create.handler.ts.hbs');
-    await write(a.createUseCase, 'application/use-cases/create.use-case.ts.hbs');
+    plan(a.createCommand, 'application/commands/create.command.ts.hbs');
+    plan(a.createHandler, 'application/commands/create.handler.ts.hbs');
+    plan(a.createUseCase, 'application/use-cases/create.use-case.ts.hbs');
     const handlers = [a.createHandler];
     const useCases = [a.createUseCase];
     if (model.updateEnabled) {
-      await operationKey(
+      operationKey(
         a.updateOperationKey,
         model.operations.update,
         `change to ${withArticle(model.e.label)}`,
       );
-      await write(a.updateCommand, 'application/commands/update.command.ts.hbs');
-      await write(a.updateHandler, 'application/commands/update.handler.ts.hbs');
-      await write(a.updateUseCase, 'application/use-cases/update.use-case.ts.hbs');
+      plan(a.updateCommand, 'application/commands/update.command.ts.hbs');
+      plan(a.updateHandler, 'application/commands/update.handler.ts.hbs');
+      plan(a.updateUseCase, 'application/use-cases/update.use-case.ts.hbs');
       handlers.push(a.updateHandler);
       useCases.push(a.updateUseCase);
     }
     if (model.deleteEnabled) {
-      await operationKey(
+      operationKey(
         a.deleteOperationKey,
         model.operations.delete,
         `deletion of ${withArticle(model.e.label)}`,
       );
-      await write(a.deleteCommand, 'application/commands/delete.command.ts.hbs');
-      await write(a.deleteHandler, 'application/commands/delete.handler.ts.hbs');
-      await write(a.deleteUseCase, 'application/use-cases/delete.use-case.ts.hbs');
+      plan(a.deleteCommand, 'application/commands/delete.command.ts.hbs');
+      plan(a.deleteHandler, 'application/commands/delete.handler.ts.hbs');
+      plan(a.deleteUseCase, 'application/use-cases/delete.use-case.ts.hbs');
       handlers.push(a.deleteHandler);
       useCases.push(a.deleteUseCase);
     }
-    await write(a.getQuery, 'application/queries/get-by-id.query.ts.hbs');
-    await write(a.getHandler, 'application/queries/get-by-id.handler.ts.hbs');
-    await write(a.listQuery, 'application/queries/list.query.ts.hbs');
-    await write(a.listHandler, 'application/queries/list.handler.ts.hbs');
+    plan(a.getQuery, 'application/queries/get-by-id.query.ts.hbs');
+    plan(a.getHandler, 'application/queries/get-by-id.handler.ts.hbs');
+    plan(a.listQuery, 'application/queries/list.query.ts.hbs');
+    plan(a.listHandler, 'application/queries/list.handler.ts.hbs');
 
-    await addToRegistry(
-      project,
-      layout,
+    registries.set(
       'commandHandlers',
       handlers.map((handler) => classEntry(handler.className, handler.fileName)),
     );
-    await addToRegistry(
-      project,
-      layout,
+    registries.set(
       'useCases',
       useCases.map((useCase) => classEntry(useCase.className, useCase.fileName)),
     );
-    await addToRegistry(project, layout, 'queryHandlers', [
+    registries.set('queryHandlers', [
       classEntry(a.getHandler.className, a.getHandler.fileName),
       classEntry(a.listHandler.className, a.listHandler.fileName),
     ]);
   }
 
   if (parts.transport) {
-    await write(a.createRequest, 'transport/http/dto/requests/create.request.dto.ts.hbs');
+    plan(a.createRequest, 'transport/http/dto/requests/create.request.dto.ts.hbs');
     if (model.updateEnabled) {
-      await write(a.updateRequest, 'transport/http/dto/requests/update.request.dto.ts.hbs');
+      plan(a.updateRequest, 'transport/http/dto/requests/update.request.dto.ts.hbs');
     }
-    await write(a.listFilter, 'transport/http/dto/requests/list.filter.dto.ts.hbs');
-    await write(a.requestMapper, 'transport/http/mappers/request-mapper.ts.hbs');
-    await write(a.controller, 'transport/http/controllers/controller.ts.hbs');
-    await addToRegistry(project, layout, 'controllers', [
-      classEntry(a.controller.className, a.controller.fileName),
-    ]);
+    plan(a.listFilter, 'transport/http/dto/requests/list.filter.dto.ts.hbs');
+    plan(a.requestMapper, 'transport/http/mappers/request-mapper.ts.hbs');
+    plan(a.controller, 'transport/http/controllers/controller.ts.hbs');
+    registries.set('controllers', [classEntry(a.controller.className, a.controller.fileName)]);
   }
+  await preflightRegistries(layout, [...registries.keys()]);
+  await preflightTemplates(project, files, parts.persistence ? ['@nestjs/typeorm'] : []);
+  await ensureFoundation(project);
+  await ensureModule(project, layout);
+  await emitTemplates(project, files);
+  for (const [key, entries] of registries) await addToRegistry(project, layout, key, entries);
 }
 
 function stem(fileName: string): string {
