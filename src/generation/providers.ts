@@ -261,6 +261,7 @@ export async function generateProvider(
   }
 
   await preflightRegistries(
+    project,
     layout,
     options.webhooks ? ['providerAdapters', 'webhookControllers'] : ['providerAdapters'],
   );

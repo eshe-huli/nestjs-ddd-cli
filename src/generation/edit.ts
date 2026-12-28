@@ -13,6 +13,13 @@ function newline(text: string): string {
 
 /** Parse just this text. Never resolve imports or load the project's compiler configuration. */
 export function parseSource(text: string, fileName = 'input.ts'): ts.SourceFile {
+  return parseFile(text, fileName).source;
+}
+
+function parseFile(
+  text: string,
+  fileName = 'input.ts',
+): { source: ts.SourceFile; program: ts.Program } {
   const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
   const program = ts.createProgram(
     [source.fileName],
@@ -37,7 +44,7 @@ export function parseSource(text: string, fileName = 'input.ts'): ts.SourceFile 
       `Cannot edit invalid TypeScript at ${line + 1}:${character + 1}: ${ts.flattenDiagnosticMessageText(error.messageText, ' ')}`,
     );
   }
-  return source;
+  return { source, program };
 }
 
 function unwrap(node: ts.Expression): ts.Expression {
@@ -356,12 +363,17 @@ function containsFeature(array: ts.ArrayLiteralExpression, item: ts.Expression):
   });
 }
 
-function addItems(array: ts.ArrayLiteralExpression, items: string[], bindings?: Bindings): string {
+function addItems(
+  array: ts.ArrayLiteralExpression,
+  items: (string | ts.Expression)[],
+  bindings?: Bindings,
+): string {
   const keys = new Set(array.elements.map(signature));
   const tokens = new Set(array.elements.map(providerToken));
   const missing: string[] = [];
   for (const text of items) {
-    const item = generatedItem(text, array.getSourceFile(), bindings);
+    const item =
+      typeof text === 'string' ? generatedItem(text, array.getSourceFile(), bindings) : text;
     const key = signature(item);
     if (keys.has(key) || containsFeature(array, item)) continue;
     const token = providerToken(item);
@@ -379,7 +391,10 @@ export function memberName(member: ts.ObjectLiteralElementLike): string | undefi
 }
 
 export function moduleSlot(content: string, property: string) {
-  const source = parseSource(content);
+  return findSlot(parseSource(content), property);
+}
+
+function findSlot(source: ts.SourceFile, property: string) {
   const imported = importedNames(source).filter(
     (name) => name.path === '@nestjs/common' && name.exported === 'Module' && !name.typeOnly,
   );
@@ -416,15 +431,106 @@ export function moduleSlot(content: string, property: string) {
   return { metadata, array };
 }
 
+const registrationMethods = new Set([
+  'register',
+  'registerAsync',
+  'forRoot',
+  'forRootAsync',
+  'forFeature',
+  'forFeatureAsync',
+]);
+
+/** Dynamic metadata extends @Module. Adding the same registry to both would register it twice. */
+function registeredDynamically(
+  program: ts.Program,
+  metadata: ts.ObjectLiteralExpression,
+  property: string,
+  registry: string,
+): boolean {
+  const owner = ts.findAncestor(metadata, ts.isClassDeclaration);
+  if (!owner?.name) return false;
+  const outcomes = new Set<boolean>();
+
+  const inspect = (node: ts.Node): void => {
+    if (ts.isFunctionLike(node) || ts.isClassLike(node)) return;
+    if (!ts.isReturnStatement(node)) {
+      ts.forEachChild(node, inspect);
+      return;
+    }
+    const result = node.expression && unwrap(node.expression);
+    if (!result || !ts.isObjectLiteralExpression(result)) {
+      outcomes.add(false);
+      return;
+    }
+    const target = result.properties.find((member) => memberName(member) === 'module');
+    if (!target || !ts.isPropertyAssignment(target)) return;
+    const reference = unwrap(target.initializer);
+    if (!ts.isIdentifier(reference)) return;
+    const checker = program.getTypeChecker();
+    if (!checker.getSymbolAtLocation(reference)?.declarations?.includes(owner)) return;
+
+    const fields = result.properties.filter((member) => memberName(member) === property);
+    const matched = fields.some((field) => {
+      const value = ts.isPropertyAssignment(field) && unwrap(field.initializer);
+      return (
+        value &&
+        ts.isArrayLiteralExpression(value) &&
+        value.elements.some((entry) => {
+          if (!ts.isSpreadElement(entry)) return false;
+          const name = unwrap(entry.expression);
+          return (
+            ts.isIdentifier(name) &&
+            name.text === registry &&
+            checker.getSymbolAtLocation(name)?.declarations?.some(ts.isImportSpecifier)
+          );
+        })
+      );
+    });
+    if (
+      matched &&
+      (fields.length !== 1 ||
+        result.properties.filter((member) => memberName(member) === 'module').length !== 1 ||
+        result.properties.some((member) => memberName(member) === undefined))
+    ) {
+      throw new Error(`Cannot safely wire ${registry}: ambiguous dynamic module metadata.`);
+    }
+    outcomes.add(matched);
+  };
+
+  for (const method of owner.members) {
+    if (
+      ts.isMethodDeclaration(method) &&
+      method.body &&
+      ts.isIdentifier(method.name) &&
+      registrationMethods.has(method.name.text) &&
+      ts.getCombinedModifierFlags(method) & ts.ModifierFlags.Static
+    ) {
+      inspect(method.body);
+    }
+  }
+  if (outcomes.size > 1) {
+    throw new Error(`Cannot safely wire ${registry}: dynamic module registrations differ.`);
+  }
+  return outcomes.has(true);
+}
+
 export function insertIntoArrayProperty(
   content: string,
   property: string,
   item: string,
   bindings?: Bindings,
 ): string {
-  const { metadata, array } = moduleSlot(content, property);
-  if (array) return addItems(array, [item], bindings);
-  const value = generatedItem(item, metadata.getSourceFile(), bindings);
+  const { source, program } = parseFile(content);
+  const { metadata, array } = findSlot(source, property);
+  const value = generatedItem(item, source, bindings);
+  if (
+    (property === 'providers' || property === 'controllers') &&
+    ts.isSpreadElement(value) &&
+    ts.isIdentifier(value.expression) &&
+    registeredDynamically(program, metadata, property, value.expression.text)
+  )
+    return content;
+  if (array) return addItems(array, [value]);
   return append(metadata, [`${property}: [${value.getText()}]`]);
 }
 

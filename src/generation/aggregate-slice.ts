@@ -193,7 +193,7 @@ export async function generateAggregateSlice(
     plan(a.controller, 'transport/http/controllers/controller.ts.hbs');
     registries.set('controllers', [classEntry(a.controller.className, a.controller.fileName)]);
   }
-  await preflightRegistries(layout, [...registries.keys()]);
+  await preflightRegistries(project, layout, [...registries.keys()]);
   await preflightTemplates(project, files, parts.persistence ? ['@nestjs/typeorm'] : []);
   await ensureFoundation(project);
   await ensureModule(project, layout);

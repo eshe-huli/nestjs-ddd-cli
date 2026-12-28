@@ -189,7 +189,11 @@ export async function generateUseCaseItem(name: string, options: ItemOptions): P
     plan(context, a.handler.filePath, await template('commands', 'handler'), data);
   }
   plan(context, a.useCase.filePath, await template('use-cases', 'use-case'), data);
-  await preflightRegistries(layout, standalone ? ['useCases'] : ['commandHandlers', 'useCases']);
+  await preflightRegistries(
+    context.project,
+    layout,
+    standalone ? ['useCases'] : ['commandHandlers', 'useCases'],
+  );
   await writeItems(context);
   if (!standalone) {
     await addToRegistry(context.project, layout, 'commandHandlers', [
@@ -260,7 +264,7 @@ export async function generateQueryItem(name: string, options: ItemOptions): Pro
     'modules/application/read-models/named.read-model.ts.hbs',
     data,
   );
-  await preflightRegistries(layout, ['queryHandlers']);
+  await preflightRegistries(context.project, layout, ['queryHandlers']);
   await writeItems(context);
   await addToRegistry(context.project, layout, 'queryHandlers', [
     {
@@ -303,7 +307,7 @@ export async function generateDomainServiceItem(name: string, options: ItemOptio
   plan(context, a.service.filePath, 'modules/domain/services/domain-service.ts.hbs', {
     a,
   });
-  await preflightRegistries(layout, ['domainServices']);
+  await preflightRegistries(context.project, layout, ['domainServices']);
   await writeItems(context);
   await addToRegistry(context.project, layout, 'domainServices', [
     {
@@ -329,7 +333,7 @@ export async function generateControllerItem(name: string, options: ItemOptions)
       route: toKebabCase(toPlural(kebab)),
     },
   );
-  await preflightRegistries(layout, ['controllers']);
+  await preflightRegistries(context.project, layout, ['controllers']);
   await writeItems(context);
   await addToRegistry(context.project, layout, 'controllers', [
     {

@@ -88,8 +88,13 @@ A conflict prevents the whole write. Use a clean branch and review the diff.
 A conversion defaults to `"foundation": "project"` in `.dddrc.json`. Subsequent
 generators preserve the application's kernel, database, authentication and
 platform wiring. Projects without the stock kernel get typed, unimplemented
-item skeletons. Commands and queries require CQRS. Existing managed projects
-keep their default. Choose `--foundation managed` to opt into automatic
+item skeletons. Commands and queries require CQRS. For a nested application,
+the CLI looks for dependencies in the nearest package manifest and hoisted
+modules. If a Nest registration method already spreads a registry, the
+generator updates that registry once. Conflicting dynamic registrations stop
+generation before any files are written.
+
+Existing managed projects keep their default. Choose `--foundation managed` to opt into automatic
 foundation generation. The explicit `ddd shared` command still writes the
 managed foundation. Use `ddd migration` for database migrations.
 
@@ -219,7 +224,7 @@ The recipe never installs dependencies or rewrites application configuration.
 | `ddd generate <type> <name> -m <module>` | One item in its place: `module`, `entity`, `controller`, `usecase`, `command`, `query`, `event`, `service`, `dto`, `value-object`, `port`, `all` |
 | `ddd provider <name> -m <module> --port <port>` | Connect a module to an outside system: the connector in `src/connectors/<name>` once, the adapter and mapper in the module |
 | `ddd recipe [name]` | Apply a platform pattern (sign-in, outbox, caching and more) |
-| `ddd shared` | Write the kernel (`src/shared`) and platform (`src/platform`), or bring them to this release; every generator does this first. Files you never changed are upgraded; a file you changed is kept, and its new version goes to `.ddd/upgrade/` to merge |
+| `ddd shared` | Write or update the shared kernel and platform. Generators run this step automatically on managed foundations. Files you never changed are upgraded; a file you changed is kept, and its new version goes to `.ddd/upgrade/` to merge |
 
 ```bash
 ddd generate dto CreateProduct -m inventory --kind request
