@@ -135,7 +135,10 @@ original functions and edges. A file export refuses to overwrite existing work.
 **Interpretation.** A static path describes a possible execution. Follow the
 evidence on each link. Direct calls and resolved injection bindings carry
 different evidence from inferred effects, ambiguous providers and service
-matches. Dynamic SQL, runtime tokens and framework behavior may be unresolved.
+matches. A provider factory such as `useFactory: (db) => new OrderStore(db)`
+can be followed to the class definition. A factory that chooses between
+implementations at runtime remains unresolved. Dynamic SQL, runtime tokens
+and framework behavior may also be unresolved.
 Imports contribute to test discovery without counting as calls. Use
 `ddd impact tests` and `ddd impact unused` as suggestions only.
 
