@@ -1,3 +1,10 @@
+## [4.2.3](https://github.com/eshe-huli/nestjs-ddd-cli/compare/v4.2.2...v4.2.3) (2026-12-28)
+
+### Bug Fixes
+
+* keep the selected dependency visible across zoom and viewport changes ([505f2ea](https://github.com/eshe-huli/nestjs-ddd-cli/commit/505f2ea909df988ef265bf93b9eb3f4ad970a880))
+* preserve workspace paths on moves and distinguish repeated migration warnings ([25326b3](https://github.com/eshe-huli/nestjs-ddd-cli/commit/25326b3e202374e3151512db1f9b3b699d31bc67))
+
 ## [4.2.2](https://github.com/eshe-huli/nestjs-ddd-cli/compare/v4.2.1...v4.2.2) (2026-12-28)
 
 ### Bug Fixes
