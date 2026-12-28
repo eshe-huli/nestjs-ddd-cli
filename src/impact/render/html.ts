@@ -8,7 +8,7 @@ const style = `
 :root{font:14px/1.5 system-ui,sans-serif;color:#192c38;--muted:#516576;--line:#d4dfe6;--blue:#19439f;--soft:#eef4ff;caret-color:var(--blue);font-variant-numeric:tabular-nums}
 body{margin:0;display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100dvh}
 ::selection{background:#c1d6ff;color:#102d68}
-main{display:flex;flex-direction:column;min-height:0}
+main{display:flex;flex-direction:column;min-height:0;min-width:0}
 header,nav{display:flex;align-items:center;gap:6px}
 header{padding:12px 20px;border-bottom:1px solid var(--line);justify-content:space-between}
 h1,h2,h3,p{margin:0}
@@ -25,7 +25,7 @@ button:hover{background:var(--soft);color:var(--blue)}
 button:active{background:#dde9ff}
 button:disabled{background:white;color:#718391;cursor:default}
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-#canvas{background:#f8fafb;overflow:auto;flex:1;scrollbar-color:#9dabb6 transparent}
+#canvas{background:#f8fafb;overflow:auto;overflow-anchor:none;flex:1;scrollbar-color:#9dabb6 transparent}
 svg{display:block}
 [data-node] rect{transition:fill .15s ease-out}
 [data-node]:hover rect,[data-node]:focus-visible rect{stroke:var(--blue);fill:var(--soft);stroke-width:2}
@@ -42,7 +42,7 @@ aside section button{width:100%;border:none;border-radius:0;border-bottom:1px so
 aside section p{font-size:13px;padding:6px 0}
 @media(max-width:780px){
   body{grid-template-columns:100%;grid-template-rows:52% 48%}
-  header{padding:9px 12px}
+  header{padding:9px 12px;flex-wrap:wrap;gap:5px}
   h1{font-size:15px}
   nav{gap:4px}
   button{padding:6px 9px}
@@ -65,11 +65,21 @@ const results = get('results');
 const field = get('search');
 const trail = [];
 let zoom = 1;
+let fitting = false;
+function centerSelection() {
+  const selected = figure.querySelector('[aria-pressed=true]');
+  if (!selected) return;
+  const node = selected.getBoundingClientRect();
+  const area = canvas.getBoundingClientRect();
+  canvas.scrollBy(node.left + node.width/2 - area.left - canvas.clientWidth/2,
+                  node.top + node.height/2 - area.top - canvas.clientHeight/2);
+}
 function fit() {
   const {width,height} = figure.viewBox.baseVal;
   return Math.min(1,canvas.clientWidth/width,canvas.clientHeight/height);
 }
-function scale(next) {
+function scale(next, fitAll = false) {
+  fitting = fitAll;
   const min = Math.min(.1,fit());
   zoom = Math.max(min, Math.min(3,next));
   const {width,height} = figure.viewBox.baseVal;
@@ -78,14 +88,12 @@ function scale(next) {
   get('zoom').textContent = zoom < .01 ? '<1%' : Math.round(zoom*100)+'%';
   get('less').disabled = zoom <= min;
   get('more').disabled = zoom >= 3;
+  centerSelection();
 }
 get('less').onclick = () => scale(zoom/1.25);
 get('more').onclick = () => scale(zoom*1.25);
-get('fit').onclick = () => scale(fit());
-get('zoom').onclick = () => {
-  scale(1);
-  figure.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'});
-};
+get('fit').onclick = () => scale(fit(),true);
+get('zoom').onclick = () => scale(1);
 function row(parent,tag,text) {
   const element = document.createElement(tag);
   element.textContent = text;
@@ -117,20 +125,26 @@ function select(key,reveal) {
   for (const element of figure.querySelectorAll('[data-node]')) {
     const selected = element.dataset.node === key;
     element.setAttribute('aria-pressed',String(selected));
-    if (selected && reveal) element.scrollIntoView({block:'nearest',inline:'center'});
   }
   for (const line of figure.querySelectorAll('[data-from]')) {
     line.classList.toggle('related',line.dataset.from === key || line.dataset.to === key);
   }
   panel.replaceChildren();
-  row(panel,'h2',node.name);
+  const heading = row(panel,'h2','');
+  for (const part of node.name.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[./])/)) {
+    if (heading.firstChild) heading.appendChild(document.createElement('wbr'));
+    heading.append(part);
+  }
   row(panel,'p',[node.kind,node.scope,node.members > 1 && node.members+' members'].filter(Boolean).join(' · '));
   if (node.id) row(panel,'code',node.id);
   if (node.where) row(panel,'small',node.where);
   related(key,'to','Incoming');
   related(key,'from','Outgoing');
   panel.parentElement.scrollTop = 0;
-  if (reveal) panel.focus({preventScroll:true});
+  if (reveal) {
+    centerSelection();
+    panel.focus({preventScroll:true});
+  }
 }
 for (const item of figure.querySelectorAll('[data-node]')) {
   item.onclick = () => select(item.dataset.node,false);
@@ -157,7 +171,10 @@ field.onkeydown = event => {
 };
 select(data.root || data.edges[0]?.from || data.nodes[0]?.key,false);
 field.disabled = !data.nodes.length;
-figure.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+centerSelection();
+if ('ResizeObserver' in window) {
+  new ResizeObserver(() => fitting ? scale(fit(),true) : centerSelection()).observe(canvas);
+}
 `;
 
 function hash(source: string) {
