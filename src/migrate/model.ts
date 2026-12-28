@@ -23,4 +23,6 @@ export interface RewriteResult {
   issues: MigrationIssue[];
   resolved: number;
   rewritten: number;
+  /** Workspace paths rebased lexically, never read or counted as resolved. */
+  rebased: number;
 }

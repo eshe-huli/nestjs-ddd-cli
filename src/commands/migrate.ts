@@ -34,6 +34,10 @@ export function migrate(options: Options): void {
     console.log(
       `${report.moves.length} moves, ${report.imports.rewritten} of ${report.imports.resolved} resolved references rewritten, ${report.registries.length} module and registry edits.`,
     );
+    if (report.imports.rebased)
+      console.log(
+        `${report.imports.rebased} relative paths rebased outside the project. Check them in the workspace.`,
+      );
     if (!report.changes.length && !report.errors) console.log('Already up to date.');
     const listed = new Set(report.moves.flatMap((m) => [m.from, m.to]));
     const lines = [
@@ -45,11 +49,23 @@ export function migrate(options: Options): void {
       console.log(`  ... ${lines.length - 12} more. Use --full or --json to review every path.`);
     const warnings = report.issues.filter((i) => i.severity === 'warning');
     const errors = report.issues.filter((i) => i.severity === 'error');
-    for (const item of [...errors, ...(options.full ? warnings : warnings.slice(0, 8))]) {
+    const groups = new Map<string, { first: (typeof warnings)[number]; count: number }>();
+    for (const item of warnings) {
+      const group = groups.get(item.reason);
+      if (group) group.count++;
+      else groups.set(item.reason, { first: item, count: 1 });
+    }
+    const grouped = !options.full && warnings.length > 8;
+    const examples = grouped ? Array.from(groups.values(), (group) => group.first) : warnings;
+    for (const item of [...errors, ...examples]) {
+      const count = grouped && item.severity === 'warning' ? groups.get(item.reason)?.count : 1;
+      const suffix = count && count > 1 ? ` (${count} occurrences)` : '';
       console.log(
-        `${item.severity}  ${item.file}${item.line ? ':' + item.line : ''}  ${item.reason}`,
+        `${item.severity}  ${item.file}${item.line ? ':' + item.line : ''}  ${item.reason}${suffix}`,
       );
     }
+    if (grouped && groups.size < warnings.length)
+      console.log('Use --full or --json to see every warning location.');
     console.log(
       `${errors.length} errors, ${warnings.length} warnings. ${applied ? 'Check your diff and run the project checks.' : 'No files changed.'}`,
     );

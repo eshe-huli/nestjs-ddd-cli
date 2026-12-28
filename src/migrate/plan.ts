@@ -258,7 +258,7 @@ export function migrationPlan(options: MigrationOptions = {}) {
     foundation,
     moves,
     changes,
-    imports: { resolved: imports.resolved, rewritten: imports.rewritten },
+    imports: { resolved: imports.resolved, rewritten: imports.rewritten, rebased: imports.rebased },
     references: [...references.updates.keys()].sort(),
     registries: [...registry.updates.keys()].sort(),
     issues,

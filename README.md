@@ -72,6 +72,13 @@ extracts registrations where it can preserve their order. It keeps customized
 providers and reports ambiguous wiring, scripts, assets and globs for review.
 A conflict prevents the whole write. Use a clean branch and review the diff.
 
+In a monorepo, the selected project is the read and write boundary. A mapping
+to a sibling package is reported separately from a missing local file. When a
+file moves, the CLI can adjust the leading `../` segments to preserve a relative
+path into that package. It never opens the external target. Check the result in
+the workspace. The summary groups recurring warnings, and `--full` or `--json`
+lists every location.
+
 - Choose a nonstandard root with `--modules src/features`.
 - Bring an existing feature in from outside that root with
   `--adopt src/orders=orders`. Repeat for additional features.
