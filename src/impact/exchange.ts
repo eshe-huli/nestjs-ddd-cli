@@ -210,6 +210,16 @@ function validSteps(steps: unknown, own: Set<number>, ids: Set<string>, depth = 
         case 'after':
         case 'transaction':
           return fields(step, ['kind', 'line', 'steps']) && nested(step['steps']);
+        case 'parallel':
+          return (
+            fields(step, ['kind', 'line', 'branches', 'all']) &&
+            only(step['all']) &&
+            Array.isArray(step['branches']) &&
+            step['branches'].every(
+              (branch: unknown) =>
+                record(branch) && fields(branch, ['steps']) && nested(branch['steps']),
+            )
+          );
         case 'loop':
           return (
             fields(step, ['kind', 'line', 'label', 'steps']) &&

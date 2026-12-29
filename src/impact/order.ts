@@ -12,6 +12,8 @@ interface Frame {
   run: number;
   /** One of several classes that could answer, with nothing in the code to say which. */
   guess?: boolean;
+  /** The branches run at the same time, and all of them run. */
+  parallel?: true;
 }
 
 export type FactKind = 'read' | 'write' | 'ask' | 'send' | 'publish' | 'lost';
@@ -70,7 +72,8 @@ export function* everyStep(steps: readonly FlowStep[]): Generator<FlowStep> {
   for (const step of steps) {
     yield step;
     if ('steps' in step) yield* everyStep(step.steps);
-    if (step.kind === 'choice') for (const branch of step.branches) yield* everyStep(branch.steps);
+    if (step.kind === 'choice' || step.kind === 'parallel')
+      for (const branch of step.branches) yield* everyStep(branch.steps);
     if (step.kind === 'use')
       for (const item of step.args ?? []) if (item && 'steps' in item) yield* everyStep(item.steps);
   }
@@ -267,6 +270,16 @@ export class OrderReader {
           return within(env, step.steps, {});
         case 'choice':
           return choice(step, env);
+        case 'parallel': {
+          const id = next();
+          const before = transaction;
+          step.branches.forEach((branch, arm) => {
+            transaction = before;
+            within(env, branch.steps, { id, arm, certain: step.all === true, parallel: true });
+          });
+          transaction = before;
+          return;
+        }
       }
     };
 
@@ -520,12 +533,20 @@ export function certainBefore(earlier: Fact, later: Fact): boolean {
   });
 }
 
+/** True when nothing makes one of them wait for the other. */
+export function atTheSameTime(a: Fact, b: Fact): boolean {
+  return a.frames.some(
+    (frame) =>
+      frame.parallel && b.frames.some((other) => other.id === frame.id && other.arm !== frame.arm),
+  );
+}
+
 /** True when both can happen in the same request. */
 export function canBothHappen(a: Fact, b: Fact): boolean {
   const [first, second] = a.at < b.at ? [a, b] : [b, a];
   return first.frames.every((frame) => {
     const other = second.frames.find((item) => item.id === frame.id);
-    if (other) return other.arm === frame.arm;
+    if (other) return other.arm === frame.arm || frame.parallel === true;
     return !(frame.leaves && second.runs.includes(frame.run));
   });
 }

@@ -220,6 +220,46 @@ describe('the order rules', () => {
     ]);
   });
 
+  it('does not take two transactions for one', () => {
+    const own = (table: string): string =>
+      `await this.dataSource.transaction(async () => { ${write(table)} });`;
+    const report = check(
+      routes({
+        apart: `${own('a')} ${own('b')}`,
+        nested: `await this.dataSource.transaction(async () => { ${own('a')} ${own('b')} });`,
+        claimed: `await this.dataSource.transaction(async () => { ${CLAIM} }); ${PAY} ${own('a')}`,
+        either: `if (flag) { ${own('a')} } else { ${own('b')} }`,
+      }),
+    );
+
+    expect(short(report)).toEqual([
+      'broken: writes-in-one-transaction: Api.apart: write a',
+      'broken: writes-in-one-transaction: Api.apart: write b',
+    ]);
+    expect(report.findings[0]?.why).toContain('in a transaction of its own');
+  });
+
+  it('knows that calls started together do not wait for each other', () => {
+    const claim = "pool.query('INSERT INTO operation_receipts (id) VALUES (1)')";
+    const pay = "fetch('https://pay.example.com/pay', { method: 'POST' })";
+    const report = check(
+      routes({
+        together: `await Promise.all([${claim}, ${pay}]);`,
+        after: `await Promise.all([${claim}, pool.query('SELECT 1 FROM a')]); await ${pay};`,
+        first: `await Promise.race([${claim}, pool.query('SELECT 1 FROM a')]); await ${pay};`,
+        writes: `await Promise.all([pool.query('UPDATE a SET b = 1'), pool.query('UPDATE c SET b = 1')]);`,
+      }),
+    );
+
+    expect(short(report)).toEqual([
+      'broken: claim-before-send: Api.together: HTTP POST pay.example.com/pay',
+      'broken: claim-before-send: Api.first: HTTP POST pay.example.com/pay',
+      'broken: writes-in-one-transaction: Api.writes: write a',
+      'broken: writes-in-one-transaction: Api.writes: write c',
+    ]);
+    expect(report.findings[0]?.why).toContain('runs at the same time');
+  });
+
   it('counts one statement that writes several tables as one write', () => {
     const report = check(
       routes(

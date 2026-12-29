@@ -1,5 +1,12 @@
 import type { Accepted, ImpactGraph, ImpactNode, Location, OrderRule } from './model';
-import { canBothHappen, certainBefore, OrderReader, type Fact, type FactKind } from './order';
+import {
+  atTheSameTime,
+  canBothHappen,
+  certainBefore,
+  OrderReader,
+  type Fact,
+  type FactKind,
+} from './order';
 import { checkRule } from './settings';
 
 /** The rules every service starts with. A rule with the same id in .dddrc.json replaces one. */
@@ -185,9 +192,11 @@ function needsBefore(rule: OrderRule, facts: Fact[]): Problem[] {
     const skipped = claims.find((claim) => claim.skippedAt)?.skippedAt;
     const why = skipped
       ? `"${need}" is skipped by the shortcut at ${place(skipped)}`
-      : claims.length
-        ? `"${need}" happens only on some paths before it`
-        : `nothing does "${need}" before it`;
+      : claims.some((claim) => atTheSameTime(claim, fact))
+        ? `"${need}" runs at the same time, so nothing says it is done first`
+        : claims.length
+          ? `"${need}" happens only on some paths before it`
+          : `nothing does "${need}" before it`;
     const hidden = earlier.find(
       (other) =>
         !other.ahead &&
@@ -214,21 +223,44 @@ const sameStatement = (a: Fact, b: Fact): boolean =>
   a.file === b.file &&
   a.runs.join() === b.runs.join();
 
-function belongTogether(rule: OrderRule, facts: Fact[]): Problem[] {
+/**
+ * Two transactions with a request to another system between them can't be one: that request must
+ * not run inside a transaction. This is how work is claimed first and booked after the answer.
+ */
+const keptApart = (a: Fact, b: Fact, all: Fact[]): boolean =>
+  all.some(
+    (fact) =>
+      (fact.kind === 'ask' || fact.kind === 'send') &&
+      fact.at > Math.min(a.at, b.at) &&
+      fact.at < Math.max(a.at, b.at),
+  );
+
+function belongTogether(rule: OrderRule, facts: Fact[], all: Fact[]): Problem[] {
   const hits = facts.filter(
     (fact) =>
       !fact.ahead && matches(fact, rule.together) !== 'no' && matches(fact, rule.except) !== 'yes',
   );
   return hits.flatMap((fact): Problem[] => {
-    if (fact.transaction) return [];
+    const { transaction } = fact;
     const others = hits.filter(
-      (other) => other !== fact && !sameStatement(fact, other) && canBothHappen(fact, other),
+      (other) =>
+        other !== fact &&
+        !sameStatement(fact, other) &&
+        canBothHappen(fact, other) &&
+        // A write outside any transaction is the one to report, not its partner inside one.
+        (!transaction ||
+          (other.transaction !== undefined &&
+            other.transaction.id !== transaction.id &&
+            !keptApart(fact, other, all))),
     );
     const [other] = others;
     if (!other) return [];
     const sure = matches(fact, rule.together) === 'yes' && !guessed(fact) && !guessed(other);
     const why =
-      `outside any transaction, while the same request also does "${other.text}" at ${place(other)}` +
+      (transaction
+        ? `in a transaction of its own, opened at ${place(transaction)}`
+        : 'outside any transaction') +
+      `, while the same request also does "${other.text}" at ${place(other)}` +
       (others.length > 1 ? ` and ${others.length - 1} more` : '');
     return [{ fact, verdict: sure ? 'broken' : "can't confirm", why }];
   });
@@ -302,7 +334,7 @@ export function checkOrder(graph: ImpactGraph, within?: Set<string>): OrderRepor
           ? neverInTransaction(rule, own)
           : rule.before
             ? needsBefore(rule, own)
-            : belongTogether(rule, own);
+            : belongTogether(rule, own, facts);
         for (const { fact, verdict, why } of problems) {
           if (within && !within.has(entry.id) && !touches(fact, within)) continue;
           // A chain the reader lost is one gap, however many calls it has.

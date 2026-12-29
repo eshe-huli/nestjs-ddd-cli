@@ -118,6 +118,14 @@ export type FlowStep =
   | { kind: 'block' | 'after'; line: number; steps: FlowStep[] }
   | { kind: 'transaction'; line: number; steps: FlowStep[] }
   | { kind: 'begin' | 'end'; line: number }
+  /** Started together, as in `Promise.all([a(), b()])`: none of them waits for another. */
+  | {
+      kind: 'parallel';
+      line: number;
+      branches: { steps: FlowStep[] }[];
+      /** What follows waits until each of them worked. */
+      all?: true;
+    }
   | { kind: 'loop'; line: number; label: string; steps: FlowStep[] }
   | {
       kind: 'choice';

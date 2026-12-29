@@ -283,7 +283,14 @@ export function walkFlow(
         (fn && !fn.name.endsWith('.constructor'))
       )
         callbacks.push({ value, index });
-      else before.push(...visit(argument, from, args));
+      else if (concurrent && index === 0 && ts.isArrayLiteralExpression(value)) {
+        const branches = value.elements
+          // A function in the list is only a value there.
+          .map((element) => ({ steps: isCallable(element) ? [] : visit(element, from, args) }))
+          .filter(({ steps }) => steps.length);
+        const all = key === 'all' && { all: true as const };
+        if (branches.length) before.push({ kind: 'parallel', line, branches, ...all });
+      } else before.push(...visit(argument, from, args));
     });
     const given = parameter(node.expression);
     const found: Answer = given ? { effects: [] } : answer(node, from, active);
