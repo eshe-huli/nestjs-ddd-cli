@@ -1,13 +1,22 @@
 import * as fs from 'fs-extra';
 import * as path from 'path';
 import { cosmiconfig, cosmiconfigSync } from 'cosmiconfig';
+import type { Accepted, OrderRule } from '../impact/model';
 
 export interface DddConfig {
   /** Folder layout the project generates into; 4 is the ring layout of 4.0. */
   layout?: number;
   /** Existing applications own their infrastructure unless they explicitly run ddd shared. */
   foundation?: 'managed' | 'project';
-  impact?: { service?: string; limits?: Record<string, string[]> };
+  impact?: {
+    service?: string;
+    limits?: Record<string, string[]>;
+    /** Order rules, checked by `ddd impact rules`. */
+    rules?: OrderRule[];
+    /** Types or packages whose calls leave the service, beyond the ones ddd knows. */
+    network?: string[];
+    accept?: Accepted[];
+  };
   orm: 'typeorm' | 'prisma' | 'mikro-orm';
   database: 'postgres' | 'mysql' | 'mongodb' | 'sqlite';
   naming: {
@@ -141,6 +150,60 @@ export async function createDefaultConfig(basePath: string): Promise<void> {
   await fs.writeJson(configPath, configContent, { spaces: 2 });
 }
 
+const STEPS = {
+  type: 'array',
+  minItems: 1,
+  items: { type: 'string', pattern: '^(read|write|ask|send|publish)(:.+)?$' },
+};
+const ORDER_SCHEMA = {
+  rules: {
+    type: 'array',
+    description:
+      'Order rules for ddd impact rules. The id of a built-in rule replaces it; "off": true turns it off.',
+    items: {
+      type: 'object',
+      required: ['id'],
+      additionalProperties: false,
+      properties: {
+        id: { type: 'string' },
+        says: { type: 'string', description: 'The rule in words, shown with each finding' },
+        never: { ...STEPS, description: 'Steps that must not happen inside a transaction' },
+        inside: { type: 'string', enum: ['transaction'] },
+        before: { ...STEPS, description: 'Steps that need an earlier step' },
+        need: { ...STEPS, description: 'What must certainly have happened before them' },
+        together: { ...STEPS, description: 'Steps that belong in one transaction' },
+        except: STEPS,
+        entry: {
+          type: 'array',
+          minItems: 1,
+          items: { type: 'string', enum: ['route', 'consumer', 'job', 'event', 'function'] },
+          description: 'Only check these entry points',
+        },
+        off: { type: 'boolean' },
+      },
+    },
+  },
+  network: {
+    type: 'array',
+    items: { type: 'string', minLength: 1 },
+    description: 'Types or packages whose calls leave the service, beyond the ones ddd knows',
+  },
+  accept: {
+    type: 'array',
+    description: 'Findings that were looked at and are fine',
+    items: {
+      type: 'object',
+      required: ['rule', 'in', 'because'],
+      additionalProperties: false,
+      properties: {
+        rule: { type: 'string', minLength: 1 },
+        in: { type: 'string', minLength: 1, description: 'A function, a file or an entry point' },
+        because: { type: 'string', minLength: 1 },
+      },
+    },
+  },
+};
+
 /**
  * Generate JSON schema for configuration validation
  */
@@ -175,6 +238,7 @@ export function getConfigSchema(): object {
               uniqueItems: true,
             },
           },
+          ...ORDER_SCHEMA,
         },
       },
       orm: {

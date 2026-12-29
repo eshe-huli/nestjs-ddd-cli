@@ -3,6 +3,7 @@ import {
   ImpactGraph,
   ImpactNode,
   ImpactEdge,
+  FlowStep,
   NodeKind,
   Evidence,
   Relation,
@@ -42,9 +43,13 @@ export class Graph {
   readonly edges: ImpactEdge[] = [];
   readonly unresolved: ImpactGraph['unresolved'] = [];
   readonly functions = new Map<ts.Node, ImpactNode>();
+  readonly getters = new Set<string>();
   private readonly orders = new Map<string, number>();
   private readonly duplicates = new Map<string, number>();
   private readonly seen = new Set<string>();
+  private readonly numbers = new Map<string, number>();
+  readonly flows = new Map<string, FlowStep[]>();
+  private links: { from: string; order: number }[] | undefined;
   private readonly fileNodes = new Map<ts.SourceFile, ImpactNode>();
 
   constructor(readonly project: Project) {
@@ -127,6 +132,7 @@ export class Graph {
     };
     if (Object.keys(declared).length) node.declared = declared;
     this.functions.set(declaration, node);
+    if (ts.isGetAccessor(declaration)) this.getters.add(identifier(declaration.name) ?? '');
     if (ts.isArrowFunction(declaration) || ts.isFunctionExpression(declaration)) {
       this.functions.set(declaration.parent, node);
     }
@@ -169,9 +175,14 @@ export class Graph {
   ) {
     const location = this.locate(at);
     const identity = [from.id, to.id, kind, location.file, at.pos, at.end].join('\0');
-    if (this.seen.has(identity)) return;
-    this.seen.add(identity);
+    const known = this.numbers.get(identity);
+    if (known !== undefined) {
+      this.links?.push({ from: from.id, order: known });
+      return;
+    }
     const order = (this.orders.get(from.id) ?? 0) + 1;
+    this.numbers.set(identity, order);
+    this.links?.push({ from: from.id, order });
     this.orders.set(from.id, order);
     this.edges.push({
       from: from.id,
@@ -185,6 +196,25 @@ export class Graph {
     });
   }
 
+  /** The order number of the newest link of a function. */
+  last(from: ImpactNode): number {
+    return this.orders.get(from.id) ?? 0;
+  }
+
+  /** The order numbers of the links that `from` gains, or already had, while `work` runs. */
+  linked(from: ImpactNode, work: () => void): number[] {
+    const outer = this.links;
+    const mine: { from: string; order: number }[] = [];
+    this.links = mine;
+    try {
+      work();
+    } finally {
+      this.links = outer;
+    }
+    outer?.push(...mine);
+    return [...new Set(mine.filter((link) => link.from === from.id).map((link) => link.order))];
+  }
+
   unknown(from: ImpactNode, at: ts.Node, reason: string) {
     const location = this.locate(at);
     const key = [from.id, location.file, location.line, reason].join('\0');
@@ -193,7 +223,7 @@ export class Graph {
     this.unresolved.push({ from: from.id, ...location, reason });
   }
   result(): ImpactGraph {
-    const { service, limits } = this.project;
+    const { service, limits, order } = this.project;
     return {
       schema: SCHEMA,
       services: [service],
@@ -201,6 +231,8 @@ export class Graph {
       edges: this.edges,
       unresolved: this.unresolved,
       ...(Object.keys(limits).length && { limits: { [service]: limits } }),
+      flows: Object.fromEntries([...this.flows].filter(([, steps]) => steps.length)),
+      ...(Object.keys(order).length && { order: { [service]: order } }),
     };
   }
 }

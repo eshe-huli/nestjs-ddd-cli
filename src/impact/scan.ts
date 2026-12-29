@@ -1,8 +1,10 @@
 import ts from 'typescript';
-import { ImpactGraph, ImpactNode } from './model';
+import { FlowStep, ImpactGraph, ImpactNode } from './model';
 import { readEffects } from './effects';
 import { Graph, Frames, isCallable } from './reader/graph';
-import { walkFlow } from './reader/flow';
+import { walkFlow, type Answer } from './reader/flow';
+import { Library } from './reader/library';
+import { statementOf } from './reader/statement';
 import { loadProject } from './reader/project';
 import { Providers } from './reader/providers';
 import { Nest } from './reader/nest';
@@ -38,6 +40,7 @@ function environment(graph: Graph, node: ts.Node, from: ImpactNode, frames: Fram
 
 function indexSource(graph: Graph, providers: Providers) {
   const classes: ts.ClassLikeDeclaration[] = [];
+  const consumers: ts.CallExpression[] = [];
   let testSource = false;
   const index = (node: ts.Node): void => {
     // Test module overrides are never evidence for application DI.
@@ -62,6 +65,7 @@ function indexSource(graph: Graph, providers: Providers) {
               ? 'APP_PIPE'
               : undefined;
       if (global) for (const expr of node.arguments) providers.global.push({ name: global, expr });
+      if (/\bKafkaConsumerModule\.register$/.test(node.expression.getText())) consumers.push(node);
     }
     ts.forEachChild(node, index);
   };
@@ -69,7 +73,7 @@ function indexSource(graph: Graph, providers: Providers) {
     testSource = graph.file(source).kind === 'test';
     index(source);
   }
-  return classes;
+  return { classes, consumers };
 }
 
 function callTarget(graph: Graph, expr: ts.Expression) {
@@ -108,6 +112,16 @@ function ordinary(
     graph.edge(from, direct, from.kind === 'test' ? 'tests' : 'calls', 'direct', call, frames);
     return true;
   }
+  // A class without a constructor runs the one it inherits.
+  if (ts.isNewExpression(call) || expr.kind === ts.SyntaxKind.SuperKeyword) {
+    const made = graph.checker.getResolvedSignature(call)?.declaration;
+    const target = made && graph.functions.get(made);
+    if (target && from.kind !== 'test') {
+      graph.edge(from, target, 'calls', 'direct', call, frames);
+      return true;
+    }
+    if (expr.kind === ts.SyntaxKind.SuperKeyword && !made) return true;
+  }
   if (ts.isNewExpression(call) && symbolAt(graph.checker, expr)?.declarations?.some(ts.isClassLike))
     return true;
   if (ts.isElementAccessExpression(expr) && !identifier(expr)) return false;
@@ -118,14 +132,50 @@ function ordinary(
   return graph.file(call.getSourceFile()).kind === 'test' && testHelper(expr);
 }
 
-/** A static index followed by a semantic walk. Never evaluate the subject project. */
-export function scanProject(root: string, options: { service?: string } = {}): ImpactGraph {
+/** A getter of the project runs code where it is read. */
+function getter(graph: Graph, node: ts.Node, from: ImpactNode, frames: Frames): void {
+  if (!ts.isPropertyAccessExpression(node) || !graph.getters.has(node.name.text)) return;
+  const read = symbolAt(graph.checker, node.name)?.declarations?.find(ts.isGetAccessor);
+  const target = read && graph.functions.get(read);
+  if (target && from.kind !== 'test') graph.edge(from, target, 'calls', 'direct', node, frames);
+}
+
+/** Without a token or a provider, the classes that implement the type are what can answer. */
+function implementations(
+  graph: Graph,
+  library: Library,
+  call: ts.CallExpression | ts.NewExpression,
+  from: ImpactNode,
+  frames: Frames,
+): boolean {
+  const method = identifier(call.expression);
+  const found = method
+    ? library.implementations(call).flatMap((cls) => graph.method(cls, method) ?? [])
+    : [];
+  for (const target of new Set(found))
+    graph.edge(from, target, 'calls', found.length > 1 ? 'possible' : 'inferred', call, frames);
+  return found.length > 0;
+}
+
+/** Everything one project scan needs to know, before its functions are walked. */
+export function indexProject(root: string, options: { service?: string } = {}) {
   const project = loadProject(root, options.service);
   const graph = new Graph(project);
   const providers = new Providers(graph);
   const nest = new Nest(graph, providers);
-  const classes = indexSource(graph, providers);
-  for (const cls of classes) nest.register(cls);
+  const library = new Library(graph);
+  const { classes, consumers } = indexSource(graph, providers);
+  for (const cls of classes) {
+    library.register(cls);
+    nest.register(cls);
+  }
+  for (const call of consumers) nest.subscribe(call);
+  return { project, graph, providers, nest, library, classes };
+}
+
+/** A static index followed by a semantic walk. Never evaluate the subject project. */
+export function scanProject(root: string, options: { service?: string } = {}): ImpactGraph {
+  const { project, graph, providers, nest, library } = indexProject(root, options);
   for (const diagnostic of project.program.getSyntacticDiagnostics()) {
     const file = diagnostic.file;
     if (file && !file.isDeclarationFile) {
@@ -137,31 +187,100 @@ export function scanProject(root: string, options: { service?: string } = {}): I
       });
     }
   }
-  const visit = walkFlow(
-    graph,
-    (call, from, frames) => {
-      const effects = readEffects(call, graph.checker);
-      for (const effect of effects?.effects ?? []) {
-        const target = graph.node(effect.kind, effect.name, call);
-        graph.edge(from, target, effect.relation, effect.evidence, call, frames, effect.async);
-      }
-      const routed =
+  const answer = (
+    call: ts.CallExpression | ts.NewExpression,
+    from: ImpactNode,
+    frames: Frames,
+  ): Answer => {
+    const effects = readEffects(call, graph.checker, project.models);
+    const line = graph.locate(call).line;
+    const steps: FlowStep[] = [];
+    const left = ts.isCallExpression(call) ? library.leaves(call, project.network) : undefined;
+    const broker = left?.touch === 'publishes' ? left : undefined;
+    for (const effect of effects?.effects ?? []) {
+      const target = graph.node(effect.kind, effect.name, call);
+      const links = graph.linked(from, () =>
+        graph.edge(from, target, effect.relation, effect.evidence, call, frames, effect.async),
+      );
+      if (effect.structure) continue;
+      const statement =
+        effect.kind === 'table' && ts.isCallExpression(call)
+          ? { statement: statementOf(graph.checker, library, call) }
+          : {};
+      const sends = broker && effect.kind === 'topic' && { sends: true as const };
+      steps.push({ kind: 'use', links, ...statement, ...sends });
+    }
+    if (effects?.touch)
+      steps.push({
+        kind: 'unsure',
+        touch: effects.touch,
+        line,
+        reason: effects.unresolved ?? 'Unresolved target',
+        ...(effects.verb && { method: effects.verb }),
+        ...(effects.touch === 'publishes' && broker && { name: broker.name }),
+      });
+
+    let direct = false;
+    let resolved = false;
+    const target = graph.linked(from, () => {
+      resolved =
         ts.isCallExpression(call) &&
         (nest.dispatch(from, call, frames) || providers.connect(from, call, frames));
-      const resolved = routed || ordinary(graph, call, from, frames);
-      if (effects?.unresolved) graph.unknown(from, call, effects.unresolved);
-      else if (!effects && !resolved) {
-        graph.unknown(
-          from,
-          call,
-          ts.isElementAccessExpression(call.expression)
-            ? 'Dynamic or unresolved method'
-            : 'No static call target',
-        );
-      }
-    },
-    (node, from, frames) => environment(graph, node, from, frames),
-  );
+    });
+    if (!resolved) {
+      target.push(
+        ...graph.linked(from, () => {
+          resolved = direct = ordinary(graph, call, from, frames);
+        }),
+      );
+    }
+    const candidates =
+      !resolved && !effects && ts.isCallExpression(call)
+        ? library.candidates(call.expression)
+        : undefined;
+    if (!resolved && !candidates)
+      target.push(
+        ...graph.linked(from, () => {
+          resolved = implementations(graph, library, call, from, frames);
+        }),
+      );
+    const outside = !effects && !target.length ? left : undefined;
+    if (outside) {
+      const reason =
+        outside.touch === 'publishes'
+          ? 'Messaging topic is dynamic'
+          : 'HTTP request destination is dynamic';
+      steps.push({ kind: 'unsure', line, reason, ...outside });
+      graph.unknown(from, call, reason);
+    }
+    let lost: string | undefined;
+    if (effects?.unresolved) graph.unknown(from, call, effects.unresolved);
+    else if (!effects && !resolved && !candidates && !outside && !library.runsNothingOfOurs(call)) {
+      lost = ts.isElementAccessExpression(call.expression)
+        ? 'Dynamic or unresolved method'
+        : 'No static call target';
+      graph.unknown(from, call, lost);
+    }
+    const port = target
+      .map((order) => graph.edges.find((edge) => edge.from === from.id && edge.order === order))
+      .find((edge) => edge?.kind === 'needs');
+    return {
+      effects: steps,
+      ...(target.length && { target }),
+      direct: direct && target.length > 0,
+      // Domain events are delivered after the commit: each handler is an entry point of its own.
+      ...(port && /event_?bus/i.test(graph.nodes.get(port.to)?.name ?? '') && { stop: true }),
+      ...(lost && { lost }),
+      ...(candidates && { candidates }),
+    };
+  };
+  const visit = walkFlow(graph, answer, (node, from, frames) => {
+    const links = graph.linked(from, () => {
+      environment(graph, node, from, frames);
+      getter(graph, node, from, frames);
+    });
+    return links.length ? [{ kind: 'use', links }] : [];
+  });
   for (const source of project.sources) visit(source, graph.file(source), []);
   return graph.result();
 }

@@ -4,8 +4,17 @@ import { checkGraph, uncoveredNodes } from '../impact/check';
 import { diffGraphs, mergeGraphs, readGraph } from '../impact/exchange';
 import { changedFiles, scanRevision } from '../impact/git';
 import type { ImpactEdge, ImpactGraph, ImpactNode, Level, RenderFormat } from '../impact/model';
-import { affectedTests, deadCode, findPath, selectNodes, sliceGraph } from '../impact/query';
+import { askNest, compareWithNest } from '../impact/nest-graph';
+import {
+  affectedTests,
+  deadCode,
+  findPath,
+  keepLinks,
+  selectNodes,
+  sliceGraph,
+} from '../impact/query';
 import { renderGraph } from '../impact/render';
+import { checkOrder, type OrderFinding, type OrderReport } from '../impact/rules';
 import { describeImpact } from '../impact/summary';
 import { clean } from '../impact/render/labels';
 import { scanProject } from '../impact/scan';
@@ -42,6 +51,8 @@ const verbs = [
   'open',
   'init',
   'find',
+  'rules',
+  'nest',
 ];
 const aliases = new Map([
   ['uses', 'needs'],
@@ -90,13 +101,63 @@ function describeLink(edge: ImpactEdge): string {
   return `${edge.from} → ${edge.to}  ${edge.kind} (${edge.evidence})  ${edge.location.file}:${edge.location.line}`;
 }
 
-function subset(graph: ImpactGraph, ids: Set<string>, edges: ImpactEdge[]): ImpactGraph {
-  return {
-    ...graph,
-    nodes: graph.nodes.filter((n) => ids.has(n.id)),
-    edges,
-    unresolved: graph.unresolved.filter((u) => ids.has(u.from)),
+const plural = (count: number, one: string, many = one + 's'): string =>
+  `${count} ${count === 1 ? one : many}`;
+
+function describeOrder(report: OrderReport): string[] {
+  const lines: string[] = [];
+  const broken = report.findings.filter((f) => f.verdict === 'broken');
+  const unsure = report.findings.filter((f) => f.verdict !== 'broken');
+  const list = (title: string, found: OrderFinding[]) => {
+    if (!found.length) return;
+    lines.push('', title);
+    for (const rule of new Set(found.map((f) => f.rule))) {
+      const own = found.filter((f) => f.rule === rule);
+      lines.push('', `${own[0]?.says ?? rule}  [${rule}]`);
+      for (const f of own) {
+        const more = f.entries.length > 1 ? ` and ${f.entries.length - 1} more` : '';
+        lines.push(
+          `  ${f.what}  ${f.file}:${f.line}`,
+          `    ${f.why}`,
+          `    ${f.entries[0] ?? ''}${more}: ${f.through.join(' > ')}`,
+        );
+      }
+    }
   };
+  list('Broken', broken);
+  list("Can't be confirmed", unsure);
+  const notes = [
+    ...report.accepted.map((f) => `accepted  ${f.rule} in ${f.by}: ${f.accepted ?? ''}`),
+    ...report.stale.map(
+      (item) =>
+        `stale  ${item.rule} is accepted in ${item.in} (${item.service}), but nothing there breaks it now`,
+    ),
+    ...report.notChecked.map(({ rule, service, why }) =>
+      rule === 'all'
+        ? `not fully checked  ${service}: ${why}`
+        : `not checked  ${rule} for ${service}: ${why}`,
+    ),
+  ];
+  if (notes.length) lines.push('', ...notes);
+  return [
+    `${plural(broken.length, 'place breaks a rule', 'places break a rule')}, ${unsure.length} can't be confirmed. ${plural(report.entries, 'entry point')} checked against ${plural(report.rules.length, 'rule')}, ${report.withLostCalls} with a call that could not be followed.`,
+    ...lines,
+  ];
+}
+
+/** Needs a build and the service's own packages, unlike every other query. */
+function nest(file: string, options: Options, print: (data: unknown, lines: string[]) => void) {
+  const root = path.resolve(options.path);
+  const result = compareWithNest(root, askNest(root, file), { service: options.service });
+  if (result.disagree.length) process.exitCode = 1;
+  print(result, [
+    `${result.agree} of ${plural(result.compared, 'constructor argument')} agree with NestJS in ${result.service}. ${plural(result.unnamed, 'value or factory has', 'values or factories have')} no class to compare.`,
+    ...result.disagree.map(
+      (d) =>
+        `differs  ${d.class} asks for ${d.argument}: the source says ${d.source ?? 'nothing is bound'}, NestJS says ${d.nest ?? 'a value or a factory'}  ${d.location.file}:${d.location.line}`,
+    ),
+    ...result.notInNest.map((name) => `not loaded  ${name} is in no module that NestJS loads`),
+  ]);
 }
 
 function init(options: Options): void {
@@ -127,8 +188,8 @@ export function impact(input: string[], options: Options): void {
             : 'text'));
   if (options.json && options.format && options.format !== 'json')
     throw new Error('Choose --json or one --format.');
-  if (options.strict && !['check', 'trace'].includes(command))
-    throw new Error('Use --strict with check or trace.');
+  if (options.strict && !['check', 'trace', 'rules'].includes(command))
+    throw new Error('Use --strict with check, trace or rules.');
   if (options.since && !['tests', 'diff'].includes(command))
     throw new Error('Use --since with diff or tests.');
   if (options.before && command !== 'diff') throw new Error('Use --before with diff.');
@@ -166,6 +227,10 @@ export function impact(input: string[], options: Options): void {
     );
   };
   const root = path.resolve(options.path);
+  if (command === 'nest') {
+    if (options.input) throw new Error('Use nest on the source and build of one service.');
+    return nest(words[0] ?? 'dist/app.module.js', options, report);
+  }
   if (command === 'merge' && words.length < 2)
     throw new Error('Pass two or more JSON graphs exported with ddd impact --json.');
   const graph =
@@ -199,6 +264,14 @@ export function impact(input: string[], options: Options): void {
           ...(f.path ?? []).map((edge) => '  ' + describeLink(edge)),
         ]),
       ]);
+    }
+    case 'rules': {
+      const within = subject ? new Set(select(graph, subject)) : undefined;
+      const result = checkOrder(graph, within);
+      const broken = result.findings.some((f) => f.verdict === 'broken');
+      const unsure = result.findings.length > 0 || result.notChecked.some((n) => n.rule === 'all');
+      if (broken || (options.strict && unsure)) process.exitCode = 1;
+      return report(result, describeOrder(result));
     }
     case 'trace': {
       const file = options.observed ?? subject;
@@ -258,7 +331,7 @@ export function impact(input: string[], options: Options): void {
       const edges = findPath(graph, start, target);
       if (!edges) throw new Error('No known path. Unresolved calls can hide a connection.');
       focus = edges[0]?.from ?? start.find((id) => target.includes(id));
-      view = subset(graph, new Set([focus!, ...edges.map((e) => e.to)]), edges);
+      view = keepLinks(graph, new Set([focus!, ...edges.map((e) => e.to)]), edges);
       break;
     }
     case 'merge':

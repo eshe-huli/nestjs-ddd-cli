@@ -112,11 +112,29 @@ export function sliceGraph(
     if (direction !== 'both' && direction !== way) continue;
     for (const id of walk(edges, roots, way, depth, traversed).keys()) selected.add(id);
   }
+  return keepLinks(
+    graph,
+    selected,
+    edges.filter((edge) => traversed.has(edge)),
+  );
+}
+
+/** Part of a graph. A function keeps its order of steps only with all of its links. */
+export function keepLinks(graph: ImpactGraph, ids: Set<string>, edges: ImpactEdge[]): ImpactGraph {
+  const { flows, ...rest } = graph;
+  const partial = new Set<string>();
+  const kept = new Set(edges);
+  for (const edge of graph.edges) if (!kept.has(edge)) partial.add(edge.from);
   return {
-    ...graph,
-    nodes: graph.nodes.filter((node) => selected.has(node.id)),
-    edges: edges.filter((edge) => traversed.has(edge)),
-    unresolved: graph.unresolved.filter((item) => selected.has(item.from)),
+    ...rest,
+    nodes: graph.nodes.filter((node) => ids.has(node.id)),
+    edges,
+    unresolved: graph.unresolved.filter((item) => ids.has(item.from)),
+    ...(flows && {
+      flows: Object.fromEntries(
+        Object.entries(flows).filter(([id]) => ids.has(id) && !partial.has(id)),
+      ),
+    }),
   };
 }
 

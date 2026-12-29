@@ -155,7 +155,8 @@ export function http(input: Invocation): Effects | undefined {
   else if (request && address === second) httpMethod = text(checker, first)?.toUpperCase();
   else if (methodNode) httpMethod = text(checker, methodNode)?.toUpperCase();
   else if (canDefault) httpMethod = 'GET';
-  if (!httpMethod || !verbs.has(httpMethod)) return unknown('HTTP request method is dynamic');
+  if (!httpMethod || !verbs.has(httpMethod))
+    return unknown('HTTP request method is dynamic', 'requests');
   const base = text(
     checker,
     property('baseURL') ??
@@ -166,7 +167,7 @@ export function http(input: Invocation): Effects | undefined {
   );
   const origin = base && /^[\w.-]+(?::\d+)?$/.test(base) ? 'https://' + base : base;
   const path = urlText(checker, address, origin);
-  if (!path) return unknown('HTTP request destination is dynamic');
+  if (!path) return unknown('HTTP request destination is dynamic', 'requests', httpMethod);
   return {
     effects: [
       {
