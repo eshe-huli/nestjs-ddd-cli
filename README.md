@@ -6,7 +6,21 @@ Stop writing boilerplate. Start building business logic.
 
 Generate production-ready, security-hardened NestJS code following proven DDD/CQRS patterns with consistent structure and immutable architecture principles.
 
-## What's new in 4.0
+## Working on an existing service?
+
+| What you want to know | Start here |
+| --- | --- |
+| Which files would move to layout 4? | [`ddd migrate`](#migrate-an-existing-service) |
+| Which routes and dependencies could a change affect? | [`ddd impact OrdersService.submit`](#explore-the-impact-of-a-change) |
+| What would the generator add to my module? | `ddd g service Pricing -m orders --dry-run` |
+| How do I create a database migration? | `ddd migration --help` |
+
+Use the version pinned in the service when available. For a package with
+`"scripts": { "ddd": "ddd" }`, run `bun run ddd migrate`,
+`npm run ddd -- migrate` or `pnpm run ddd migrate` with its package manager.
+The examples below use the shorter `ddd` spelling.
+
+## Layout 4
 
 - **One home per concept.** Each module has four rings (`domain`,
   `application`, `infrastructure`, `transport`) and one door: `contracts/` plus
@@ -58,15 +72,25 @@ previews source changes in memory. No database connection, installation or
 project scripts are needed.
 
 ```bash
-ddd migrate
-ddd migrate --full
-ddd migrate --apply
-ddd migrate                 # a completed conversion has zero edits
+ddd migrate                 # preview moves, edits and warnings
+ddd migrate --full          # inspect every affected path
 ```
 
-For a reviewed change, carry the plan ID from `ddd migrate --json` into
-`ddd migrate --apply --expect <planId>` with the same options. A source or plan
-change invalidates that ID. The CLI moves recognized roles, follows callers and
+If there are changes, the preview prints a plan ID. To apply exactly that
+preview, copy the ID into the command below and keep the same options.
+
+```bash
+plan_id='paste the preview ID here'
+ddd migrate --apply --expect "$plan_id"
+git status --short          # includes newly created files
+ddd migrate                 # a completed conversion has zero edits
+ddd impact diff --since HEAD
+```
+
+Use `ddd migrate --json` to read `planId`, `changes`, `issues` and `errors`
+from a script. If the source or plan changes, preview again. Using
+`--apply` alone applies the plan computed at the time of the command.
+The CLI moves recognized roles, follows callers and
 imports through TypeScript resolution, updates exact build references and
 extracts registrations where it can preserve their order. It keeps customized
 providers and reports ambiguous wiring, scripts, assets and globs for review.
@@ -123,7 +147,10 @@ ddd impact diff --since HEAD
 ddd impact tests --since main
 ```
 
-The HTML explorer runs offline. Export a complete graph with
+Open the exported HTML file in a browser. Select a node to follow its links,
+then use Back to return to the previous selection. The explorer works offline.
+Without `--output`, `ddd impact open` writes `ddd-impact.html` in the current
+directory. Export a complete graph with
 `ddd impact graph --service orders --json -o orders.json`. Graphs include
 source paths, route names and implementation details. Treat them as source
 code. Combine service snapshots and query the result locally.
