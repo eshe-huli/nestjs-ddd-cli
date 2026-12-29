@@ -101,7 +101,8 @@ export function messages(input: Invocation): Effects | undefined {
   const batch = method === 'sendBatch' ? field(checker, first, 'topicMessages') : undefined;
   const expression = explicit ?? configured ?? batch ?? channelKey ?? first;
   const value = resolve(checker, expression);
-  if (!value) return unknown(topic ? 'Messaging topic is dynamic' : 'Event type is dynamic');
+  if (!value)
+    return unknown(topic ? 'Messaging topic is dynamic' : 'Event type is dynamic', 'publishes');
   const items = ts.isArrayLiteralExpression(value) ? value.elements : [value];
   const effects: Effect[] = [];
   let incomplete = false;
@@ -126,6 +127,10 @@ export function messages(input: Invocation): Effects | undefined {
     });
   }
   return incomplete
-    ? { effects, unresolved: topic ? 'Messaging topic is dynamic' : 'Event type is dynamic' }
+    ? {
+        effects,
+        unresolved: topic ? 'Messaging topic is dynamic' : 'Event type is dynamic',
+        touch: 'publishes',
+      }
     : { effects };
 }

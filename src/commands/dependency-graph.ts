@@ -2,6 +2,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
 import { writeFile } from '../utils/file.utils';
+import { modulesImportedBy } from '../impact/imports';
+import { moduleRelations } from '../impact/relations';
+import type { ModuleRelation } from '../impact/relations';
+import { scanProject } from '../impact/scan';
 
 export interface DependencyGraphOptions {
   output?: string;
@@ -40,6 +44,8 @@ interface DependencyReport {
     maxDependencies: { module: string; count: number };
     orphanModules: string[];
   };
+  /** Beyond imports: ports, commands, calls and events that cross modules when the code runs. */
+  relations: ModuleRelation[];
 }
 
 export async function analyzeDependencies(
@@ -56,7 +62,7 @@ export async function analyzeDependencies(
     return;
   }
 
-  const report = await buildDependencyReport(modulesPath, sharedPath);
+  const report = await buildDependencyReport(basePath, modulesPath, sharedPath);
 
   // Print or export report
   switch (options.format) {
@@ -75,6 +81,7 @@ export async function analyzeDependencies(
 }
 
 async function buildDependencyReport(
+  basePath: string,
   modulesPath: string,
   sharedPath: string,
 ): Promise<DependencyReport> {
@@ -88,7 +95,7 @@ async function buildDependencyReport(
 
   for (const moduleName of moduleDirs) {
     const modulePath = path.join(modulesPath, moduleName);
-    const moduleNode = await analyzeModule(modulePath, moduleName);
+    const moduleNode = await analyzeModule(modulePath, moduleName, modulesPath);
 
     if (moduleNode) {
       modules.push(moduleNode);
@@ -106,7 +113,11 @@ async function buildDependencyReport(
       const moduleFile = findModuleFile(sharedModulePath);
 
       if (moduleFile) {
-        const moduleNode = await analyzeModule(sharedModulePath, `shared/${sharedName}`);
+        const moduleNode = await analyzeModule(
+          sharedModulePath,
+          `shared/${sharedName}`,
+          modulesPath,
+        );
         if (moduleNode) {
           modules.push(moduleNode);
         }
@@ -131,30 +142,27 @@ async function buildDependencyReport(
   // Calculate metrics
   const metrics = calculateMetrics(modules, edges);
 
-  return { modules, edges, circularDependencies, metrics };
+  const relations = runTimeRelations(basePath);
+  return { modules, edges, circularDependencies, metrics, relations };
 }
 
-function typeScriptFiles(directory: string): string[] {
-  return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(directory, entry.name);
-    if (entry.isDirectory()) return typeScriptFiles(full);
-    return entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts') ? [full] : [];
-  });
-}
-
-function moduleDependencies(modulePath: string, moduleName: string): string[] {
-  const found = new Set<string>();
-  for (const file of typeScriptFiles(modulePath)) {
-    for (const match of fs
-      .readFileSync(file, 'utf-8')
-      .matchAll(/from\s+["']@modules\/([\w-]+)\//g)) {
-      if (match[1] && match[1] !== moduleName) found.add(match[1]);
-    }
+/** What one module uses of another when the code runs, read from the calls themselves. */
+function runTimeRelations(basePath: string): ModuleRelation[] {
+  try {
+    return moduleRelations(scanProject(basePath));
+  } catch (error) {
+    console.log(
+      chalk.yellow(`Relations between modules could not be read: ${(error as Error).message}\n`),
+    );
+    return [];
   }
-  return [...found].sort();
 }
 
-async function analyzeModule(modulePath: string, moduleName: string): Promise<ModuleNode | null> {
+async function analyzeModule(
+  modulePath: string,
+  moduleName: string,
+  modulesPath: string,
+): Promise<ModuleNode | null> {
   const moduleFile = findModuleFile(modulePath);
 
   if (!moduleFile) {
@@ -173,7 +181,7 @@ async function analyzeModule(modulePath: string, moduleName: string): Promise<Mo
   };
 
   // A module depends on another when its code imports from it: `@modules/<name>/...`.
-  node.imports = moduleDependencies(modulePath, moduleName);
+  node.imports = modulesImportedBy(modulePath, moduleName, modulesPath);
 
   // Extract exports array
   const exportsMatch = content.match(/exports:\s*\[([\s\S]*?)\]/);
@@ -328,6 +336,14 @@ function printTextReport(report: DependencyReport, showCircular?: boolean): void
     }
   }
 
+  if (report.relations.length > 0) {
+    console.log(chalk.bold('\n🔗 When the code runs:\n'));
+    for (const relation of report.relations) {
+      const through = relation.through.join(', ');
+      console.log(`  ${relation.from} ${relation.kind} ${relation.to}: ${chalk.gray(through)}`);
+    }
+  }
+
   // Circular dependencies
   printCircular(report);
 }
@@ -382,6 +398,10 @@ async function exportMermaidDiagram(
     mermaid += `  ${from} --> ${to}\n`;
   }
 
+  for (const { from, to, kind } of report.relations) {
+    mermaid += `  ${from.replace(/[^a-zA-Z0-9]/g, '_')} -. ${kind} .-> ${to.replace(/[^a-zA-Z0-9]/g, '_')}\n`;
+  }
+
   // Highlight circular dependencies
   if (report.circularDependencies.length > 0) {
     mermaid += '\n  %% Circular dependencies\n';
@@ -423,6 +443,10 @@ async function exportDotGraph(
     const from = edge.from.replace(/[^a-zA-Z0-9]/g, '_');
     const to = edge.to.replace(/[^a-zA-Z0-9]/g, '_');
     dot += `  ${from} -> ${to};\n`;
+  }
+
+  for (const { from, to, kind } of report.relations) {
+    dot += `  ${from.replace(/[^a-zA-Z0-9]/g, '_')} -> ${to.replace(/[^a-zA-Z0-9]/g, '_')} [style=dashed, label="${kind}"];\n`;
   }
 
   dot += '}\n';

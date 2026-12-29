@@ -1,6 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import ts from 'typescript';
+import { readOrder } from '../settings';
+import { prismaModels } from '../effects/query-builders';
 
 type JsonObject = Record<string, unknown>;
 function object(value: unknown): JsonObject {
@@ -21,7 +23,10 @@ function inventory(root: string) {
     for (const entry of entries) {
       // Never follow a project symlink, including a linked dependency or config.
       const file = path.join(folder, entry.name);
-      if (entry.isFile() && /^(?:\.dddrc|tsconfig(?:\.[\w-]+)?|package)\.json$/.test(entry.name)) {
+      if (
+        entry.isFile() &&
+        /^(?:(?:\.dddrc|tsconfig(?:\.[\w-]+)?|package)\.json|schema\.prisma)$/.test(entry.name)
+      ) {
         metadata.add(file);
       }
       if (entry.name.startsWith('.')) continue;
@@ -79,6 +84,7 @@ export function loadProject(input: string, requestedService?: string) {
   const impact = object(config['impact']);
   const paths = object(config['paths']);
   const limits = readLimits(impact['limits']);
+  const { network, ...order } = readOrder(impact);
   const name =
     requestedService ??
     impact['service'] ??
@@ -105,7 +111,7 @@ export function loadProject(input: string, requestedService?: string) {
     module: ts.ModuleKind.CommonJS,
     moduleResolution: ts.ModuleResolutionKind.Node10,
     target: ts.ScriptTarget.ES2022,
-    lib: ['lib.es2022.d.ts'],
+    lib: ['lib.esnext.d.ts'],
     jsx: ts.JsxEmit.Preserve,
   };
 
@@ -176,6 +182,22 @@ export function loadProject(input: string, requestedService?: string) {
   const roots = [...files].sort();
   const program = ts.createProgram(roots, options, host);
   const sources = roots.map((file) => program.getSourceFile(file)!);
-  return { program, sources, service, relative, moduleFor, limits };
+  const models = new Map<string, string>();
+  for (const file of metadata) {
+    if (path.basename(file) !== 'schema.prisma') continue;
+    for (const [model, table] of prismaModels(fs.readFileSync(file, 'utf8')))
+      models.set(model, table);
+  }
+  return {
+    program,
+    sources,
+    service,
+    relative,
+    moduleFor,
+    limits,
+    order,
+    network: new Set(network),
+    models,
+  };
 }
 export type Project = ReturnType<typeof loadProject>;

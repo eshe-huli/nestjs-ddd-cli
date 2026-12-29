@@ -176,6 +176,70 @@ and framework behavior may also be unresolved.
 Imports contribute to test discovery without counting as calls. Use
 `ddd impact tests` and `ddd impact unused` as suggestions only.
 
+TypeORM, Prisma (from `schema.prisma`), Drizzle, Kysely and plain SQL name
+their tables. A function handed to another one, as in
+`results.saveOnce(id, () => registry.read(id))`, runs where it is called, and
+`ddd impact sequence` draws it there.
+
+**Order rules.** `ddd impact rules` plays every route, consumer, job and event
+handler in source order, through ports, commands and handed functions:
+
+```bash
+ddd impact rules                          # exits with 1 when a rule is broken
+ddd impact rules --strict                 # also when something can't be confirmed
+ddd impact rules 'POST /orders'           # one part of the service
+ddd impact rules --input services.json    # merged services, each with its own rules
+```
+
+| Rule | What it wants |
+|------|---------------|
+| `no-network-in-transaction` | No call to another system while a transaction is open |
+| `claim-before-send` | A write to `operation_receipts` before asking another system to act |
+| `claim-before-write` | The same before the first write of a consumer |
+| `writes-in-one-transaction` | Two or more writes in one request share a transaction |
+
+A call that can't be followed inside a transaction is reported as "can't be
+confirmed", never as a pass. The claim rules are skipped, and the output says
+so, for a service that has no `operation_receipts`. Change the rules under
+`impact` in `.dddrc.json`. The `id` of a built-in rule replaces it:
+
+```json
+{
+  "impact": {
+    "network": ["LedgerSdk"],
+    "rules": [
+      { "id": "writes-in-one-transaction", "off": true },
+      {
+        "id": "audit-first",
+        "says": "Write the audit line before a payment changes",
+        "before": ["write:payments"],
+        "need": ["write:audit_lines"]
+      }
+    ],
+    "accept": [
+      {
+        "rule": "no-network-in-transaction",
+        "in": "FraudClient.score",
+        "because": "Answers from memory"
+      }
+    ]
+  }
+}
+```
+
+A rule takes one of three shapes: `never` with `"inside": "transaction"`,
+`before` with `need`, or `together`. Steps are `read`, `write`, `ask` (a request
+that only reads), `send` (one that acts) and `publish`, alone or for one name as
+in `write:payments`. `entry` limits a rule to `route`, `consumer`, `job`,
+`event` or `function`, and `except` leaves steps out. `network` names types or
+packages whose calls leave the service and that ddd doesn't know, such as an
+in-house SDK.
+
+**NestJS's own graph.** After a build, `ddd impact nest dist/app.module.js`
+compares every constructor argument read from the source with the class that
+NestJS would hand in. Unlike the other queries it loads the built service, in a
+separate process and in NestJS's preview mode, which creates no provider.
+
 **Optional contracts.** Run `ddd impact init -o src/impact.contracts.ts` to
 generate local decorators with no runtime CLI dependency. Annotate a method
 or class. `@Needs` describes direct ports. `@Reaches` bounds external effects
@@ -292,6 +356,8 @@ both write `GetPaymentQuery` and `GetPaymentHandler`.
 | `ddd deploy-migrations` | A migration runner and an Argo PreSync Job pinned to an image digest |
 | `ddd migrate` | Preview a source layout conversion and apply it with `--apply` |
 | `ddd impact [subject]` | Find callers, dependencies, effects and affected tests |
+| `ddd impact rules` | Check the order things happen in, such as no network call inside a transaction |
+| `ddd deps` | Modules and what they import, circular imports, and what crosses modules when the code runs |
 | `ddd doctor` | Check the project's health and DDD structure |
 | `ddd update` | Update CLI to latest version |
 | `ddd update-deps` | Update project dependencies |

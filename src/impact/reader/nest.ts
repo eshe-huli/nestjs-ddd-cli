@@ -104,7 +104,11 @@ export class Nest {
     }
   }
 
-  private consumer(method: ImpactNode, decorator: Decorator, event = false): void {
+  private consumer(
+    method: ImpactNode,
+    decorator: Pick<Decorator, 'args'> & { at: ts.Node },
+    event = false,
+  ): void {
     const argument = decorator.args[0];
     const value = argument && valueOf(this.graph.checker, argument);
     const pattern =
@@ -169,6 +173,18 @@ export class Nest {
         this.graph.edge(input, target, 'handles', 'bound', dec.at, [], kind === 'event');
       }
     }
+  }
+
+  /** `KafkaConsumerModule.register({ topics }, Handler)`, as ddd's consumer recipe writes it. */
+  subscribe(call: ts.CallExpression): void {
+    const { checker } = this.graph;
+    const [options, handler] = call.arguments;
+    const settings = options && valueOf(checker, options);
+    const topics =
+      settings && ts.isObjectLiteralExpression(settings) ? property(settings, 'topics') : undefined;
+    const cls = handler && symbolAt(checker, unwrap(handler))?.declarations?.find(ts.isClassLike);
+    const method = cls && this.graph.method(cls, 'handle');
+    if (topics && method) this.consumer(method, { args: [topics], at: call });
   }
 
   register(cls: ts.ClassLikeDeclaration): void {

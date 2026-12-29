@@ -19,7 +19,8 @@ function tokens(sql: string): string[] {
 }
 
 export function readSql(sql: string | undefined): Effects {
-  if (!sql || sql.length > 131072) return unknown('SQL statement is not statically known');
+  if (!sql || sql.length > 131072)
+    return unknown('SQL statement is not statically known', 'writes');
   const parts = tokens(sql);
   const word = (at: number) => parts[at]?.toUpperCase();
   const id = (at: number) => {
@@ -32,6 +33,7 @@ export function readSql(sql: string | undefined): Effects {
   // a function argument separator. A comma in a FROM list starts a new table.
   const scopes: { list: boolean; functionArgs: boolean }[] = [{ list: false, functionArgs: false }];
   let incomplete = false;
+  let touch: 'reads' | 'writes' | undefined;
   for (let i = 0; i < parts.length; i++) {
     const op = word(i);
     const next = word(i + 1);
@@ -79,14 +81,29 @@ export function readSql(sql: string | undefined): Effects {
     if (!write && (aliases.has(name) || word(at + 1) === '(')) continue;
     if (!tableName.test(name) || name.length > 180) {
       incomplete = true;
+      // A write that can't be named matters more than a read, and a change of structure is neither.
+      if (!/^(?:CREATE|ALTER|DROP)$/.test(op ?? '')) touch = write ? 'writes' : (touch ?? 'reads');
       continue;
     }
     const relation = write ? 'writes' : 'reads';
-    tables.set(relation + ':' + name, { kind: 'table', name, relation, evidence: 'direct' });
+    const key = relation + ':' + name;
+    const structure = /^(?:CREATE|ALTER|DROP)$/.test(op ?? '');
+    if (structure && tables.has(key)) continue;
+    tables.set(key, {
+      kind: 'table',
+      name,
+      relation,
+      evidence: 'direct',
+      ...(structure && { structure }),
+    });
   }
   const effects = [...tables.values()];
   if (incomplete || !effects.length || sql.includes('\0')) {
-    return { effects, unresolved: 'SQL includes a dynamic or unrecognized target' };
+    return {
+      effects,
+      unresolved: 'SQL includes a dynamic or unrecognized target',
+      ...(touch && { touch }),
+    };
   }
   return { effects };
 }

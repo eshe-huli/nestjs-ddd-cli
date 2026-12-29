@@ -2,6 +2,7 @@ import ts from 'typescript';
 import { identifier, unwrap } from './reader/source';
 import { http } from './effects/http';
 import { messages } from './effects/messages';
+import { outboxTopics, queryBuilders } from './effects/query-builders';
 import { storage } from './effects/storage';
 import { receiverName, text, unknown, type Effects } from './effects/values';
 
@@ -23,6 +24,7 @@ const random = new Set([
 export function readEffects(
   call: ts.CallExpression | ts.NewExpression,
   checker: ts.TypeChecker,
+  models: ReadonlyMap<string, string> = new Map(),
 ): Effects | undefined {
   const target = unwrap(call.expression);
   const receiver =
@@ -90,5 +92,11 @@ export function readEffects(
       ? { effects: [{ kind: 'env', name, relation: 'reads', evidence: 'direct' }] }
       : unknown('Configuration key is dynamic');
   }
-  return storage(input) ?? http(input) ?? messages(input);
+  return (
+    queryBuilders(input, models) ??
+    storage(input) ??
+    http(input) ??
+    outboxTopics(input) ??
+    messages(input)
+  );
 }

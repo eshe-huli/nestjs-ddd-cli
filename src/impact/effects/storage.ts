@@ -246,11 +246,79 @@ function repository(
   return;
 }
 
+/** Members of pg, slonik and pg-promise that also run a text. */
+const runsText = new Set([
+  'raw',
+  'unsafe',
+  'one',
+  'maybeOne',
+  'many',
+  'any',
+  'manyFirst',
+  'oneFirst',
+  'none',
+  'manyOrNone',
+  'oneOrNone',
+  '$queryRawUnsafe',
+  '$executeRawUnsafe',
+]);
+
+/** The text of sql`...`, with the names that sql.table('x') and the like fill in. */
+function template(checker: ts.TypeChecker, node?: ts.Expression): string | undefined {
+  const value = resolve(checker, node);
+  if (!value || !ts.isTaggedTemplateExpression(value)) return;
+  if (ts.isNoSubstitutionTemplateLiteral(value.template)) return value.template.text;
+  return (
+    value.template.head.text +
+    value.template.templateSpans
+      .map(
+        (span) =>
+          (filledIn(checker, span.expression) ?? placeholder(checker, span.expression)) +
+          span.literal.text,
+      )
+      .join('')
+  );
+}
+/** A tag binds a plain value as a parameter. Anything else may be a piece of SQL. */
+function placeholder(checker: ts.TypeChecker, node: ts.Expression): string {
+  const plain =
+    ts.TypeFlags.StringLike |
+    ts.TypeFlags.NumberLike |
+    ts.TypeFlags.BooleanLike |
+    ts.TypeFlags.Null;
+  const type = checker.getTypeAtLocation(node);
+  const parts = type.isUnion() ? type.types : [type];
+  return parts.every((part) => part.flags & plain) ? '?' : '\0';
+}
+function filledIn(checker: ts.TypeChecker, node: ts.Expression): string | undefined {
+  const value = unwrap(node);
+  if (!ts.isCallExpression(value)) return;
+  if (!/^(?:table|ref|id|identifier|into)$/.test(identifier(value.expression) ?? '')) return;
+  const first = resolve(checker, value.arguments[0]);
+  const names = first && ts.isArrayLiteralExpression(first) ? [...first.elements] : [first];
+  const parts = names.map((name) => name && text(checker, name));
+  return parts.every((part) => part && tableName.test(part)) ? parts.join('.') : undefined;
+}
+/** Settings, locks and transactions touch no table's rows. */
+const withoutRows = (sql: string): boolean =>
+  /^\s*(?:set|show|begin|start\s+transaction|commit|end|rollback|savepoint|release|vacuum|analyze|reindex|notify|listen|unlisten|(?:create|drop|alter)\s+(?!table\b)|select\s+(?!.*\bfrom\b))/is.test(
+    sql,
+  );
+
 export function storage(input: Invocation): Effects | undefined {
   const { checker, call, method, receiver } = input;
   const first = call.arguments[0];
-  if (method === 'query' || method === 'execute') {
-    const sql = text(checker, field(checker, first, 'text') ?? first);
+  // Kysely and Drizzle write sql`...`.execute(db): the text stands before the call.
+  if (method === 'execute' && receiver) {
+    const tagged = template(checker, receiver);
+    if (tagged !== undefined) return withoutRows(tagged) ? { effects: [] } : readSql(tagged);
+  }
+  if (method === 'query' || method === 'execute' || runsText.has(method)) {
+    const source = field(checker, first, 'text') ?? first;
+    const sql = template(checker, source) ?? text(checker, source);
+    if (sql !== undefined && receiver && withoutRows(sql)) return { effects: [] };
+    if (runsText.has(method) && !(sql && /^\s*(?:select|with|delete|update|insert)\b/i.test(sql)))
+      return;
     if (
       (sql &&
         /^\s*(?:select|with|delete|update|insert|truncate|create|drop|alter|merge|replace|--|\/\*)\b/i.test(
@@ -289,12 +357,13 @@ export function storage(input: Invocation): Effects | undefined {
     if (!selections.has(method) && method !== 'execute') return { effects: [] };
   } else if (!reads.has(method) && !writes.has(method)) return;
   const primary = source.manager ? entity(checker, first) : source.table;
-  if (!primary) return unknown('TypeORM table could not be resolved');
+  const writing = source.write || writes.has(method);
+  if (!primary) return unknown('TypeORM table could not be resolved', writing ? 'writes' : 'reads');
   const effects: Effect[] = [
     {
       kind: 'table',
       ...primary,
-      relation: source.write || writes.has(method) ? 'writes' : 'reads',
+      relation: writing ? 'writes' : 'reads',
     },
   ];
   for (const join of source.joins ?? []) {

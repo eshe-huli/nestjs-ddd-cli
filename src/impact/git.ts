@@ -67,7 +67,7 @@ export function scanRevision(root: string, ref: string, service: string): Impact
     )
       continue;
     if (
-      !/^(?:\.dddrc|package|tsconfig(?:\.[\w-]+)?)\.json$/.test(name) &&
+      !/^(?:(?:\.dddrc|package|tsconfig(?:\.[\w-]+)?)\.json|schema\.prisma)$/.test(name) &&
       !/\.[cm]?tsx?$/.test(name)
     )
       continue;

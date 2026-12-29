@@ -1,19 +1,38 @@
 import type { ImpactEdge, ImpactGraph, TraceCall } from '../model';
 import { clean } from './labels';
+import { HandedOn, type Run } from './handed';
 import type { Frame, Link, RenderOptions, Step } from './view';
 
 type Connect = (edge: Omit<ImpactEdge, 'location'> & Pick<Link, 'location'>) => Link;
 type Boundary = Exclude<Step, { type: 'message' }>;
-type Task = Boundary | { type: 'call'; edge: ImpactEdge } | { type: 'return'; id: string };
+type Task =
+  | Boundary
+  | { type: 'call'; edge: ImpactEdge }
+  | { type: 'run'; run: Run }
+  | { type: 'return'; id: string };
 
-function body(id: string, edges: ImpactEdge[], names: Map<string, string>): Task[] {
+function body(
+  id: string,
+  edges: ImpactEdge[],
+  names: Map<string, string>,
+  runs: Run[] = [],
+): Task[] {
   const tasks: Task[] = [];
   let previous: Frame[] = [];
   let provider = 0;
   const providers = edges.filter((edge) => edge.kind === 'binds').length;
+  // A handed function runs between two calls of the function that receives it.
+  const waiting = [...runs].sort((a, b) => a.after - b.after);
+  const items: (ImpactEdge | Run)[] = [];
   for (const edge of edges) {
-    const frames = (edge.frames ?? []).map((frame) => ({ ...frame, label: clean(frame.label) }));
-    if (edge.kind === 'binds' && providers > 1) {
+    while (waiting[0] && edge.order !== undefined && waiting[0].after < edge.order)
+      items.push(waiting.shift()!);
+    items.push(edge);
+  }
+  for (const item of [...items, ...waiting]) {
+    const edge = 'to' in item ? item : undefined;
+    const frames = (item.frames ?? []).map((frame) => ({ ...frame, label: clean(frame.label) }));
+    if (edge?.kind === 'binds' && providers > 1) {
       frames.push({
         kind: 'alt',
         label: 'Provider: ' + ++provider + ' ' + clean(names.get(edge.to) ?? edge.to),
@@ -40,7 +59,7 @@ function body(id: string, edges: ImpactEdge[], names: Map<string, string>): Task
       tasks.push({ type: 'end', frame: previous[i]! });
     if (split) tasks.push({ type: 'next', frame });
     for (const start of frames.slice(keep)) tasks.push({ type: 'begin', frame: start });
-    tasks.push({ type: 'call', edge });
+    tasks.push('to' in item ? { type: 'call', edge: item } : { type: 'run', run: item });
     previous = frames;
   }
   for (const frame of previous.reverse()) tasks.push({ type: 'end', frame });
@@ -98,6 +117,7 @@ export function calls(graph: ImpactGraph, options: RenderOptions, connect: Conne
     ? [options.root]
     : [...outgoing.keys()].sort((a, b) => Number(targets.has(a)) - Number(targets.has(b)));
   const steps: Step[] = [];
+  const handed = new HandedOn(graph, outgoing);
   const active = new Set<string>();
   const expanded = new Set<string>();
   const open: Frame[] = [];
@@ -106,19 +126,35 @@ export function calls(graph: ImpactGraph, options: RenderOptions, connect: Conne
     expanded.add(id);
     active.add(id);
     const edges = outgoing.get(id) ?? [];
-    return body(id, edges.length > limit ? edges.slice(0, limit + 1) : edges, names);
+    const shown = edges.length > limit ? edges.slice(0, limit + 1) : edges;
+    return body(id, shown, names, handed.of(id));
   }
   for (const root of roots) {
     if (expanded.has(root)) continue;
     const stack = visit(root);
     while (stack.length) {
       const task = stack.pop()!;
-      if (task.type === 'return') active.delete(task.id);
-      else if (task.type === 'call') {
+      if (task.type === 'return') {
+        active.delete(task.id);
+        handed.leave(task.id);
+      } else if (task.type === 'run') {
+        const work = handed.work(task.run);
+        if (!work) continue;
+        work.drawn = true;
+        // Only the frames written inside the handed function go with it.
+        const edges = work.edges.map((edge) => ({
+          ...edge,
+          frames: edge.frames?.slice(work.outer),
+        }));
+        const runs = work.runs.map((run) => ({ ...run, frames: run.frames?.slice(work.outer) }));
+        for (const child of body('', edges, names, runs)) stack.push(child);
+      } else if (task.type === 'call') {
+        if (handed.moved.has(task.edge)) continue;
         if (count >= limit) {
           for (const frame of open.reverse()) steps.push({ type: 'end', frame });
-          return { steps, truncated: true, excluded };
+          return { steps: tidy(steps, handed), truncated: true, excluded };
         }
+        handed.pass(task.edge, expanded);
         const link = connect(task.edge);
         const target = task.edge.to;
         if (expanded.has(target)) {
@@ -138,5 +174,16 @@ export function calls(graph: ImpactGraph, options: RenderOptions, connect: Conne
       }
     }
   }
-  return { steps, truncated: false, excluded };
+  return { steps: tidy(steps, handed), truncated: false, excluded };
+}
+
+/** Moving a handed function out of its owner can leave the box around it empty. */
+function tidy(steps: Step[], handed: HandedOn): Step[] {
+  if (!handed.moved.size) return steps;
+  const kept: Step[] = [];
+  for (const step of steps) {
+    if (step.type === 'end' && kept[kept.length - 1]?.type === 'begin') kept.pop();
+    else kept.push(step);
+  }
+  return kept;
 }

@@ -1,5 +1,5 @@
 import ts from 'typescript';
-import { ImpactNode } from '../model';
+import { ImpactNode, Location } from '../model';
 import { Graph, Frames } from './graph';
 import { decorators, identifier, symbolAt, property, valueOf, unwrap } from './source';
 
@@ -11,6 +11,12 @@ interface Binding {
   target?: ts.Expression;
   at: ts.Node;
   alias: boolean;
+}
+export interface Injected {
+  name: string;
+  bound: boolean;
+  classes: string[];
+  location: Location;
 }
 interface Resolved {
   declaration?: ts.ClassLikeDeclaration;
@@ -112,6 +118,16 @@ export class Providers {
     }
     const next = new Set(seen).add(key);
     return bindings.flatMap((binding) => {
+      const passed = binding.target && this.passed(binding.target);
+      if (passed?.length)
+        return passed.flatMap((expr) => {
+          const ref = this.token(expr);
+          const declaration =
+            ref && typeof ref.key !== 'string'
+              ? ref.key.declarations?.find(ts.isClassLike)
+              : undefined;
+          return [{ declaration, at: expr }];
+        });
       if (binding.target) {
         const ref = this.token(binding.target);
         if (ref && binding.alias) return this.resolve(ref.key, binding.at, next);
@@ -120,6 +136,51 @@ export class Providers {
         }
       }
       return [{ at: binding.at }];
+    });
+  }
+
+  /** `static register(gateway: Type) { ... useClass: gateway }`: the callers name the class. */
+  private passed(target: ts.Expression): ts.Expression[] {
+    const { checker, project } = this.graph;
+    const parameter = symbolAt(checker, unwrap(target))?.valueDeclaration;
+    if (!parameter || !ts.isParameter(parameter)) return [];
+    if (!this.calls) {
+      this.calls = new Map();
+      const visit = (node: ts.Node): void => {
+        const made = ts.isCallExpression(node) && checker.getResolvedSignature(node)?.declaration;
+        if (made && !made.getSourceFile().isDeclarationFile && ts.isCallExpression(node))
+          this.calls!.set(made, [...(this.calls!.get(made) ?? []), node]);
+        ts.forEachChild(node, visit);
+      };
+      project.sources
+        .filter((source) => this.graph.file(source).kind !== 'test')
+        .forEach((source) => visit(source));
+    }
+    const index = parameter.parent.parameters.indexOf(parameter);
+    return (this.calls.get(parameter.parent) ?? []).flatMap((call) => call.arguments[index] ?? []);
+  }
+  private calls: Map<ts.Node, ts.CallExpression[]> | undefined;
+
+  /** What each constructor argument of a class is, and the classes that can answer it. */
+  injected(cls: ts.ClassLikeDeclaration): Injected[] {
+    const { checker } = this.graph;
+    const made = cls.members.find(ts.isConstructorDeclaration);
+    return (made?.parameters ?? []).map((field) => {
+      const written = decorators(field, checker).find((decorator) => decorator.name === 'Inject');
+      const type =
+        field.type && ts.isTypeReferenceNode(field.type)
+          ? symbolAt(checker, field.type.typeName)
+          : undefined;
+      const token = written?.args[0]
+        ? this.token(written.args[0])
+        : type && { key: type, name: type.name };
+      const found = token ? this.resolve(token.key, field) : [];
+      return {
+        name: token?.name ?? identifier(field.name) ?? '',
+        bound: Boolean(token && this.providers.has(token.key)),
+        classes: found.flatMap((item) => item.declaration?.name?.text ?? []),
+        location: this.graph.locate(field),
+      };
     });
   }
 

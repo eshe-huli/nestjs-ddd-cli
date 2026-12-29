@@ -148,7 +148,10 @@ program
   .option('--before <graph>', 'Compare against an exported graph with diff')
   .option('--since <revision>', 'Compare a Git revision to this checkout for diff or tests')
   .option('--observed <file>', 'Use local calls or OTLP JSON for trace or sequence')
-  .option('--strict', 'Return a failure for definite contract or trace violations')
+  .option(
+    '--strict',
+    "Return a failure for definite contract or trace violations, and for rules that can't be confirmed",
+  )
   .addHelpText(
     'after',
     `
@@ -165,6 +168,9 @@ Queries:
   ddd impact open --input services.json    Write an offline HTML explorer
   ddd impact init -o src/impact.contracts.ts
   ddd impact check [subject]               Check explicit declarations and module limits
+  ddd impact rules [subject]               Check the order things happen in, such as no
+                                           network call inside a transaction
+  ddd impact nest [dist/app.module.js]     Compare with the graph of the built service's NestJS
   ddd impact trace calls.json              Compare recorded calls with source
   ddd impact diff --since HEAD             Compare source dependencies
   ddd impact tests --since HEAD            Suggest tests for changed files

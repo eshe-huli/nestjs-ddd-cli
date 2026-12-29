@@ -8,11 +8,17 @@ export interface Effect {
   relation: Relation;
   evidence: Evidence;
   async?: boolean;
+  /** Changes the shape of a table, and no rows. */
+  structure?: true;
 }
 
 export interface Effects {
   effects: Effect[];
   unresolved?: string;
+  /** What the unresolved part does, where that much is known. */
+  touch?: 'reads' | 'writes' | 'requests' | 'publishes';
+  /** The HTTP method of an unresolved request. */
+  verb?: string;
 }
 
 export interface Invocation {
@@ -22,7 +28,12 @@ export interface Invocation {
   receiver?: ts.Expression;
 }
 
-export const unknown = (unresolved: string): Effects => ({ effects: [], unresolved });
+export const unknown = (unresolved: string, touch?: Effects['touch'], verb?: string): Effects => ({
+  effects: [],
+  unresolved,
+  ...(touch && { touch }),
+  ...(verb && { verb }),
+});
 
 /** Follow static bindings only. Never evaluate a getter, function or application module. */
 export function resolve(checker: ts.TypeChecker, node?: ts.Expression): ts.Expression | undefined {
