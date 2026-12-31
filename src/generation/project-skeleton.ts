@@ -9,6 +9,7 @@ export interface SkeletonOptions {
   /** The package name, in kebab case. */
   name: string;
   packageManager: PackageManager;
+  nestMajor?: 11 | 12;
   /** false for a plain Nest project without the kernel, platform and database. */
   ddd: boolean;
   /** tsconfig path aliases, from the layout. */
@@ -17,8 +18,8 @@ export interface SkeletonOptions {
 
 const DATA_SOURCE = 'platform/database/data-source';
 
-function pick(packages: readonly StackPackage[]): Record<string, string> {
-  const stack = stackFor(12);
+function pick(packages: readonly StackPackage[], major: 11 | 12): Record<string, string> {
+  const stack = stackFor(major);
   return Object.fromEntries([...packages].sort().map((name) => [name, stack[name]]));
 }
 
@@ -40,7 +41,7 @@ function dependencies(options: SkeletonOptions): Record<string, string> {
     'typeorm',
     'uuid',
   ];
-  return pick(options.ddd ? [...base, ...ddd] : base);
+  return pick(options.ddd ? [...base, ...ddd] : base, options.nestMajor ?? 12);
 }
 
 function devDependencies(options: SkeletonOptions): Record<string, string> {
@@ -54,8 +55,11 @@ function devDependencies(options: SkeletonOptions): Record<string, string> {
     'typescript',
   ];
   return options.packageManager === 'bun'
-    ? pick([...shared, 'bun-types'])
-    : pick([...shared, '@nestjs/cli', '@types/jest', '@types/node', 'jest', 'ts-jest', 'ts-node']);
+    ? pick([...shared, 'bun-types'], options.nestMajor ?? 12)
+    : pick(
+        [...shared, '@nestjs/cli', '@types/jest', '@types/node', 'jest', 'ts-jest', 'ts-node'],
+        options.nestMajor ?? 12,
+      );
 }
 
 /**
