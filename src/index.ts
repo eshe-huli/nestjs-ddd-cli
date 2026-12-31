@@ -380,6 +380,7 @@ program
   )
   .option('-p, --path <path>', 'Path where the project will be created')
   .option('--skip-install', 'Write the files without installing dependencies')
+  .option('--nest-major <major>', 'NestJS major (11 or 12)', '12')
   .option('--package-manager <manager>', 'npm (runs on Node) or bun (runs on Bun)', 'npm')
   .option('--no-with-ddd', 'Create a plain project without the DDD kernel, platform and folders')
   .addOption(new Option('--skip-update').hideHelp())

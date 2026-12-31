@@ -61,8 +61,45 @@ jobs:
             echo "No E2E test files are present yet."
           fi
 
+  consumer-compat:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        nest-major: ['11', '12']
+        package-manager: ['npm', 'bun']
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ddd_test
+          POSTGRES_PASSWORD: ddd_test
+          POSTGRES_DB: ddd_compat
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ddd_test -d ddd_compat"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
+        with:
+          node-version: '24.x'
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.0'
+      - run: npm ci
+      - run: npm run build
+      - name: Verify packed CLI consumer against PostgreSQL
+        env:
+          DDD_COMPAT_DATABASE_URL: postgres://ddd_test:ddd_test@127.0.0.1:5432/ddd_compat
+        run: node tests/integration/generated-consumer-matrix.mjs ${{ matrix.nest-major }} ${{ matrix.package-manager }}
+
   build-and-publish:
-    needs: test
+    needs: [test, consumer-compat]
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     permissions:

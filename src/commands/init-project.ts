@@ -20,6 +20,8 @@ export interface InitProjectOptions {
   skipUpdate?: boolean;
   withDdd?: boolean;
   packageManager?: PackageManager;
+  /** Nest 12 is the default; Nest 11 is the previous supported major. */
+  nestMajor?: string;
   /** Accepted for older scripts; init no longer runs Nest schematics. */
   collection?: string;
 }
@@ -37,6 +39,11 @@ export async function initProject(projectName: string, options: InitProjectOptio
   if (packageManager !== 'npm' && packageManager !== 'bun') {
     throw new Error('Initialization package manager must be npm or bun');
   }
+  const selectedMajor = options.nestMajor ?? '12';
+  if (selectedMajor !== '11' && selectedMajor !== '12') {
+    throw new Error('Initialization Nest major must be 11 or 12');
+  }
+  const nestMajor = Number(selectedMajor) as 11 | 12;
   const ddd = options.withDdd !== false;
   const name = toKebabCase(projectName);
   const projectDir = resolveProjectDirectory(projectName, options.path);
@@ -55,7 +62,13 @@ export async function initProject(projectName: string, options: InitProjectOptio
     await createDefaultConfig(projectDir);
   }
   const aliases = pathAliases(await loadConfig(projectDir));
-  for (const { file, content } of await projectSkeleton({ name, packageManager, ddd, aliases })) {
+  for (const { file, content } of await projectSkeleton({
+    name,
+    packageManager,
+    ddd,
+    aliases,
+    nestMajor,
+  })) {
     await fs.outputFile(path.join(projectDir, file), content);
   }
 
