@@ -280,6 +280,8 @@ The generated sample has `/health` for a local startup check. `monorepo add`
 creates new Nest 12 apps in a current generated workspace; it does not migrate
 existing Nest 10/11 applications. The CLI detects pnpm's workspace protocol from
 the root manifest; npm and classic Yarn use the matching local package version.
+The generated root declares its package manager (npm 11.21.3, Yarn 1.22.22, or
+pnpm 10.34.11) and Turbo 2.11.18, with a matching `tasks` configuration.
 
 ### Enterprise Commands
 
