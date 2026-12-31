@@ -270,6 +270,17 @@ ddd generate dto CreateProduct -m inventory --kind request
 Names are given once: `ddd g query GetPaymentQuery` and `ddd g query GetPayment`
 both write `GetPaymentQuery` and `GetPaymentHandler`.
 
+### Monorepo workspace
+
+`ddd monorepo init <name> --package-manager npm` generates a Node-based Nest 12
+workspace using the same supported dependency ranges as `ddd init`. Use Node
+22.13+ in the 22.x line or Node 24.11+; the generated `.nvmrc` selects Node 24.
+Run `npm install`, `npm run build`, then `npm run start:prod --workspace @apps/api`.
+The generated sample has `/health` for a local startup check. `monorepo add`
+creates new Nest 12 apps in a current generated workspace; it does not migrate
+existing Nest 10/11 applications. The CLI detects pnpm's workspace protocol from
+the root manifest; npm and classic Yarn use the matching local package version.
+
 ### Enterprise Commands
 
 | Command | Description |
