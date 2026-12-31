@@ -275,6 +275,34 @@ when a consumer must remain on the previous major. Both npm and Bun are covered
 by the packed consumer CI matrix against disposable PostgreSQL; this does not
 automatically migrate any existing application.
 
+#### Runtime and dependency compatibility
+
+| Component | Supported or verified runtime |
+|-----------|-------------------------------|
+| CLI executable | Node 18+; CLI CI covers Node 18, 20, 22 and 24 |
+| Generated npm application | Node 22.13+ in the 22.x line or Node 24.11+; consumer CI runs Node 24 |
+| Generated Bun application | Bun 1.4.0 is the verified baseline; earlier Bun versions are not qualified by this matrix |
+| Generated module format | TypeScript NodeNext resolution, CommonJS output by default; native ESM conversion is separate |
+
+Generated manifests use major-bounded compatible dependency ranges. For a
+reproducible service release, commit the package-manager lockfile and use its
+frozen install command (`npm ci` or `bun install --frozen-lockfile`). For an
+existing service upgrade pilot, pin the exact resolved Nest core and adapter
+versions, resolve CQRS, Swagger and TypeORM against their own peer requirements,
+and retain the lockfile through staging and promotion. Do not substitute a
+companion package's version with the core version. The CLI does not change an
+existing service's runtime, adapter or module format when scaffolding.
+
+The consumer matrix runs the packaged CLI, creates each supported profile,
+scaffolds an aggregate, installs dependencies, typechecks, migrates a disposable
+PostgreSQL database, boots the service and checks its HTTP health, readiness and
+OpenAPI. To run all four profiles locally after `npm ci && npm run build`, use
+`node tests/integration/generated-consumer-matrix.mjs 12 bun` (repeat for
+11 and 12 with npm and Bun) with
+`DDD_COMPAT_DATABASE_URL` pointing to your disposable loopback `ddd_compat`
+database; never use an existing application database. The `--compile-only`
+option skips database migration and boot, so it is not full qualification.
+
 ### Monorepo workspace
 
 `ddd monorepo init <name> --package-manager npm` generates a Node-based Nest 12
