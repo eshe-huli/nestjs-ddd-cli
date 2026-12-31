@@ -20,6 +20,9 @@ describe('monorepo generator stack', () => {
         const stack = stackFor(12);
         const workspaceVersion = packageManager === 'pnpm' ? 'workspace:*' : lib.version;
         expect(manifest.engines.node).toBe('^22.13.0 || >=24.11.0');
+        expect(manifest.packageManager).toMatch(new RegExp(`^${packageManager}@`));
+        expect(manifest.devDependencies.turbo).toBe('2.11.18');
+        expect(await fs.readJson(path.join(root, 'turbo.json'))).toHaveProperty('tasks.build');
         expect(await fs.readFile(path.join(root, '.nvmrc'), 'utf8')).toBe('24');
         for (const name of [
           '@nestjs/common',
