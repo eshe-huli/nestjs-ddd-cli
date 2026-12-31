@@ -256,7 +256,7 @@ The recipe never installs dependencies or rewrites application configuration.
 
 | Command | Description |
 |---------|-------------|
-| `ddd init <name>` | Create a service from the CLI's own templates: strict TypeScript, Nest 12, TypeORM, the kernel and platform, migrations, health probes. No global Nest CLI; `--package-manager bun` runs it on Bun |
+| `ddd init <name>` | Create a service from the CLI's own templates: strict TypeScript, Nest 12, TypeORM, the kernel and platform, migrations, health probes. No global Nest CLI; `--package-manager bun` runs it on Bun; `--nest-major 11` selects the previous compatibility profile |
 | `ddd scaffold <entity> -m <module>` | One aggregate end to end: domain, application, persistence, read side and HTTP transport |
 | `ddd generate <type> <name> -m <module>` | One item in its place: `module`, `entity`, `controller`, `usecase`, `command`, `query`, `event`, `service`, `dto`, `value-object`, `port`, `all` |
 | `ddd provider <name> -m <module> --port <port>` | Connect a module to an outside system: the connector in `src/connectors/<name>` once, the adapter and mapper in the module |
@@ -269,6 +269,11 @@ ddd generate dto CreateProduct -m inventory --kind request
 
 Names are given once: `ddd g query GetPaymentQuery` and `ddd g query GetPayment`
 both write `GetPaymentQuery` and `GetPaymentHandler`.
+
+The default `ddd init` targets Nest 12. Use `ddd init <name> --nest-major 11`
+when a consumer must remain on the previous major. Both npm and Bun are covered
+by the packed consumer CI matrix against disposable PostgreSQL; this does not
+automatically migrate any existing application.
 
 ### Monorepo workspace
 
