@@ -6,6 +6,11 @@ import { renderTemplateSync } from '../generation/render';
 import { stackFor, type StackPackage } from '../generation/stack';
 
 const MONOREPO_STACK = stackFor(12);
+const PACKAGE_MANAGERS: Record<string, string> = {
+  npm: 'npm@11.21.3',
+  yarn: 'yarn@1.22.22',
+  pnpm: 'pnpm@10.34.11',
+};
 const stackVersions = (packages: readonly StackPackage[]): Record<string, string> =>
   Object.fromEntries(packages.map((name) => [name, MONOREPO_STACK[name]]));
 
@@ -80,7 +85,7 @@ async function generateRootPackageJson(basePath: string, name: string, pm: strin
       prepare: 'husky install',
     },
     devDependencies: {
-      turbo: '^1.10.0',
+      turbo: '2.11.18',
       ...stackVersions(['typescript', 'prettier', '@types/node']),
       husky: '^8.0.0',
       'lint-staged': '^14.0.0',
@@ -88,7 +93,7 @@ async function generateRootPackageJson(basePath: string, name: string, pm: strin
     engines: {
       node: '^22.13.0 || >=24.11.0',
     },
-    packageManager: pm === 'pnpm' ? 'pnpm@8.0.0' : undefined,
+    packageManager: PACKAGE_MANAGERS[pm],
   };
 
   await writeFile(path.join(basePath, 'package.json'), JSON.stringify(content, null, 2));
@@ -106,7 +111,7 @@ async function generateWorkspaceConfig(basePath: string, pm: string): Promise<vo
   const turboConfig = {
     $schema: 'https://turbo.build/schema.json',
     globalDependencies: ['**/.env.*local'],
-    pipeline: {
+    tasks: {
       build: {
         dependsOn: ['^build'],
         outputs: ['dist/**'],
