@@ -1,7 +1,13 @@
 import * as path from 'path';
+import * as fs from 'fs-extra';
 import chalk from 'chalk';
 import { ensureDir, writeFile } from '../utils/file.utils';
 import { renderTemplateSync } from '../generation/render';
+import { stackFor, type StackPackage } from '../generation/stack';
+
+const MONOREPO_STACK = stackFor(12);
+const stackVersions = (packages: readonly StackPackage[]): Record<string, string> =>
+  Object.fromEntries(packages.map((name) => [name, MONOREPO_STACK[name]]));
 
 export interface MonorepoOptions {
   path?: string;
@@ -44,7 +50,7 @@ export async function initMonorepo(
   await generateSharedLib(basePath, 'domain');
 
   // Generate sample app
-  await generateSampleApp(basePath, 'api');
+  await generateSampleApp(basePath, 'api', packageManager);
 
   // Generate scripts and tooling
   await generateTooling(basePath);
@@ -75,14 +81,12 @@ async function generateRootPackageJson(basePath: string, name: string, pm: strin
     },
     devDependencies: {
       turbo: '^1.10.0',
-      typescript: '^5.0.0',
-      prettier: '^3.0.0',
+      ...stackVersions(['typescript', 'prettier', '@types/node']),
       husky: '^8.0.0',
       'lint-staged': '^14.0.0',
-      '@types/node': '^20.0.0',
     },
     engines: {
-      node: '>=18.0.0',
+      node: '^22.13.0 || >=24.11.0',
     },
     packageManager: pm === 'pnpm' ? 'pnpm@8.0.0' : undefined,
   };
@@ -132,9 +136,11 @@ async function generateTsConfig(basePath: string): Promise<void> {
   // Base tsconfig
   const baseConfig = {
     compilerOptions: {
-      target: 'ES2021',
-      module: 'commonjs',
-      lib: ['ES2021'],
+      target: 'ES2023',
+      module: 'nodenext',
+      moduleResolution: 'nodenext',
+      lib: ['ES2023'],
+      types: ['node'],
       declaration: true,
       strict: true,
       noImplicitAny: true,
@@ -152,11 +158,7 @@ async function generateTsConfig(basePath: string): Promise<void> {
       emitDecoratorMetadata: true,
       skipLibCheck: true,
       resolveJsonModule: true,
-      baseUrl: '.',
-      paths: {
-        '@libs/*': ['libs/*/src'],
-        '@apps/*': ['apps/*/src'],
-      },
+      // Workspace imports resolve through their package manifests, not source aliases.
     },
     exclude: ['node_modules', 'dist'],
   };
@@ -167,9 +169,6 @@ async function generateTsConfig(basePath: string): Promise<void> {
   // Root tsconfig that extends base
   const rootConfig = {
     extends: './tsconfig.base.json',
-    compilerOptions: {
-      baseUrl: '.',
-    },
     references: [{ path: 'apps/api' }, { path: 'libs/common' }, { path: 'libs/domain' }],
     files: [],
     exclude: ['node_modules', '**/dist'],
@@ -199,7 +198,7 @@ async function generateBuildConfig(basePath: string): Promise<void> {
   console.log(chalk.green('  ✓ .prettierrc'));
 
   // .nvmrc
-  await writeFile(path.join(basePath, '.nvmrc'), '18');
+  await writeFile(path.join(basePath, '.nvmrc'), '24');
   console.log(chalk.green('  ✓ .nvmrc'));
 }
 
@@ -221,7 +220,7 @@ async function generateSharedLib(basePath: string, libName: string): Promise<voi
     },
     dependencies: {},
     devDependencies: {
-      typescript: '^5.0.0',
+      ...stackVersions(['typescript']),
     },
   };
 
@@ -292,7 +291,13 @@ export type Optional<T> = T | undefined;
   console.log(chalk.green(`  ✓ libs/${libName}`));
 }
 
-async function generateSampleApp(basePath: string, appName: string): Promise<void> {
+async function generateSampleApp(
+  basePath: string,
+  appName: string,
+  packageManager: string,
+): Promise<void> {
+  // npm and classic Yarn resolve matching local workspace versions. pnpm uses its explicit workspace protocol.
+  const localVersion = packageManager === 'pnpm' ? 'workspace:*' : '0.0.0';
   const appPath = path.join(basePath, 'apps', appName);
 
   await ensureDir(path.join(appPath, 'src'));
@@ -313,22 +318,26 @@ async function generateSampleApp(basePath: string, appName: string): Promise<voi
       'test:e2e': 'jest --config ./test/jest-e2e.json',
     },
     dependencies: {
-      '@nestjs/common': '^10.0.0',
-      '@nestjs/core': '^10.0.0',
-      '@nestjs/platform-express': '^10.0.0',
-      '@libs/common': 'workspace:*',
-      '@libs/domain': 'workspace:*',
-      'reflect-metadata': '^0.1.13',
-      rxjs: '^7.8.0',
+      ...stackVersions([
+        '@nestjs/common',
+        '@nestjs/core',
+        '@nestjs/platform-express',
+        'reflect-metadata',
+        'rxjs',
+      ]),
+      '@libs/common': localVersion,
+      '@libs/domain': localVersion,
     },
     devDependencies: {
-      '@nestjs/cli': '^10.0.0',
-      '@nestjs/testing': '^10.0.0',
-      '@types/express': '^4.17.17',
-      '@types/jest': '^29.5.0',
-      jest: '^29.5.0',
-      'ts-jest': '^29.1.0',
-      typescript: '^5.0.0',
+      ...stackVersions([
+        '@nestjs/cli',
+        '@nestjs/testing',
+        '@types/express',
+        '@types/jest',
+        'jest',
+        'ts-jest',
+        'typescript',
+      ]),
     },
   };
 
@@ -402,7 +411,10 @@ export async function addWorkspace(
   if (type === 'lib') {
     await generateSharedLib(basePath, name);
   } else {
-    await generateSampleApp(basePath, name);
+    const root = await fs.readJson(path.join(basePath, 'package.json'));
+    const manager =
+      typeof root.packageManager === 'string' ? root.packageManager.split('@')[0] : 'npm';
+    await generateSampleApp(basePath, name, manager);
   }
 
   console.log(chalk.green(`\n✅ Added ${type}: ${name}`));
